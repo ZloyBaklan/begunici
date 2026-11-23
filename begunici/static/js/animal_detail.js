@@ -1242,12 +1242,7 @@ async function addVetRecord() {
 
 async function loadVetTreatments() {
     try {
-        // Добавляем page_size=100 для получения всех ветобработок
-        const response = await apiRequest('/veterinary/api/care/?page_size=100', 'GET');
-        console.log('Ответ сервера для ветобработок:', response);
-
-        // Обрабатываем пагинированный ответ
-        const treatments = response.results || response;
+        const treatments = await apiRequest('/veterinary/api/all-cares/', 'GET');
 
         if (!Array.isArray(treatments)) {
             console.error('Ожидался массив ветобработок, получено:', treatments);

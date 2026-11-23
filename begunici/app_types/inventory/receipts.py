@@ -226,12 +226,13 @@ def save_receipt(user, document_id, *, payload, expected_revision, number="", up
     assert_revision(document, expected_revision)
     document.payload = normalize_receipt_payload(document, payload, complete=submit)
     document.number = document.act_number
-    if submit and document.kind == "sp55" and upload is None:
-        raise ValidationError("Для передачи СП-55 на проверку приложите заполненный акт ветврача.")
     if document.kind == "sp54" and upload is None:
         raise ValidationError("При исправлении данных СП-54 приложите исправленный акт.")
     document.state = "ready" if submit or document.kind == "sp54" else "draft"
-    add_version(document, user, upload=upload, reason=reason, replace_confirmed=replace_confirmed)
+    version = add_version(document, user, upload=upload, reason=reason, replace_confirmed=replace_confirmed)
+    if submit and document.kind == "sp55":
+        AuditEvent.objects.create(document=document, actor=user, action="sp55_submitted",
+                                  data={"revision": version.number, "origin": version.origin})
     return document
 
 
@@ -247,8 +248,8 @@ def confirm_receipt(user, document_id, *, expected_revision):
     if document.state != "ready":
         raise ValidationError("Сначала передайте заполненный акт на проверку.")
     normalized = normalize_receipt_payload(document, document.payload, complete=True)
-    if document.kind == "sp55" and document.versions.get(number=document.revision).origin != "uploaded":
-        raise ValidationError("Ветврач должен подгрузить заполненный СП-55.")
+    if document.kind == "sp55" and not document.versions.filter(number=document.revision).exists():
+        raise ValidationError("Нет сохранённого файла СП-55. Передайте акт на проверку повторно.")
     cases = {case.pk: case for case in document.animals.all()}
     for case in cases.values():
         bridges.validate_case_source(case)

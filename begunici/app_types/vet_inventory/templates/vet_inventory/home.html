@@ -55,6 +55,7 @@
                     <tr>
                         <td class="vet-stock-name{% if group.rows|length > 1 %} vet-stock-variant{% endif %}">
                             <a href="{% url 'inventory_catalog:vet-product-edit' row.id %}">{{ row.display_name }}</a>
+                            {% if row.retired %}<small class="text-muted">До смены единицы</small>{% endif %}
                         </td>
                         <td><span class="text-nowrap">{{ row.measured_available|vet_quantity }} {{ row.measured_unit }}</span>
                             <small class="text-muted">Количество препарата</small>

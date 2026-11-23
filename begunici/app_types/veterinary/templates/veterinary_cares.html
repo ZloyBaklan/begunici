@@ -61,6 +61,11 @@
                             <div class="form-text">0 дней = бессрочное действие</div>
                         </div>
 
+                        <div class="form-check mb-3">
+                            <input type="checkbox" id="care-is-obsolete" name="is_obsolete" class="form-check-input">
+                            <label class="form-check-label" for="care-is-obsolete">Устарела</label>
+                        </div>
+
                         <div class="d-grid gap-2">
                             <button type="button" id="create-care-button" class="btn btn-primary" onclick="handleCreateOrUpdateCare()">
                                 Создать обработку
@@ -123,7 +128,7 @@
     </div>
 </div>
 
-<script type="module" src="{% static 'js/vet_cares.js' %}"></script>
+<script type="module" src="{% static 'js/vet_cares.js' %}?v=20261123-obsolete-row"></script>
 
 <style>
 /* Дополнительные стили для страницы */

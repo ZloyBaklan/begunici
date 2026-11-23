@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% load static %}
 {% block title %}Настройки ветпрепаратов · Бегуницы{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'vet_inventory/vet.css' %}?v=20261116-catalog-groups">
+<link rel="stylesheet" href="{% static 'vet_inventory/vet.css' %}?v=20261123-product-picker">
 <div class="container-fluid vet-technical">
     <div class="row mb-4"><div class="col-12">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -13,5 +13,5 @@
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>{% endfor %}
     {% block vet_content %}{% endblock %}
 </div>
-<script src="{% static 'vet_inventory/vet.js' %}?v=20261117-calculation-label" defer></script>
+<script src="{% static 'vet_inventory/vet.js' %}?v=20261123-product-picker" defer></script>
 {% endblock %}

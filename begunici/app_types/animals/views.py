@@ -2463,9 +2463,9 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
             tracked_care = None
             if "tracked_veterinary_care_id" in request.data:
                 try:
-                    tracked_care = VeterinaryCare.objects.get(pk=request.data["tracked_veterinary_care_id"])
+                    tracked_care = VeterinaryCare.objects.available().get(pk=request.data["tracked_veterinary_care_id"])
                 except (TypeError, ValueError, VeterinaryCare.DoesNotExist):
-                    return Response({"error": "Выберите существующую ветобработку для отслеживания"},
+                    return Response({"error": "Выберите действующую ветобработку для отслеживания"},
                                     status=status.HTTP_400_BAD_REQUEST)
             place_id = request.data.get("place_id") or request.data.get("target_place_id")
             target_place = None
@@ -3417,13 +3417,13 @@ class LambingViewSet(viewsets.ModelViewSet):
                 if use_common_veterinary_care:
                     lamb_data['veterinary_note'] = common_veterinary_note
 
-            veterinary_cares_by_id = VeterinaryCare.objects.in_bulk(all_veterinary_care_ids)
+            veterinary_cares_by_id = VeterinaryCare.objects.available().in_bulk(all_veterinary_care_ids)
             missing_veterinary_care_ids = sorted(all_veterinary_care_ids - set(veterinary_cares_by_id.keys()))
             if missing_veterinary_care_ids:
                 return Response(
                     {
                         "error": (
-                            "Выбранные ветобработки не найдены: "
+                            "Выбранные ветобработки не найдены или устарели: "
                             + ", ".join(str(care_id) for care_id in missing_veterinary_care_ids)
                         )
                     },
@@ -12108,7 +12108,7 @@ def vet_filter_options(request):
 
         # Опции для выпадающих списков выбора ветобработки: отображаем только препарат и цель
         care_options = []
-        for care in VeterinaryCare.objects.all().order_by('id'):
+        for care in VeterinaryCare.objects.available().order_by('id'):
             medication_text = (care.medication or '').strip() or 'Не указан препарат'
             purpose_text = (care.purpose or '').strip() or 'Не указана цель'
             care_options.append(
@@ -13389,15 +13389,16 @@ def bulk_vaccination(request):
     try:
         # Ищем обработку (ветеринарную помощь) по id, либо по имени (обратная совместимость со старым фронтом)
         try:
+            available_cares = VeterinaryCare.objects.available()
             if veterinary_care_id:
-                veterinary_care = VeterinaryCare.objects.get(id=veterinary_care_id)
+                veterinary_care = available_cares.get(id=veterinary_care_id)
             else:
-                veterinary_care = VeterinaryCare.objects.filter(care_name=care_name).order_by('id').first()
+                veterinary_care = available_cares.filter(care_name=care_name).order_by('id').first()
                 if not veterinary_care:
                     raise VeterinaryCare.DoesNotExist
-        except VeterinaryCare.DoesNotExist:
+        except (TypeError, ValueError, VeterinaryCare.DoesNotExist):
             return Response({
-                'error': 'Выбранная обработка не найдена в базе данных'
+                'error': 'Выбранная ветобработка не найдена или устарела'
             }, status=status.HTTP_400_BAD_REQUEST)
 
         duration_days = veterinary_care.default_duration_days

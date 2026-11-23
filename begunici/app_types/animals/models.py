@@ -840,7 +840,7 @@ class Maker(AnimalBase):
 
 
 def get_default_lambing_tracking_care():
-    for care in VeterinaryCare.objects.order_by("pk"):
+    for care in VeterinaryCare.objects.available().order_by("pk"):
         medication = (care.medication or "").casefold()
         if "пастанарм" in medication and "повтор" in medication:
             return care

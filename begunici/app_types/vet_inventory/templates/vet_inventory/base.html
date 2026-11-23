@@ -2,7 +2,7 @@
 {% block title %}Ветпрепараты · Бегуницы{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'inventory/inventory.css' %}?v=7">
-<link rel="stylesheet" href="{% static 'vet_inventory/vet.css' %}?v=20261117-document-layout">
+<link rel="stylesheet" href="{% static 'vet_inventory/vet.css' %}?v=20261123-product-picker">
 <div class="{% block vet_container_classes %}inventory container mt-4 vet-stock{% endblock %}">
     {% block vet_navigation %}
     {% warehouse_navigation 'vet' %}
@@ -16,5 +16,5 @@
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>{% endfor %}
     {% block vet_content_wrapper %}<div class="card iv-content-card">{% block vet_content %}{% endblock %}</div>{% endblock %}
 </div>
-<script src="{% static 'vet_inventory/vet.js' %}?v=20261117-calculation-label" defer></script>
+<script src="{% static 'vet_inventory/vet.js' %}?v=20261123-product-picker-labels" defer></script>
 {% endblock %}

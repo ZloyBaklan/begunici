@@ -3,9 +3,12 @@
 {% if single_expense %}
 {% for row in physical_rows %}
 <div class="row g-3 vet-physical-single" data-vet-physical-row>
-    <div class="col-12 col-lg-4"><label class="form-label" for="vet-physical-group">Общее название</label><select id="vet-physical-group" class="form-select" name="physical_group" aria-label="Общее название препарата" required><option value="">Выберите препарат</option>{% for group in physical_groups %}<option value="{{ group.id }}"{% if row.group == group.id %} selected{% endif %}>{{ group.name }}</option>{% endfor %}</select></div>
+    <div class="col-12 col-lg-4" data-vet-group-picker>
+        <label class="form-label" id="vet-physical-group-label" for="vet-physical-group">Общее название</label><select id="vet-physical-group" class="form-select" name="physical_group" aria-label="Общее название препарата" required><option value="">Выберите препарат</option>{% for group in physical_groups %}<option value="{{ group.id }}"{% if row.group == group.id %} selected{% endif %}>{{ group.name }}</option>{% endfor %}</select>
+        {% include 'vet_inventory/product_picker.html' with picker_id='vet-physical-group' only %}
+    </div>
     <div class="col-12 col-lg-5">
-        <label class="form-label" for="vet-physical-product">Препарат</label><select id="vet-physical-product" class="form-select" name="product" data-vet-physical-product aria-label="Конкретный препарат" required><option value="">Выберите препарат</option>{% for group in physical_groups %}{% if row.group == group.id %}{% for variant in group.variants %}<option value="{{ variant.id }}"{% if row.product == variant.id %} selected{% endif %}>{{ variant.name }} · {{ variant.available }} {{ variant.unit }}</option>{% endfor %}{% endif %}{% endfor %}</select>
+        <label class="form-label" for="vet-physical-product">Препарат</label><select id="vet-physical-product" class="form-select" name="product" data-vet-physical-product aria-label="Конкретный препарат" required><option value="">Выберите препарат</option>{% for group in physical_groups %}{% if row.group == group.id %}{% for variant in group.variants %}<option value="{{ variant.id }}"{% if row.product == variant.id %} selected{% endif %}>{{ variant.name }}</option>{% endfor %}{% endif %}{% endfor %}</select>
         <div class="mt-3" data-vet-weight-field{% if not weight_required %} hidden{% endif %}>
             <label class="form-label" for="vet-physical-weight">Вес для расчёта расхода, кг</label><input id="vet-physical-weight" class="form-control" type="number" name="weight" value="{{ form.weight }}" min="0.001" max="999999999.999" step="0.001" data-vet-expense-weight aria-describedby="vet-physical-weight-help"{% if not weight_required %} disabled{% endif %}>
             <small class="text-muted mt-2" id="vet-physical-weight-help">Не добавляется в историю взвешиваний</small>

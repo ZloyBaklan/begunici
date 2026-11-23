@@ -38,6 +38,16 @@ def paginate_settings(request, queryset):
     return {"page_obj": page_obj, "pagination_query": query.urlencode()}
 
 
+def search_terms(query):
+    return query.casefold().replace(",", ".").split()
+
+
+def matches_search(terms, *labels):
+    # The PostgreSQL C locale does not case-fold Cyrillic names.
+    keys = ["".join(search_terms(label or "")) for label in labels]
+    return all(any(term in key for key in keys) for term in terms)
+
+
 def error(request, exc):
     request._stock_audit_error = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Запись уже изменилась. Обновите страницу и проверьте данные."
     messages.error(request, request._stock_audit_error)
@@ -117,20 +127,26 @@ def editor_rows(request, products, initial=None, show_available=False):
 
 
 def posted_product_details(request, product=None):
-    return {key: request.POST[key] if key in request.POST else getattr(product, key, None)
-            for key in ("package_size", "concentration", "concentration_unit")}
+    unit = request.POST.get("unit")
+    concentration_unit = services.DEFAULT_CONCENTRATION_UNITS.get(unit, "")
+    if product and product.concentration_unit and (
+            product.unit == unit or not product.concentration_unit.startswith("percent_")):
+        concentration_unit = product.concentration_unit
+    return {
+        "package_size": request.POST.get("package_size", getattr(product, "package_size", None)),
+        "concentration": request.POST.get("concentration", getattr(product, "concentration", None)),
+        "concentration_unit": concentration_unit,
+    }
 
 
 def product_form_options(product=None):
     units = list(services.CATALOG_UNITS)
-    concentrations = list(services.CATALOG_CONCENTRATIONS)
-    # Keep unsupported legacy values selectable only on their existing card.
-    for field, choices in (("unit", units), ("concentration_unit", concentrations)):
-        value = getattr(product, field, "")
-        if value and value not in dict(choices):
-            label = dict(VetProduct._meta.get_field(field).choices)[value]
-            choices.append((value, label + " (сохранённое значение)"))
-    return {"units": units, "concentrations": concentrations,
+    if product and product.unit not in dict(units):
+        units.append((product.unit, product.get_unit_display() + " (сохранённое значение)"))
+    legacy_concentration_unit = ""
+    if product and product.concentration_unit and not product.concentration_unit.startswith("percent_"):
+        legacy_concentration_unit = product.get_concentration_unit_display()
+    return {"units": units, "legacy_concentration_unit": legacy_concentration_unit,
             "categories": VetProduct._meta.get_field("category").choices}
 
 
@@ -141,10 +157,10 @@ def home(request):
     actual = {row["product_id"]: -row["amount"] for row in
               VetMovement.objects.filter(document__kind__in=["consume", "treatment"], document__state="posted", document__date=today)
               .values("product_id").annotate(amount=Sum("amount"))}
-    stock = services.stock_rows()
     written_off = {row["product_id"]: -row["amount"] for row in
                    VetMovement.objects.filter(document__kind="writeoff", document__state="posted", document__date=today)
                    .values("product_id").annotate(amount=Sum("amount"))}
+    stock = services.stock_rows(include_retired=actual.keys() | written_off.keys())
     for row in stock:
         row["actual"] = actual.get(row["id"], Decimal(0))
         row["written_off"] = written_off.get(row["id"], Decimal(0))
@@ -155,7 +171,7 @@ def home(request):
 @require_http_methods(["GET", "POST"])
 @access_required()
 def orders(request):
-    products = list(VetProduct.objects.all())
+    products = list(VetProduct.objects.active())
     if request.method == "POST":
         require_receiving(request.user)
         try:
@@ -173,7 +189,9 @@ def orders(request):
 @access_required()
 def order_detail(request, pk):
     order = get_object_or_404(VetOrder, pk=pk)
-    return page(request, "order", order=order, progress=services.order_progress(order), documents=order.vetdocument_set.all())
+    can_add_receipt = VetProduct.objects.active().filter(pk__in=[line["product"] for line in order.lines]).exists()
+    return page(request, "order", order=order, progress=services.order_progress(order),
+                documents=order.vetdocument_set.all(), can_add_receipt=can_add_receipt)
 
 
 @require_http_methods(["GET", "POST"])
@@ -184,7 +202,10 @@ def document_new(request, kind, order_id=None):
     if request.method == "POST":
         require_document_editor(request.user, kind)
     order = get_object_or_404(VetOrder, pk=order_id) if kind == "receipt" else None
-    products = list(VetProduct.objects.filter(pk__in=[r["product"] for r in order.lines]) if order else VetProduct.objects.all())
+    products = VetProduct.objects.active()
+    if order:
+        products = products.filter(pk__in=[r["product"] for r in order.lines])
+    products = list(products)
     initial = ([{"product": r["product"], "amount": str(r["missing"]), "packages": str(r["missing_packages"])}
                 for r in services.order_progress(order)["rows"]] if order else [])
     if order:
@@ -213,7 +234,10 @@ def document_new(request, kind, order_id=None):
 def document_detail(request, pk):
     document = get_object_or_404(VetDocument.objects.select_related("order", "created_by", "posted_by", "reversal_of"), pk=pk)
     version = document.versions.first()
-    products = list(VetProduct.objects.filter(pk__in=[r["product"] for r in document.order.lines]) if document.order_id else VetProduct.objects.all())
+    products = VetProduct.objects.active()
+    if document.order_id:
+        products = products.filter(pk__in=[r["product"] for r in document.order.lines])
+    products = list(products)
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "reverse":
@@ -240,6 +264,7 @@ def document_detail(request, pk):
             error(request, exc)
     return page(request, "document", document=document, version=version,
                 can_edit_document=can_edit_document(request.user, document.kind),
+                can_reverse_units=not document.movements.filter(product__retired_at__isnull=False).exists(),
                 **(physical_editor(request, products, version.payload["lines"])
                    if document.kind in {"consume", "writeoff"} else {}),
                 reasons=services.WRITEOFF_REASONS, show_available=document.kind == "writeoff",
@@ -292,7 +317,7 @@ def products(request):
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
     groups = {}
-    for product in VetProduct.objects.order_by("pk"):
+    for product in VetProduct.objects.active().order_by("pk"):
         name = services.common_product_name(product)
         group = groups.setdefault((name.casefold(), product.category), {"name": name, "products": []})
         group["products"].append(product)
@@ -301,11 +326,22 @@ def products(request):
         for product in group["products"]:
             product.catalog_number = number
             number += 1
-    pagination = paginate_settings(request, list(groups.values()))
+    query = request.GET.get("q", "").strip()[:200]
+    terms = search_terms(query)
+    catalog_groups = list(groups.values())
+    if terms:
+        filtered = []
+        for group in catalog_groups:
+            variants = group["products"] if matches_search(terms, group["name"]) else [
+                product for product in group["products"] if matches_search(terms, product.name)]
+            if variants:
+                filtered.append({**group, "products": variants})
+        catalog_groups = filtered
+    pagination = paginate_settings(request, catalog_groups)
     product_groups = list(pagination["page_obj"])
     return page(request, "products", product_groups=product_groups,
                 products=[product for group in product_groups for product in group["products"]],
-                pagination_unit="групп", form=request.POST, **pagination,
+                pagination_unit="групп", form=request.POST, query=query, **pagination,
                 **product_form_options())
 
 
@@ -313,13 +349,22 @@ def products(request):
 @access_required()
 def product_edit(request, pk):
     product = get_object_or_404(VetProduct, pk=pk)
+    if product.retired_at and request.method == "GET":
+        replacement = VetVersion.objects.filter(document__kind="unit_change", payload__previous_product=pk
+            ).values_list("payload__product", flat=True).first()
+        if replacement:
+            return redirect("inventory_catalog:vet-product-edit", pk=replacement)
+        raise Http404
     if request.method == "POST":
         try:
-            services.update_product(request.user, pk, request.POST.get("revision"), request.POST.get("name"),
+            saved = services.update_product(request.user, pk, request.POST.get("revision"), request.POST.get("name"),
                 request.POST.get("category"), request.POST.get("unit"),
-                automatic_name=True, **posted_product_details(request, product))
-            messages.success(request, "Номенклатура изменена. Ранее оформленные документы сохранены без изменений.")
+                automatic_name=True, unit_factor=request.POST.get("unit_factor"), **posted_product_details(request, product))
             request._inventory_logged = True
+            if saved.pk != pk:
+                messages.success(request, "Единица изменена, остаток пересчитан")
+                return redirect("inventory_catalog:vet-product-edit", pk=saved.pk)
+            messages.success(request, "Номенклатура изменена. Ранее оформленные документы сохранены без изменений.")
             return redirect("inventory_catalog:vet-products")
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
@@ -328,11 +373,13 @@ def product_edit(request, pk):
         "revision": product.revision,
         "package_size": services.number(product.package_size) if product.package_size else "",
         "concentration": services.number(product.concentration) if product.concentration else "",
-        "concentration_unit": product.concentration_unit,
     }
     restrictions = services.product_restrictions(product)
     restrictions["size_locked"] = bool(product.base_name and restrictions["size_locked"])
+    _, content_unit, content_multiplier = services.physical_measure(product)
+    content_label = dict(services.CATALOG_UNITS)[content_unit] if content_unit in {"g", "ml"} else ""
     return page(request, "product_edit", product=product, form=values,
+                content_label=content_label, content_multiplier=services.number(content_multiplier),
                 **restrictions, **product_form_options(product))
 
 
@@ -343,7 +390,7 @@ def norm_edit(request, pk):
     if rules.is_shearing(care):
         messages.info(request, treatments.SHEARING_NO_EXPENSE)
         return redirect(reverse("veterinary:veterinary_cares") + "?tab=norms")
-    products = list(VetProduct.objects.all())
+    products = list(VetProduct.objects.active())
     groups = services.product_groups(products)
     existing = {str(rule.product_id): rule for rule in VetNorm.objects.filter(care=care).select_related("product")}
     references = {variant["id"]: group["id"] for group in groups for variant in group["variants"]}
@@ -377,12 +424,14 @@ def norm_edit(request, pk):
         rule = existing.get(variant["id"])
         direct = rules.direct_rule(rule)
         values = posted.get(variant["id"], {})
+        unit = (rule.dose_unit or product.unit) if direct else product.unit
         rows.append({"product": product, "revision": values.get("revision", rule.revision if rule else 0),
             "mode": values.get("mode", rule.mode if direct else "head"),
+            "modes": rules.product_rule_modes(unit, rule),
             "rate": values.get("rate", services.number(rule.rate) if direct and rule.rate is not None else ""),
             "weight_step": values.get("weight_step", services.number(rule.weight_step) if direct and rule.weight_step else ""),
-            "unit": values.get("unit", (rule.dose_unit or product.unit) if direct else product.unit),
-            "unit_label": dict(rules.DOSE_UNITS).get(values.get("unit", (rule.dose_unit or product.unit) if direct else product.unit)),
+            "unit": unit,
+            "unit_label": dict(rules.DOSE_UNITS)[unit],
             "legacy": bool(rule and not direct)})
         variant["norm_unit"] = rows[-1]["unit_label"]
         if request.method == "GET" and direct:
@@ -390,20 +439,29 @@ def norm_edit(request, pk):
                 for b in rule.bands] if rule.mode == "bands" else [])
             conditions.extend({**condition, "product": variant["id"]} for condition in entries)
     return page(request, "norm_edit", care=care, products=products, norm_groups=groups, selected_group=group,
-        norm_rows=rows, condition_rows=conditions or [{}],
-        modes=VetNorm._meta.get_field("mode").choices)
+        norm_rows=rows, condition_rows=conditions or [{}])
 
 @require_GET
 @access_required()
 def norms(request):
-    pagination = paginate_settings(request, VeterinaryCare.objects.order_by("care_type", "care_name", "pk"))
+    query = request.GET.get("q", "").strip()[:200]
+    queryset = VeterinaryCare.objects.order_by("care_type", "care_name", "pk")
+    terms = search_terms(query)
+    if terms:
+        linked_names = {}
+        for care_id, name, base_name in VetNorm.objects.filter(product__retired_at__isnull=True).values_list(
+                "care_id", "product__name", "product__base_name").iterator():
+            linked_names.setdefault(care_id, []).extend((name, base_name))
+        queryset = [care for care in queryset if matches_search(
+            terms, care.care_type, care.care_name, care.medication, care.purpose, *linked_names.get(care.pk, ()))]
+    pagination = paginate_settings(request, queryset)
     cares = list(pagination["page_obj"].object_list)
     mapping = {}
     for rule in VetNorm.objects.filter(care_id__in=[c.pk for c in cares]).select_related("product").order_by("product_id"):
         mapping.setdefault(rule.care_id, []).append({"rule": rule, "details": rules.rule_data(rule), "direct": rules.direct_rule(rule)})
     return page(request, "norms", entries=[{"care": c, "rule": mapping[c.pk][0]["rule"] if c.pk in mapping else None,
         "product_rules": mapping.get(c.pk, []),
-        "requires_stock": not rules.is_shearing(c)} for c in cares], **pagination)
+        "requires_stock": not rules.is_shearing(c)} for c in cares], query=query, search_tab="norms", **pagination)
 
 
 @require_GET
@@ -446,12 +504,14 @@ def treatment_detail(request, pk):
         "quantity": services.number(entry.quantity) if entry.quantity is not None else "", "revision": entry.revision,
         "weight": entry.calculation.get("weight", "")}
     documents = VetDocument.objects.filter(versions__payload__treatment_id=pk).distinct().order_by("-pk")
-    products = list(VetProduct.objects.all())
-    initial = [{"product": entry.product_id, "amount": services.number(entry.quantity) if entry.quantity is not None else ""}]
+    products = list(VetProduct.objects.active())
+    current_product = entry.product if entry.product_id and not entry.product.retired_at else None
+    initial = [{"product": current_product.pk if current_product else None,
+                "amount": services.number(entry.quantity) if current_product and entry.quantity is not None else ""}]
     source = Veterinary.objects.filter(pk=entry.source_id).only("veterinary_care_id").first()
     weight_requirements = {str(rule.product_id): bool(rules.requires_weight(rule)) for rule in
         VetNorm.objects.filter(care_id=source.veterinary_care_id, auto_variant=False, dose_basis="product")} if source else {}
-    return page(request, "treatment", entry=entry, form=values, products=VetProduct.objects.all(), documents=documents,
+    return page(request, "treatment", entry=entry, form=values, products=products, documents=documents,
         **physical_editor(request, products, initial, single=True, weight_requirements=weight_requirements),
         requires_stock=treatments.requires_stock(entry),
         weight_required_issue=rules.WEIGHT_REQUIRED_MESSAGE,

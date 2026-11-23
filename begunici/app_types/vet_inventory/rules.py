@@ -155,15 +155,15 @@ def save_rule(user, care_id, revision, product_id, mode, rate, bands, *,
     auto_variant = group_id is not None and not str(variant_id or "").strip()
     if group_id is not None:
         try:
-            reference = VetProduct.objects.get(pk=group_id)
-            product = VetProduct.objects.get(pk=variant_id) if not auto_variant else reference
+            reference = VetProduct.objects.active().get(pk=group_id)
+            product = VetProduct.objects.active().get(pk=variant_id) if not auto_variant else reference
         except (VetProduct.DoesNotExist, ValueError, TypeError):
             raise ValidationError("Выберите общее название и вариант препарата.")
         if expense_group_key(product) != expense_group_key(reference):
             raise ValidationError("Выбранный вариант не относится к этой группе и единице измерения.")
         product_id = product.pk
     try:
-        product = VetProduct.objects.filter(pk=product_id).first()
+        product = VetProduct.objects.active().filter(pk=product_id).first()
     except (ValueError, TypeError):
         product = None
     if not product or mode not in dict(VetNorm._meta.get_field("mode").choices):
@@ -183,8 +183,10 @@ def save_rule(user, care_id, revision, product_id, mode, rate, bands, *,
         raise ValidationError("По препарату норма задаётся в его основной единице. Выберите совместимую единицу нормы.")
     clean_conditions_ = clean_conditions(conditions or [])
     step = amount(weight_step, "Шаг веса, кг") if mode == "step" else None
-    clean_rate = None if mode == "bands" or clean_conditions_ else amount(rate, "Норма", allow_zero=True)
     clean_rows = clean_bands(bands) if mode == "bands" and not clean_conditions_ else []
+    has_rate = rate is not None and str(rate).strip() != ""
+    clean_rate = (amount(rate, "Норма", allow_zero=True)
+                  if not clean_rows and (has_rate or not clean_conditions_) else None)
     before = rule_data(rule) if rule else None
     if rule is None:
         rule = VetNorm(care=care, revision=0)
@@ -202,7 +204,8 @@ def rule_data(rule):
     group_name = common_product_name(rule.product)
     return {"product": rule.product_id, "name": group_name if rule.auto_variant else rule.product.name,
             "group_name": group_name, "auto_variant": rule.auto_variant, "unit": rule.product.get_unit_display(),
-            "mode": rule.mode, "mode_label": rule.get_mode_display(),
+            "mode": rule.mode, "mode_label": product_rule_mode_label(rule.mode, rule.dose_unit or rule.product.unit)
+            if direct_rule(rule) else rule.get_mode_display(),
             "rate": number(rule.rate) if rule.rate is not None else "", "bands": rule.bands, "revision": rule.revision,
             "dose_basis": rule.dose_basis, "dose_basis_label": rule.get_dose_basis_display(),
             "dose_unit": rule.dose_unit or rule.product.unit, "dose_unit_label": dict(DOSE_UNITS)[rule.dose_unit or rule.product.unit],
@@ -216,6 +219,20 @@ def direct_rule(rule):
     return rule is not None and not rule.auto_variant and rule.dose_basis == "product"
 
 
+def product_rule_mode_label(mode, unit):
+    if mode not in {"weight", "head"}:
+        return dict(VetNorm._meta.get_field("mode").choices)[mode] if mode != "step" else "На каждые N кг"
+    prefix = {"g": "Гр", "ml": "Мл"}.get(unit, dict(DOSE_UNITS)[unit].capitalize())
+    return f"{prefix} на кг живого веса" if mode == "weight" else f"{prefix} на голову"
+
+
+def product_rule_modes(unit, existing):
+    modes = ["weight", "head"] if unit in {"g", "ml"} else ["head"]
+    if direct_rule(existing) and existing.mode not in modes:
+        modes.append(existing.mode)
+    return [(mode, product_rule_mode_label(mode, unit)) for mode in modes]
+
+
 def requires_weight(rule):
     return rule.mode != "head" or any(
         Decimal(condition["weight_from"]) > 0 or condition["weight_to"] for condition in rule.conditions)
@@ -226,7 +243,8 @@ def save_product_rules(user, care_id, group_id, rows, conditions):
     require_treat(user)
     VetSettings.objects.select_for_update().get(pk=1)
     from .services import product_groups
-    groups = product_groups()
+    products = {str(product.pk): product for product in VetProduct.objects.active()}
+    groups = product_groups(products.values())
     group = next((group for group in groups if group["id"] == str(group_id)), None)
     if group is None or not isinstance(rows, list) or not isinstance(conditions, list) or len(conditions) > 200:
         raise ValidationError("Выберите общее название и проверьте строки норм.")
@@ -247,13 +265,19 @@ def save_product_rules(user, care_id, group_id, rows, conditions):
     for row in rows:
         pk = str(row["product"])
         rule = existing.get(pk)
-        if not str(row.get("rate") or "").strip() and not by_product[pk]:
+        rate = row.get("rate")
+        if (rate is None or not str(rate).strip()) and not by_product[pk]:
             if rule:
                 audit(user, "Удалена норма обработки", care=care_id, before=rule_data(rule))
                 rule.delete()
             continue
-        save_rule(user, care_id, row["revision"], pk, row["mode"], row.get("rate"), [],
-            dose_unit=row.get("unit", ""), weight_step=row.get("weight_step"),
+        unit = (rule.dose_unit if direct_rule(rule) else "") or products[pk].unit
+        if row.get("unit") not in (None, "", unit):
+            raise ValidationError("Норма должна быть в единице измерения препарата.")
+        if row.get("mode") not in dict(product_rule_modes(unit, rule)):
+            raise ValidationError("Выберите доступный для препарата способ расчёта.")
+        save_rule(user, care_id, row["revision"], pk, row["mode"], rate, [],
+            dose_unit=unit, weight_step=row.get("weight_step"),
             conditions=by_product[pk], separate=True)
 
 
@@ -307,10 +331,11 @@ def estimate(veterinary, weight=None, product_id=None):
         matches = [c for c in rule.conditions if
             (months is None or Decimal(c["age_from"]) <= months and (not c["age_to"] or months < Decimal(c["age_to"])))
             and (measured is None or Decimal(c["weight_from"]) <= measured and (not c["weight_to"] or measured < Decimal(c["weight_to"])))]
-        if len(matches) != 1:
+        if len(matches) > 1 or (not matches and rate is None):
             raise ValidationError("Возраст или вес не попали в условия нормы. Уточните данные или фактический расход.")
-        rate = Decimal(matches[0]["rate"])
-        calculation["matched_condition"] = matches[0]
+        if matches:
+            rate = Decimal(matches[0]["rate"])
+            calculation["matched_condition"] = matches[0]
     elif rule.mode == "bands":
         band = next((b for b in rule.bands if Decimal(b["from"]) <= measured
                      and (not b["to"] or measured < Decimal(b["to"]))), None)

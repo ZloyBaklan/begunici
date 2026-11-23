@@ -142,7 +142,7 @@ def adjust(user, pk, revision, product_id, quantity, reason, recalculate=False, 
     if direct:
         has_quantity = bool(str(quantity if quantity is not None else "").strip())
         try:
-            product = VetProduct.objects.get(pk=product_id)
+            product = VetProduct.objects.active().get(pk=product_id)
         except (VetProduct.DoesNotExist, TypeError, ValueError):
             raise ValidationError("Выберите конкретный препарат.")
         source = Veterinary.objects.select_related("tag", "veterinary_care").filter(pk=entry.source_id).first()
@@ -191,7 +191,7 @@ def adjust(user, pk, revision, product_id, quantity, reason, recalculate=False, 
         entry.manual = False
     else:
         try:
-            entry.product = VetProduct.objects.filter(pk=product_id).first()
+            entry.product = VetProduct.objects.active().filter(pk=product_id).first()
         except (ValueError, TypeError):
             entry.product = None
         if not entry.product:

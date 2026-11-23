@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from begunici.app_types.inventory.documents import read_upload
@@ -30,6 +30,8 @@ WRITEOFF_REASONS = [
 ]
 
 CATALOG_UNITS = [("ml", "мл"), ("g", "г"), ("pcs", "шт.")]
+DEFAULT_CONCENTRATION_UNITS = {"ml": "percent_wv", "l": "percent_wv", "g": "percent_ww", "kg": "percent_ww"}
+PACKAGE_CONTENT_LABEL = "Фасовка"
 CATALOG_CONCENTRATIONS = [choice for choice in VetProduct._meta.get_field("concentration_unit").choices
                           if choice[0].startswith("percent_")]
 
@@ -77,7 +79,7 @@ def product_restrictions(product):
 
 
 def product_name_exists(name, exclude_pk=None):
-    products = VetProduct.objects.all()
+    products = VetProduct.objects.active()
     if exclude_pk is not None:
         products = products.exclude(pk=exclude_pk)
     # SQLite's ILIKE/NOCASE does not fold Cyrillic; use the same comparison on
@@ -87,7 +89,7 @@ def product_name_exists(name, exclude_pk=None):
 
 def product_details(unit, values):
     size = values.get("package_size")
-    size = amount(size, "Размер упаковки") if str(size or "").strip() else None
+    size = amount(size, PACKAGE_CONTENT_LABEL) if str(size or "").strip() else None
     substance = text(values.get("active_substance"), "Действующее вещество", 120, False)
     concentration, concentration_unit = values.get("concentration"), values.get("concentration_unit") or ""
     if str(concentration or "").strip():
@@ -100,6 +102,8 @@ def product_details(unit, values):
         allowed = {"ml": {"mg/ml", "g/ml", "percent_wv", "percent_vv"},
                    "l": {"mg/ml", "g/ml", "percent_wv", "percent_vv"},
                    "g": {"mg/g", "g/g", "percent_ww"}, "kg": {"mg/g", "g/g", "percent_ww"}}
+        if not concentration_unit and unit not in DEFAULT_CONCENTRATION_UNITS:
+            raise ValidationError("Концентрация доступна для препаратов, учитываемых по объёму или массе.")
         if concentration_unit not in allowed.get(unit, set()):
             raise ValidationError("Единица концентрации несовместима с единицей препарата.")
         if concentration_unit.startswith("percent") and concentration > 100:
@@ -111,18 +115,18 @@ def product_details(unit, values):
 
 
 @transaction.atomic
-def update_product(user, pk, revision, name, category, unit, *, automatic_name=False, **details):
+def update_product(user, pk, revision, name, category, unit, *, automatic_name=False, unit_factor=None, **details):
     config = lock(user, allow_receiving=True)
     product = VetProduct.objects.select_for_update().get(pk=pk)
-    if str(product.revision) != str(revision):
+    if product.retired_at or str(product.revision) != str(revision):
         raise ValidationError("Номенклатура уже изменена. Обновите страницу перед редактированием.")
     if category not in dict(VetProduct._meta.get_field("category").choices) or unit not in dict(VetProduct._meta.get_field("unit").choices):
         raise ValidationError("Выберите категорию и единицу измерения из списка.")
     name = text(name, "Название", 120)
     automatic_name = automatic_name or bool(product.base_name)
     restrictions = product_restrictions(product)
-    if restrictions["unit_locked"] and product.unit != unit:
-        raise ValidationError("Единица уже используется в документах или нормах. Для другой единицы создайте отдельную номенклатуру.")
+    if product.unit != unit and restrictions["unit_locked"]:
+        return _convert_product_unit(user, config, product, name, category, unit, unit_factor, details)
     metadata = product_details(unit, details) if details else {}
     if metadata and "active_substance" not in details:
         metadata["active_substance"] = product.active_substance
@@ -203,7 +207,7 @@ def normalize_lines(rows, allow_empty=False, allow_packages_only=False):
     if not isinstance(rows, list) or len(rows) > 200:
         raise ValidationError("Допускается не более 200 позиций.")
     result, used = [], set()
-    products = {p.pk: p for p in VetProduct.objects.all()}
+    products = {p.pk: p for p in VetProduct.objects.active()}
     for row in rows:
         if not isinstance(row, dict):
             raise ValidationError("Некорректная строка номенклатуры.")
@@ -214,7 +218,7 @@ def normalize_lines(rows, allow_empty=False, allow_packages_only=False):
         quantity = amount(row.get("amount") or 0, "Количество", allow_zero=True)
         packages = amount(row.get("packages") or 0, "Упаковки", allow_zero=True)
         raw_size = row.get("package_size", product.package_size if packages > 0 else None)
-        size = amount(raw_size, "Размер упаковки") if str(raw_size or "").strip() else None
+        size = amount(raw_size, PACKAGE_CONTENT_LABEL) if str(raw_size or "").strip() else None
         if product.base_name and (quantity or packages) and size is not None and size != product.package_size:
             raise ValidationError(f"{product.name}: для другой фасовки создайте отдельную позицию номенклатуры.")
         if product.base_name and packages and size is None:
@@ -256,12 +260,13 @@ def balances():
             for row in VetMovement.objects.values("product_id").annotate(amount=Sum("amount"), packages=Sum("packages"))}
 
 
-def stock_rows():
+def stock_rows(*, include_retired=()):
     from .packaging import grouped_stock, describe
     stock = balances()
     lots = grouped_stock()
     rows = []
-    for product in VetProduct.objects.all():
+    products = VetProduct.objects.filter(Q(retired_at__isnull=True) | Q(pk__in=include_retired))
+    for product in products:
         available, packages = stock.get(product.pk, (Decimal(0), Decimal(0)))
         sizes, unclassified = describe(lots.get(product.pk, []))
         if not lots.get(product.pk):
@@ -279,7 +284,7 @@ def stock_rows():
                 if re.search(r"(?<![\d,])" + re.escape(re.sub(r"\s+", "", label.casefold())), normalized):
                     label = ""
         measure = physical_measure(product)
-        rows.append({"id": product.pk, "name": product.name, "unit": product.get_unit_display(),
+        rows.append({"id": product.pk, "name": product.name, "unit": product.get_unit_display(), "retired": bool(product.retired_at),
                      "group_name": common_product_name(product), "category": product.category,
                      "measure": measure, "measured_available": available * measure[2],
                      "display_name": product.name + (" · " + label if label else ""),
@@ -311,7 +316,7 @@ def physical_measure(product):
 
 def product_groups(products=None):
     stock, groups = balances(), {}
-    for product in products if products is not None else VetProduct.objects.all():
+    for product in products if products is not None else VetProduct.objects.active():
         name = common_product_name(product)
         group = groups.setdefault((name.casefold(), product.category),
             {"id": str(product.pk), "name": name, "label": name, "variants": []})
@@ -347,7 +352,7 @@ def expense_groups(products=None):
     from .rules import DOSE_UNITS
     stock = balances()
     groups = {}
-    for product in products if products is not None else VetProduct.objects.all():
+    for product in products if products is not None else VetProduct.objects.active():
         basis, unit, factor = expense_measure(product)
         name = common_product_name(product)
         key = expense_group_key(product)
@@ -388,7 +393,7 @@ def resolve_group_expenses(requests, *, decimal_places=9):
     from .rules import DOSE_UNITS
     if not isinstance(requests, list) or not 1 <= len(requests) <= 200:
         raise ValidationError("Добавьте от 1 до 200 строк расхода.")
-    products = {str(p.pk): p for p in VetProduct.objects.all()}
+    products = {str(p.pk): p for p in VetProduct.objects.active()}
     stock = balances()
     lots = list(VetStockLot.objects.filter(remaining__gt=0).select_related("receipt__document"))
     by_product = defaultdict(list)
@@ -533,6 +538,108 @@ def add_version(document, user, payload, upload=None, previous=None):
                                       created_by=user, payload=payload, **data)
 
 
+def check_unit_conversion(product):
+    if product.norms.exists():
+        raise ValidationError("Сначала уберите связанные нормы расхода. После смены единицы задайте их в новой единице.")
+    if (product.clinical_doses.filter(event__episode__closed_on__isnull=True).exists()
+            or product.vettreatment_set.filter(state="posted").exists()
+            or product.movements.filter(document__kind="treatment", document__state="posted").exists()):
+        raise ValidationError("Препарат связан с текущим лечением или учтённым расходом по обработкам. Сменить единицу автоматически нельзя.")
+    drafts = VetVersion.objects.filter(document__state="draft", number=F("document__revision"))
+    if any(any(line["product"] == product.pk for line in lines or []) for lines in
+           drafts.values_list("payload__lines", flat=True).iterator()):
+        raise ValidationError("Сначала завершите или отмените черновики с этим препаратом.")
+    for order in VetOrder.objects.all().iterator():
+        if any(line["product"] == product.pk for line in order.lines) and any(
+                row["product"] == product.pk and not row["covered"] for row in order_progress(order)["rows"]):
+            raise ValidationError(f"Сначала завершите поступление этого препарата по заявке № {order.pk}.")
+
+
+def conversion_line(product, quantity, packages, capacity=None, direction=""):
+    return {"product": product.pk, "name": product.name, "unit": product.get_unit_display(),
+            "amount": number(quantity), "packages": number(packages), "direction": direction,
+            **({"package_size": number(capacity)} if capacity else {})}
+
+
+def _convert_product_unit(user, config, product, name, category, unit, unit_factor, details):
+    from . import packaging
+
+    check_unit_conversion(product)
+    old_measure, new_measure = physical_measure(product), physical_measure(VetProduct(unit=unit))
+    to_pieces = unit == "pcs" and old_measure[1] in {"g", "ml"}
+    content_unit = dict(CATALOG_UNITS)[old_measure[1]] if to_pieces else ""
+    if to_pieces and product.concentration:
+        raise ValidationError("Для препарата с концентрацией оставьте учёт в мл или г: в штуках концентрация не учитывается.")
+    ratio = amount(unit_factor, f"Сколько {content_unit} в 1 шт." if to_pieces else "Количество в новой единице")
+    if old_measure[1] == new_measure[1] and ratio != old_measure[2] / new_measure[2]:
+        raise ValidationError("Для этих единиц используйте точный коэффициент пересчёта.")
+
+    def scale(value):
+        converted = value * old_measure[2] / ratio if to_pieces else value * ratio
+        return amount(converted.normalize(), "Количества после пересчёта", allow_zero=True)
+
+    # An old piece represents one full package when the new unit measures its contents.
+    piece_to_content = product.unit == "pcs" and new_measure[1] in {"g", "ml"}
+    capacity = scale(product.package_size) if product.package_size else ratio if piece_to_content else None
+    metadata = product_details(unit, {
+        "package_size": capacity, "active_substance": product.active_substance,
+        "concentration": details.get("concentration", product.concentration),
+        "concentration_unit": product.concentration_unit or details.get("concentration_unit"),
+    })
+    if metadata["concentration"] != product.concentration:
+        raise ValidationError("Не меняйте концентрацию при пересчёте существующего остатка.")
+    if piece_to_content and not product.base_name and name == product.name:
+        units = re.escape(VetProduct(unit=unit).get_unit_display())
+        suffix = re.search(rf"\s+\(?(\d+(?:[.,]\d+)?)\s*{units}\)?$", name, re.I)
+        if suffix and Decimal(suffix[1].replace(",", ".")) == capacity:
+            name = name[:suffix.start()]
+    new_name = catalog_name(name, unit, metadata)
+    if product_name_exists(new_name, exclude_pk=product.pk):
+        raise ValidationError("Препарат в новой фасовке уже есть. Автоматически объединять остатки нельзя.")
+
+    old_quantity, old_packages = balances().get(product.pk, (Decimal(0), Decimal(0)))
+    new_quantity = scale(old_quantity)
+    lots = packaging.ensure_lots(product, old_quantity, old_packages)
+    if any(lot.packages and not lot.capacity and not lot.remaining for lot in lots):
+        raise ValidationError("У старого остатка есть упаковки без учтённого количества. Сначала сверьте их содержимое.")
+    loose_packages = sum((lot.packages for lot in lots if not lot.capacity), Decimal(0))
+    old_line = conversion_line(product, old_quantity, loose_packages, direction="До пересчёта")
+    document = VetDocument.objects.create(kind="unit_change", state="posted", created_by=user,
+                                          posted_by=user, posted_at=timezone.now())
+    if old_quantity:
+        apply_movements(document, [old_line], -1)
+    # Use the original balance in the document, including the count of sealed packages.
+    old_line["packages"] = number(old_packages)
+    product.retired_at = timezone.now()
+    product.revision += 1
+    product.save(update_fields=["retired_at", "revision"])
+    new_product = VetProduct.objects.create(name=new_name, base_name=name, category=category, unit=unit, **metadata)
+    new_lines = []
+    for lot in lots:
+        if not lot.remaining:
+            continue
+        quantity = scale(lot.remaining)
+        lot_capacity = scale(lot.capacity) if lot.capacity else capacity if piece_to_content and not lot.packages else None
+        packs = quantity // lot_capacity if lot_capacity else lot.packages
+        new_lines.append(conversion_line(new_product, quantity, packs, lot_capacity, "После пересчёта"))
+    if new_lines:
+        apply_movements(document, new_lines, 1)
+    else:
+        new_lines = [conversion_line(new_product, new_quantity, Decimal(0), direction="После пересчёта")]
+    if to_pieces:
+        note = f"1 шт. = {number(ratio)} {content_unit}."
+    else:
+        note = f"1 {product.get_unit_display()} = {number(ratio)} {new_product.get_unit_display()}."
+    add_version(document, user, {"lines": [old_line, *new_lines], "note": note,
+                                 "previous_product": product.pk, "product": new_product.pk})
+    config.revision += 1
+    config.save(update_fields=["revision"])
+    audit(user, "Изменена единица измерения", product=new_product.pk, previous_product=product.pk,
+          document=document.pk, conversion=note, before=old_line,
+          after={"amount": number(new_quantity), "unit": new_product.get_unit_display()})
+    return new_product
+
+
 @transaction.atomic
 def create_document(user, kind, document_date, number_, lines, note, request_token, order_id=None, upload=None, reason=None, group_expenses=None):
     lock(user, allow_receiving=kind == "receipt")
@@ -654,6 +761,8 @@ def apply_movements(document, lines, sign):
         grouped[line["product"]].append(line)
     for pk, rows in grouped.items():
         product = VetProduct.objects.get(pk=pk)
+        if product.retired_at:
+            raise ValidationError(f"{product.name}: единица учёта изменена. Используйте действующую карточку препарата.")
         if any(line["unit"] != product.get_unit_display() for line in rows):
             raise ValidationError(f"{product.name}: единица документа отличается от текущей. Требуется сверка.")
         quantity = sum((Decimal(line["amount"]) for line in rows), Decimal(0)) * sign
@@ -695,7 +804,7 @@ def reverse_document(user, pk, reason):
     if hasattr(document, "clinical_episode"):
         raise ValidationError("Расход завершённого лечения сохраняется в истории болезни.")
     reason = text(reason, "Причина сторно", 2000)
-    if document.state != "posted" or document.kind in {"reversal", "treatment"}:
+    if document.state != "posted" or document.kind in {"reversal", "treatment", "unit_change"}:
         raise ValidationError("Сторно доступно для подтверждённого прихода или расхода.")
     reversal = VetDocument.objects.create(kind="reversal", order=document.order, reversal_of=document,
                                            created_by=user, posted_by=user, posted_at=timezone.now(), state="posted")

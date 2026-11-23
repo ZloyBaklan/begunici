@@ -263,6 +263,8 @@ class VeterinaryCareSerializer(serializers.ModelSerializer):
                 details.append(f"Срок: {care.default_duration_days}д")
             else:
                 details.append("Срок: бессрочно")
+            if care.is_obsolete:
+                details.append("Устарела: Да")
             
             details_text = "; ".join(details)
             care_name = f"{care.care_type} - {care.care_name}"
@@ -316,6 +318,10 @@ class VeterinaryCareSerializer(serializers.ModelSerializer):
             old_duration_str = f"{old_duration}д" if old_duration > 0 else "бессрочно"
             new_duration_str = f"{new_duration}д" if new_duration > 0 else "бессрочно"
             changes.append(f"Срок: {old_duration_str} → {new_duration_str}")
+
+        new_obsolete = validated_data.get("is_obsolete", instance.is_obsolete)
+        if new_obsolete != instance.is_obsolete:
+            changes.append("Устарела: Нет → Да" if new_obsolete else "Устарела: Да → Нет")
         
         # Обновляем поля
         with transaction.atomic():
@@ -383,6 +389,20 @@ class TagSerializer(serializers.ModelSerializer):
         return instance
 
 
+class SelectableVeterinaryCareField(serializers.PrimaryKeyRelatedField):
+    default_error_messages = {"does_not_exist": "Ветобработка не найдена или устарела."}
+
+    def get_queryset(self):
+        return VeterinaryCare.objects.available()
+
+    def to_internal_value(self, data):
+        instance = self.parent.instance
+        current_id = getattr(instance, f"{self.source}_id", None)
+        if current_id is not None and str(current_id) == str(data):
+            return getattr(instance, self.source)
+        return super().to_internal_value(data)
+
+
 class VeterinarySerializer(serializers.ModelSerializer):
     # Поля для чтения (read-only)
     tag = TagSerializer(read_only=True)
@@ -398,8 +418,7 @@ class VeterinarySerializer(serializers.ModelSerializer):
         write_only=True,
         source='tag'
     )
-    veterinary_care_write = serializers.PrimaryKeyRelatedField(
-        queryset=VeterinaryCare.objects.all(),
+    veterinary_care_write = SelectableVeterinaryCareField(
         write_only=True,
         source='veterinary_care'
     )

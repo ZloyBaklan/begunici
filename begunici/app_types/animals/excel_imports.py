@@ -610,6 +610,9 @@ def _parse_vet_import(workbook):
             except VeterinaryCare.DoesNotExist:
                 _add_row_error(errors, row_number, f"Ветобработка №{care_id} не найдена")
                 continue
+            if care.is_obsolete:
+                _add_row_error(errors, row_number, f"Ветобработка №{care_id} устарела")
+                continue
 
             key = (animal.tag_id, care.id, care_date)
             if key in seen_keys or key in row_keys:
@@ -1322,7 +1325,7 @@ def import_template_download(request, import_type):
             for cell in row:
                 cell.value = None
 
-        cares = VeterinaryCare.objects.all().order_by("id")
+        cares = VeterinaryCare.objects.available().order_by("id")
         for row_index, care in enumerate(cares, start=3):
             sheet.cell(row=row_index, column=5, value=care.id)
             sheet.cell(row=row_index, column=6, value=care.care_type or "")

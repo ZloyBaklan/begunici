@@ -138,6 +138,7 @@ async function createCare() {
         medication: medication || null,
         purpose: purpose || null,
         default_duration_days: parseInt(defaultDurationDays, 10) || 0,
+        is_obsolete: document.getElementById("care-is-obsolete").checked,
     };
 
     try {
@@ -181,6 +182,7 @@ async function fetchCares(page = 1, searchQuery = "") {
         if (paginatedCares && paginatedCares.length > 0) {
             paginatedCares.forEach((care, index) => {
                 const row = document.createElement("tr");
+                if (care.is_obsolete) row.classList.add("table-warning");
 
                 const permissions = getUserPermissions();
                 let actionsHtml = `
@@ -241,6 +243,7 @@ async function editCare(careId) {
         document.getElementById("medication").value = care.medication || "";
         document.getElementById("purpose").value = care.purpose || "";
         document.getElementById("default-duration-days").value = care.default_duration_days || 0;
+        document.getElementById("care-is-obsolete").checked = Boolean(care.is_obsolete);
 
         const createCareButton = document.getElementById("create-care-button");
         createCareButton.innerText = "Сохранить изменения";
@@ -272,6 +275,7 @@ async function updateCare(careId) {
         medication: medication || null,
         purpose: purpose || null,
         default_duration_days: parseInt(defaultDurationDays, 10) || 0,
+        is_obsolete: document.getElementById("care-is-obsolete").checked,
     };
 
     try {

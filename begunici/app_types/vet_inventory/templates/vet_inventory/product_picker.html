@@ -1,0 +1,8 @@
+<div class="position-relative" data-vet-group-combobox hidden>
+    <input class="form-select" id="{{ picker_id }}-search" type="text" autocomplete="off" spellcheck="false"
+           role="combobox" aria-expanded="false" aria-autocomplete="list"
+           aria-controls="{{ picker_id }}-options" placeholder="Введите название препарата">
+    <div class="list-group position-absolute top-100 start-0 end-0 mt-1 shadow overflow-auto vet-product-picker-options"
+         id="{{ picker_id }}-options" role="listbox" aria-labelledby="{{ picker_id }}-label" hidden></div>
+    <span class="visually-hidden" data-vet-group-status role="status"></span>
+</div>

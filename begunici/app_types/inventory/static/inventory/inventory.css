@@ -69,3 +69,15 @@
 .inventory .iv-card-feeds .card-header { background: #f6edcc; }
 .inventory .iv-card-vet .card-header { background: #daeddd; }
 .iv-output-hint { display: block; margin-top: .35rem; font-size: .8rem; color: #6c757d; }
+
+.iv-sp55-table tbody td { vertical-align: top; }
+.iv-sp55-table td input[type="number"] { min-width: 6rem; max-width: none; }
+.iv-sp55-animals [data-field="fatness"], .iv-sp55-animals textarea { min-width: 12rem; }
+.iv-sp55-animals textarea { resize: vertical; }
+.iv-sp55-outputs [data-field="animal_id"] { min-width: 7rem; }
+.iv-sp55-outputs :is(th, td):nth-child(5) { text-align: center; }
+.iv-sp55-outputs .form-check-input { margin-top: .6875rem; }
+.iv-sp55-outputs .btn-sm { margin-top: .2rem; white-space: nowrap; }
+.iv-sp55-outputs .iv-output-hint:empty { display: none; }
+#iv-document[data-kind="sp55"] .iv-fields > label { display: flex; flex-direction: column; gap: .375rem; min-width: 0; }
+#iv-document[data-kind="sp55"] .iv-fields > label > input { margin-top: auto; }

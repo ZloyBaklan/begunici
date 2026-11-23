@@ -2,7 +2,7 @@
 {% load inventory_tags %}
 {% block inventory_content %}
 <h1>{% if view_only %}Акты СП-55{% else %}Убой и выход продукции · СП-55{% endif %}</h1>
-{% if not view_only %}<p>Ветврач выбирает животных, заполняет выход продукции и загружает акт. Финансовый сотрудник проверяет его и подтверждает приход.</p>
+{% if not view_only %}<p>Ветврач выбирает животных, заполняет выход продукции и передаёт акт на проверку. Финансовый сотрудник проверяет акт и подтверждает приход.</p>
 <div class="card iv-panel">
 <h2>Животные к оформлению</h2>
 <form id="iv-slaughter-select" data-url="{% url 'inventory:receipt-prepare' %}">

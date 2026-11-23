@@ -794,9 +794,9 @@ def get_all_places(request):
 @api_view(['GET'])
 def get_all_veterinary_cares(request):
     """
-    Возвращает все ветобработки без пагинации для select элементов
+    Возвращает действующие ветобработки без пагинации для списков выбора.
     """
-    cares = VeterinaryCare.objects.all().order_by('care_type', 'care_name')
+    cares = VeterinaryCare.objects.available().order_by('care_type', 'care_name', 'pk')
     serializer = VeterinaryCareSerializer(cares, many=True)
     return Response(serializer.data)
 

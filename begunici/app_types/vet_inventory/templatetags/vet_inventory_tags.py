@@ -77,10 +77,12 @@ def vet_calculation_concentration(calculation):
         return ""
     from ..models import VetProduct
     kind = calculation.get("concentration_unit")
+    if str(kind).startswith("percent_"):
+        return value + "%"
     label = dict(VetProduct._meta.get_field("concentration_unit").choices).get(kind)
     if not label:
         return f"{value} (единица не указана)"
-    return value + ("" if kind.startswith("percent_") else " ") + label
+    return f"{value} {label}"
 
 
 @register.filter

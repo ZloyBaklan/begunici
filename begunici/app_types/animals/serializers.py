@@ -38,7 +38,6 @@ from begunici.app_types.veterinary.vet_models import (
     Tag,
     Status,
     Veterinary,
-    VeterinaryCare,
     WeightRecord,
     StatusHistory,
 )
@@ -47,6 +46,7 @@ from begunici.app_types.veterinary.vet_serializers import (
     PlaceSerializer,
     WeightRecordSerializer,
     VeterinarySerializer,
+    SelectableVeterinaryCareField,
     TagSerializer,
     PlaceMovementSerializer,
     StatusHistorySerializer,
@@ -1568,8 +1568,8 @@ class LambingSerializer(LambingTrackingSerializer):
     # Поля для записи
     mother_tag_number = serializers.CharField(write_only=True, required=False)
     father_tag_number = serializers.CharField(write_only=True, required=True)
-    tracked_veterinary_care_id = serializers.PrimaryKeyRelatedField(
-        source="tracked_veterinary_care", queryset=VeterinaryCare.objects.all(),
+    tracked_veterinary_care_id = SelectableVeterinaryCareField(
+        source="tracked_veterinary_care",
         required=False, allow_null=True,
     )
     

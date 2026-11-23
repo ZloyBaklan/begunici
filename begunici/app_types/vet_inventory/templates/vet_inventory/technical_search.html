@@ -1,0 +1,12 @@
+<div class="card-header">
+    <div class="row align-items-center g-2">
+        <div class="col-md-4"><h5 class="card-title mb-0">{{ heading }}</h5></div>
+        <div class="col-md-5">
+            <form method="get" role="search" aria-label="{{ heading }}" data-vet-search>
+                {% if search_tab %}<input type="hidden" name="tab" value="{{ search_tab }}">{% endif %}
+                <input type="search" class="form-control" name="q" value="{{ query }}" maxlength="200"
+                       aria-label="{{ search_label }}" placeholder="{{ search_label }}...">
+            </form>
+        </div>
+    </div>
+</div>

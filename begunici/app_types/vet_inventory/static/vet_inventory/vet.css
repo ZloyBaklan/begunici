@@ -1,4 +1,6 @@
 .vet-actions { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+.vet-product-picker-options { max-height:min(16rem, 40vh); z-index:1000; }
+.vet-product-picker-options [role="option"] { cursor:pointer; }
 .vet-table-wrap { overflow-x:auto; margin-bottom:1rem; }
 .vet-stock td { vertical-align:middle; font-variant-numeric:tabular-nums; }
 .vet-stock small { display:block; color:#687a8c; margin-top:.3rem; }

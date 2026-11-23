@@ -15,8 +15,13 @@ class VetSettings(models.Model):
     legacy_treatment_id = models.PositiveBigIntegerField(default=0)
 
 
+class VetProductQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(retired_at__isnull=True)
+
+
 class VetProduct(models.Model):
-    name = models.CharField(max_length=120, unique=True)
+    name = models.CharField(max_length=120)
     base_name = models.CharField(max_length=120, blank=True, default="")
     category = models.CharField(max_length=12, choices=[
         ("medicine", "Препарат"), ("vaccine", "Вакцина"),
@@ -32,9 +37,14 @@ class VetProduct(models.Model):
         ("percent_vv", "% (мл на 100 мл)"),
     ])
     revision = models.PositiveIntegerField(default=1)
+    retired_at = models.DateTimeField(null=True, blank=True)
+
+    objects = VetProductQuerySet.as_manager()
 
     class Meta:
         ordering = ["pk"]
+        constraints = [models.UniqueConstraint(fields=["name"], condition=Q(retired_at__isnull=True),
+                                               name="vet_unique_active_product_name")]
 
     def __str__(self):
         return self.name
@@ -74,6 +84,7 @@ class VetDocument(models.Model):
         ("receipt", "Приходная накладная"), ("consume", "Прочий расход препаратов"),
         ("treatment", "Расход по ветобработке"), ("writeoff", "Акт списания препаратов"),
         ("reversal", "Сторно"),
+        ("unit_change", "Смена единицы измерения"),
     ])
     state = models.CharField(max_length=12, default="draft", choices=[
         ("draft", "Черновик"), ("posted", "Подтверждён"),

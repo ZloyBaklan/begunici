@@ -372,6 +372,7 @@ class AuditEvent(AppendOnly):
             "version_created": "Сохранена версия документа", "receipt_confirmed": "Акт подтверждён, оформлен приход",
             "invoice_confirmed": "Товарная накладная проведена", "invoice_reversed": "Сторно товарной накладной",
             "order_created": "Заявка создана", "order_closed": "Заявка закрыта",
+            "sp55_submitted": "СП-55 передан на проверку",
             "returned_to_vet": "Акт возвращён ветврачу", "cut": "Разделка продукции",
             "product_created": "Добавлена номенклатура", "product_updated": "Изменена номенклатура",
         }.get(self.action, self.action)

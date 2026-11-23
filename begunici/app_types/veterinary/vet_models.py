@@ -231,6 +231,11 @@ class WeightRecord(models.Model):
         return weight_changes
 
 
+class VeterinaryCareQuerySet(models.QuerySet):
+    def available(self):
+        return self.filter(is_obsolete=False)
+
+
 class VeterinaryCare(models.Model):
     TYPE_VACCINATION = "Вакцинация"
     TYPE_ANTIPARASITIC = "Противопаразитарная"
@@ -275,6 +280,9 @@ class VeterinaryCare(models.Model):
         default=0,
         help_text="0 = бессрочно",
     )
+    is_obsolete = models.BooleanField(default=False, verbose_name="Устарела")
+
+    objects = VeterinaryCareQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.care_type}: {self.care_name}"

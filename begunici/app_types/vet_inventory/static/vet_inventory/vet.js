@@ -18,6 +18,39 @@
         });
         if (form.hasAttribute('data-vet-draft')) form.addEventListener('input', () => { form.dataset.dirty = 'yes'; });
     });
+    document.querySelectorAll('[data-vet-search]').forEach(form => {
+        const input = form.querySelector('[name=q]');
+        const results = form.closest('.card').querySelector('[data-vet-search-results]');
+        let timer, pending;
+        input.addEventListener('input', event => {
+            if (event.isComposing) return;
+            clearTimeout(timer);
+            pending?.abort();
+            timer = setTimeout(async () => {
+                pending = new AbortController();
+                const {signal} = pending;
+                const url = new URL(form.action);
+                url.search = new URLSearchParams(new FormData(form));
+                if (!input.value.trim()) url.searchParams.delete('q');
+                results.setAttribute('aria-busy', 'true');
+                try {
+                    const response = await fetch(url, {signal});
+                    if (!response.ok) throw new Error(response.status);
+                    const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    const updated = html.querySelector('[data-vet-search-results]');
+                    if (!updated) throw new Error('Missing search results');
+                    if (!signal.aborted) {
+                        results.replaceChildren(...updated.childNodes);
+                        window.history.replaceState(window.history.state, '', url);
+                    }
+                } catch {
+                    if (!signal.aborted) window.location.assign(url);
+                } finally {
+                    if (!signal.aborted) results.removeAttribute('aria-busy');
+                }
+            }, 250);
+        });
+    });
     document.querySelectorAll('[data-vet-lines]').forEach(table => {
         const calculate = row => {
             const size = row.querySelector('[name=line_size]');
@@ -45,34 +78,64 @@
     document.querySelectorAll('[data-vet-product-fields]').forEach(group => {
         const name = group.querySelector('[name=name]');
         const concentration = group.querySelector('[name=concentration]');
-        const kind = group.querySelector('[name=concentration_unit]');
         const size = group.querySelector('[name=package_size]');
         const unit = group.querySelector('select[name=unit]');
+        const conversion = group.querySelector('[data-vet-unit-conversion]');
+        const factor = conversion?.querySelector('[name=unit_factor]');
+        const sizeLocked = size.readOnly;
+        let previousUnit = unit.value;
         const fullName = group.querySelector('[data-vet-full-name]');
         const numeric = value => value.trim() === '' ? '' : Number(value.replace(',', '.'));
-        const display = value => {
-            const amount = numeric(value);
+        const display = amount => {
             return Number.isFinite(amount) && amount > 0
                 ? amount.toLocaleString('ru-RU', {useGrouping: false, maximumFractionDigits: 6}) : '';
         };
         const update = () => {
-            const base = name.value.trim();
-            const legacyUnchanged = group.dataset.vetLegacyName && base === group.dataset.vetOriginalName
+            let base = name.value.trim();
+            const unitLabel = unit.selectedOptions[0].textContent.replace(' (сохранённое значение)', '');
+            const converting = conversion && unit.value !== group.dataset.vetOriginalUnit;
+            let packageSize = numeric(size.value);
+            if (conversion) {
+                if (unit.value !== previousUnit) factor.value = '';
+                previousUnit = unit.value;
+                const contentUnit = conversion.dataset.vetContentUnit;
+                const toPieces = unit.value === 'pcs' && contentUnit;
+                conversion.hidden = !converting;
+                factor.required = Boolean(converting);
+                conversion.querySelector('[data-vet-conversion-unit]').textContent = toPieces ? contentUnit : unitLabel;
+                conversion.querySelector('[data-vet-conversion-label]').textContent = toPieces
+                    ? `Сколько ${contentUnit} в 1 шт.`
+                    : `В новой единице за 1 ${conversion.dataset.vetOldUnit}`;
+                size.readOnly = sizeLocked || Boolean(converting);
+                if (converting) {
+                    const originalSize = numeric(size.defaultValue);
+                    const ratio = numeric(factor.value);
+                    const pieceToContent = group.dataset.vetOriginalUnit === 'pcs' && ['ml', 'g'].includes(unit.value);
+                    if (!ratio) packageSize = '';
+                    else if (originalSize) packageSize = toPieces
+                        ? originalSize * Number(conversion.dataset.vetContentMultiplier) / ratio : originalSize * ratio;
+                    else packageSize = pieceToContent ? ratio : '';
+                    if (pieceToContent && base === group.dataset.vetLegacyName) {
+                        const suffix = base.match(/\s+\(?(\d+(?:[.,]\d+)?)\s*(мл|г)\)?$/i);
+                        if (suffix && suffix[2].toLowerCase() === unitLabel && numeric(suffix[1]) === packageSize) {
+                            base = base.slice(0, suffix.index);
+                        }
+                    }
+                }
+            }
+            const legacyUnchanged = group.dataset.vetLegacyName && base === group.dataset.vetLegacyName
                 && numeric(concentration.value) === numeric(group.dataset.vetOriginalConcentration)
-                && kind.value === group.dataset.vetOriginalConcentrationUnit
                 && numeric(size.value) === numeric(group.dataset.vetOriginalSize)
                 && unit.value === group.dataset.vetOriginalUnit;
             let result = base;
             if (legacyUnchanged) result = group.dataset.vetLegacyName;
             else if (base) {
-                if (display(concentration.value) && kind.value) {
-                    const suffix = kind.value.startsWith('percent_') ? '%'
-                        : ' ' + kind.selectedOptions[0].textContent.replace(' (сохранённое значение)', '');
-                    result += ' ' + display(concentration.value) + suffix;
+                const strength = display(numeric(concentration.value));
+                if (strength) {
+                    result += ' ' + strength + group.dataset.vetConcentrationSuffix;
                 }
-                if (display(size.value)) {
-                    const label = unit.selectedOptions[0].textContent.replace(' (сохранённое значение)', '');
-                    result += ' (' + display(size.value) + ' ' + label + ')';
+                if (display(packageSize)) {
+                    result += ' (' + display(packageSize) + ' ' + unitLabel + ')';
                 }
             }
             fullName.value = result;
@@ -152,7 +215,7 @@
             const select = row.querySelector('[data-vet-physical-product]');
             const selected = reset ? '' : select.value;
             const choices = [['', 'Выберите препарат'], ...(group?.variants || []).map(variant =>
-                [variant.id, `${variant.name} · ${variant.available} ${variant.unit}`])];
+                [variant.id, status ? variant.name : `${variant.name} · ${variant.available} ${variant.unit}`])];
             select.replaceChildren(...choices.map(([value, label]) => {
                 const option = document.createElement('option');
                 option.value = value; option.textContent = label;
@@ -229,8 +292,119 @@
         editor.querySelectorAll('[data-vet-physical-row]').forEach(row => update(row));
         if (editor.dataset.initialCalculate === 'yes') calculate();
     });
+    const enhanceProductPicker = (picker, select) => {
+        const combobox = picker?.querySelector('[data-vet-group-combobox]');
+        if (!combobox) return null;
+        const input = combobox.querySelector('[role=combobox]');
+        const list = combobox.querySelector('[role=listbox]');
+        const status = combobox.querySelector('[data-vet-group-status]');
+        const normalize = text => text.toLocaleLowerCase('ru').replaceAll('ё', 'е').replaceAll(',', '.').trim();
+        const required = select.required;
+        let visible = [], active = -1;
+
+        const highlight = (index, scroll = false) => {
+            active = index;
+            for (const [position, item] of visible.entries()) {
+                item.classList.toggle('active', position === index);
+                item.setAttribute('aria-selected', String(position === index));
+            }
+            if (visible[index]) {
+                input.setAttribute('aria-activedescendant', visible[index].id);
+                if (scroll) visible[index].scrollIntoView({block: 'nearest'});
+            } else input.removeAttribute('aria-activedescendant');
+        };
+        const open = (query = '') => {
+            const terms = normalize(query).split(/\s+/).filter(Boolean);
+            const options = [...select.options].filter(option => {
+                const key = normalize(option.label).replace(/\s+/g, '');
+                return option.value && terms.every(term => key.includes(term));
+            });
+            visible = options.map((option, index) => {
+                const item = document.createElement('div');
+                item.className = 'list-group-item list-group-item-action text-break';
+                item.id = `${list.id}-${index}`;
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                item.textContent = option.label;
+                return item;
+            });
+            if (visible.length) list.replaceChildren(...visible);
+            else {
+                const empty = document.createElement('div');
+                empty.className = 'list-group-item text-muted';
+                empty.setAttribute('role', 'presentation');
+                empty.textContent = 'Препараты не найдены';
+                list.replaceChildren(empty);
+            }
+            list.hidden = false;
+            list.scrollTop = 0;
+            input.setAttribute('aria-expanded', 'true');
+            status.textContent = visible.length ? `Найдено: ${visible.length}` : 'Препараты не найдены';
+            highlight(terms.length && visible.length ? 0 : visible.findIndex(item => item.dataset.value === select.value));
+        };
+        const close = () => {
+            list.hidden = true;
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+            status.textContent = '';
+            input.value = select.value ? select.selectedOptions[0].label : '';
+            if (required) input.setCustomValidity(select.value ? '' : 'Выберите препарат из списка.');
+        };
+        const choose = item => {
+            if (item && select.value !== item.dataset.value) {
+                select.value = item.dataset.value;
+                select.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+            close();
+        };
+        const start = () => {
+            open();
+            if (input.value) input.select();
+        };
+        input.addEventListener('focus', start);
+        input.addEventListener('click', () => { if (list.hidden) start(); });
+        input.addEventListener('input', () => open(input.value));
+        input.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (list.hidden) open();
+                if (!visible.length) return;
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                const index = direction < 0 && active < 0 ? visible.length - 1 : active + direction;
+                highlight(Math.max(0, Math.min(index, visible.length - 1)), true);
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                if (!list.hidden && visible[active]) choose(visible[active]);
+            } else if (event.key === 'Escape' && !list.hidden) {
+                event.preventDefault();
+                close();
+            }
+        });
+        picker.addEventListener('focusout', event => { if (!picker.contains(event.relatedTarget)) close(); });
+        list.addEventListener('mousedown', event => {
+            if (event.target.closest('[role=option]')) event.preventDefault();
+        });
+        list.addEventListener('click', event => {
+            const item = event.target.closest('[role=option]');
+            if (item) choose(item);
+        });
+        picker.querySelector('label').htmlFor = input.id;
+        if (required) {
+            select.required = false;
+            input.required = true;
+        }
+        close();
+        select.hidden = true;
+        combobox.hidden = false;
+        return input;
+    };
+    document.querySelectorAll('[data-vet-physical] [data-vet-group-picker]').forEach(picker =>
+        enhanceProductPicker(picker, picker.querySelector('select')));
     document.querySelectorAll('[data-vet-product-rules]').forEach(form => {
         const group = form.querySelector('[data-vet-rule-group]');
+        const initialGroup = group.value;
+        const groupSearch = enhanceProductPicker(form.querySelector('[data-vet-group-picker]'), group);
         const conditions = form.querySelector('[data-vet-product-conditions]');
         let dirty = false;
         const showModes = () => {
@@ -240,18 +414,26 @@
                 const step = row.querySelector('[name=norm_weight_step]');
                 row.querySelector('[data-vet-product-step]').hidden = mode !== 'step';
                 step.required = mode === 'step' && (hasConditions || row.querySelector('[name=norm_rate]').value !== '');
-                row.querySelector('[data-vet-product-rule-help]').textContent = hasConditions ? 'Используются нормы из условий ниже.' : mode === 'bands' ? 'Задайте диапазоны и нормы в условиях ниже.' : '';
+                row.querySelector('[data-vet-product-rule-help]').textContent = mode === 'bands' && !hasConditions ? 'Задайте диапазоны и нормы в условиях ниже.' : '';
             });
         };
-        form.addEventListener('input', () => { dirty = true; showModes(); });
-        form.addEventListener('change', event => { if (event.target !== group) { dirty = true; showModes(); } });
+        const checkChanges = event => {
+            if (event.target === group || event.target === groupSearch) return;
+            dirty = true;
+            showModes();
+        };
+        form.addEventListener('input', checkChanges);
+        form.addEventListener('change', checkChanges);
         group.addEventListener('change', () => {
-            if (dirty && !window.confirm('Перейти к другому препарату без сохранения изменений?')) { group.value = new URL(window.location.href).searchParams.get('group') || group.dataset.initial; return; }
+            if (group.value === initialGroup) return;
+            if (dirty && !window.confirm('Перейти к другому препарату без сохранения изменений?')) {
+                group.value = initialGroup;
+                return;
+            }
             const url = new URL(window.location.href);
             url.searchParams.set('group', group.value);
             window.location.assign(url.toString());
         });
-        group.dataset.initial = group.value;
         form.querySelector('[data-vet-add-product-condition]')?.addEventListener('click', () => {
             if (conditions.children.length >= 200) return;
             const row = conditions.firstElementChild.cloneNode(true);
