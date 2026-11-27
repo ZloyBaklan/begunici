@@ -7,7 +7,8 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
 from begunici.app_types.inventory.permissions import require_inventory
-from . import barns, map_closing
+from . import barns, map_closing, services
+from .templatetags.feed_tags import feed_quantity
 
 
 def read_list(value, message):
@@ -18,6 +19,25 @@ def read_list(value, message):
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise ValidationError(message)
     return rows
+
+
+def delivery_deficit(documents):
+    day = documents[0].date
+    stock = services.balances(through=day)
+    products = {line["product"]: line for doc in documents for line in doc.payload["lines"]}
+    deficits = []
+    for pk, line in products.items():
+        quantity, packages = stock.get(pk, (0, 0))
+        shortages = []
+        if quantity < 0:
+            shortages.append(f"{feed_quantity(quantity)} {line['unit']}")
+        if packages < 0:
+            shortages.append(f"{feed_quantity(packages)} уп.")
+        if shortages:
+            deficits.append(f"{line['name']} ({', '.join(shortages)})")
+    if not deficits:
+        return ""
+    return f" На {day:%d.%m.%Y} остаток центрального склада в минусе — {', '.join(deficits)}."
 
 
 @require_POST
@@ -38,7 +58,8 @@ def save(request):
             deliveries = read_list(request.POST["deliveries"], "Проверьте список овчарен для поставки.")
             documents = barns.deliver_batch(request.user, deliveries, day, note or "Поставка с карты овчарен", token)
             numbers = ", ".join(str(doc.barn) for doc in documents)
-            return JsonResponse({"message": f"Поставка проведена. Остатки обновлены по овчарням: {numbers}.",
+            return JsonResponse({"message": f"Поставка проведена. Остатки обновлены по овчарням: {numbers}."
+                + delivery_deficit(documents),
                 "documents": [doc.pk for doc in documents], "token": str(uuid.uuid4())})
         lines = read_list(request.POST.get("lines"), "Проверьте список кормов и количества.")
         if kind in {"close", "week"}:
@@ -54,5 +75,6 @@ def save(request):
         return JsonResponse({"error": str(exc)}, status=403)
     except ValidationError as exc:
         return JsonResponse({"error": "; ".join(exc.messages)}, status=400)
-    return JsonResponse({"message": f"{action} · № {doc.pk} · Овчарня {doc.barn}. Остатки обновлены.",
+    notice = delivery_deficit([doc]) if kind == "delivery" else ""
+    return JsonResponse({"message": f"{action} · № {doc.pk} · Овчарня {doc.barn}. Остатки обновлены." + notice,
         "document": doc.pk, "token": str(uuid.uuid4())})

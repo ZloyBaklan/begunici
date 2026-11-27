@@ -1,6 +1,6 @@
 from django import template
 from decimal import Decimal, InvalidOperation
-from begunici.app_types.inventory.permissions import can_manage_inventory
+from begunici.app_types.inventory.permissions import can_manage_inventory, can_view_inventory
 from ..plan import build_plan
 
 register = template.Library()
@@ -8,21 +8,29 @@ register = template.Library()
 
 @register.inclusion_tag("feed_inventory/barns/comparison.html", takes_context=True)
 def feed_actual_plan(context, local_norms=False):
-    from .. import barns
+    from .. import barn_views, barns
     request = context.get("request")
     if request is None:
         return {}
-    if request and barns.can_supply(request.user):
+    can_supply = barns.can_supply(request.user)
+    if can_supply:
         for i in range(1, 5):
             barns.ensure_period(i)
     from django.core.exceptions import ValidationError
     try:
-        data = barns.comparison(request.GET.get("feed_month") if request else None)
+        data = barns.comparison(request.GET.get("feed_month"))
     except ValidationError:
         data = barns.comparison()
+    can_view = can_view_inventory(request.user)
+    can_edit = can_manage_inventory(request.user)
+    requested_barn = request.GET.get("feed_barn")
+    selected = barns.barn_number(requested_barn) if can_view and requested_barn in {"1", "2", "3", "4"} else None
     return {"comparison": data, "inline": True, "local_norms": local_norms,
-            "expanded": bool(request and request.GET.get("feed_month")),
-            "can_edit": bool(request and can_manage_inventory(request.user))}
+            "expanded": bool(request.GET.get("feed_month") or selected), "active_barn": selected,
+            "barn_tabs": range(1, 5) if can_view else (), "can_edit": can_edit, "can_finance": can_edit,
+            "can_supply": can_supply,
+            "stock_summary": barns.summary(selected) if selected else None,
+            "reconciliation": barn_views.reconciliation_context(selected, barns.month_date(data["month"]), {}) if selected else None}
 
 
 @register.inclusion_tag("feed_inventory/barns/map_bridge.html", takes_context=True)

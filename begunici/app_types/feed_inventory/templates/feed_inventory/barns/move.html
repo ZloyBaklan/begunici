@@ -10,6 +10,7 @@
 <label class="d-block my-3"><input type="checkbox" name="verified" value="yes" required> Количество проверено, операция подтверждена</label>
 {% if can_supply %}<button class="btn btn-primary" type="submit">Провести {% if kind == 'delivery' %}поставку{% elif kind == 'return' %}возврат{% else %}списание{% endif %}</button>{% endif %}
 </fieldset>
+<a class="btn btn-outline-secondary mt-2" href="{{ barn_url }}">К вкладке овчарни</a>
 </form>
 <script src="{% static 'feed_inventory/packages.js' %}?v=1" defer></script>
 {% endblock %}

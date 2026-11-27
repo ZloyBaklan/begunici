@@ -5,6 +5,15 @@ let showEmptySections = false;
 let carpetMoveSelectedAnimalKeys = new Set();
 let carpetMoveSelectedAnimalsData = new Map();
 
+const SECTION_ANIMAL_GROUPS = [
+    {key: 'makers', label: 'Бараны-Производители', shortName: 'Б-П', type: 'Баран-Производитель', route: 'maker'},
+    {key: 'rams', label: 'Баранчики', shortName: 'Б', type: 'Баранчик', route: 'ram', unweaned: false},
+    {key: 'ewes', label: 'Ярки', shortName: 'Я', type: 'Ярка', route: 'ewe', unweaned: false},
+    {key: 'sheep', label: 'Овцематки', shortName: 'О', type: 'Овцематка', route: 'sheep'},
+    {key: 'ram_lambs', label: 'Ягнята-баранчики', shortName: 'Ягнята-баранчики', type: 'Баранчик', route: 'ram', unweaned: true},
+    {key: 'ewe_lambs', label: 'Ягнята-ярочки', shortName: 'Ягнята-ярочки', type: 'Ярка', route: 'ewe', unweaned: true},
+];
+
 document.addEventListener('DOMContentLoaded', function () {
     loadBarnsSelector();
     
@@ -892,37 +901,21 @@ function createSectionCellFromStats(section, animalStats) {
         const animalsDiv = document.createElement('div');
         animalsDiv.className = 'animals-info';
 
-        // Отображаем количество каждого типа животных
-        if (stats.makers > 0) {
-            const makersSpan = document.createElement('span');
-            makersSpan.className = 'animal-count makers';
-            makersSpan.textContent = `Б-П: ${stats.makers}`;
-            makersSpan.onclick = () => loadAndShowAnimalsModal('Бараны-Производители', section.id, section.name);
-            animalsDiv.appendChild(makersSpan);
-        }
-
-        if (stats.rams > 0) {
-            const ramsSpan = document.createElement('span');
-            ramsSpan.className = 'animal-count rams';
-            ramsSpan.textContent = `Б: ${stats.rams}`;
-            ramsSpan.onclick = () => loadAndShowAnimalsModal('Баранчики', section.id, section.name);
-            animalsDiv.appendChild(ramsSpan);
-        }
-
-        if (stats.ewes > 0) {
-            const ewesSpan = document.createElement('span');
-            ewesSpan.className = 'animal-count ewes';
-            ewesSpan.textContent = `Я: ${stats.ewes}`;
-            ewesSpan.onclick = () => loadAndShowAnimalsModal('Ярки', section.id, section.name);
-            animalsDiv.appendChild(ewesSpan);
-        }
-
-        if (stats.sheep > 0) {
-            const sheepSpan = document.createElement('span');
-            sheepSpan.className = 'animal-count sheep';
-            sheepSpan.textContent = `О: ${stats.sheep}`;
-            sheepSpan.onclick = () => loadAndShowAnimalsModal('Овцематки', section.id, section.name);
-            animalsDiv.appendChild(sheepSpan);
+        const counts = {
+            ...stats,
+            rams: stats.rams - (stats.ram_lambs ?? 0),
+            ewes: stats.ewes - (stats.ewe_lambs ?? 0),
+        };
+        for (const group of SECTION_ANIMAL_GROUPS) {
+            const count = counts[group.key];
+            if (!(count > 0)) continue;
+            const counter = document.createElement('button');
+            counter.type = 'button';
+            counter.className = 'btn animal-count text-start';
+            counter.textContent = `${group.shortName}: ${count}`;
+            counter.setAttribute('aria-label', `${group.label}: ${count}`);
+            counter.onclick = () => loadAndShowAnimalsModal(group, section.id, section.name);
+            animalsDiv.appendChild(counter);
         }
 
         compositionBlock.appendChild(animalsDiv);
@@ -948,23 +941,16 @@ function createSectionCellFromStats(section, animalStats) {
 }
 
 // Загрузка и показ модального окна с животными
-async function loadAndShowAnimalsModal(animalType, placeId, sectionName) {
+async function loadAndShowAnimalsModal(group, placeId, sectionName) {
     try {
         console.log(`Загружаем животных для отсека ${placeId}`);
         
         // Загружаем животных для конкретного отсека
         const animals = await apiRequest(`/veterinary/api/place/${placeId}/animals/`);
         
-        // Фильтруем по типу
-        const filteredAnimals = animals.filter(animal => {
-            const typeMap = {
-                'Бараны-Производители': 'Баран-Производитель',
-                'Баранчики': 'Баранчик',
-                'Ярки': 'Ярка',
-                'Овцематки': 'Овцематка'
-            };
-            return animal.type === typeMap[animalType];
-        });
+        const filteredAnimals = animals.filter(animal =>
+            animal.type === group.type && (group.unweaned === undefined || Boolean(animal.is_unweaned) === group.unweaned)
+        );
         
         // Преобразуем в формат, ожидаемый старой функцией
         const formattedAnimals = filteredAnimals.map(animal => ({
@@ -975,7 +961,7 @@ async function loadAndShowAnimalsModal(animalType, placeId, sectionName) {
         }));
         
         // Показываем модальное окно
-        showAnimalsModal(animalType, formattedAnimals, sectionName, placeId);
+        showAnimalsModal(group.label, formattedAnimals, sectionName, placeId);
         
     } catch (error) {
         console.error('Ошибка загрузки животных:', error);
@@ -1265,13 +1251,7 @@ function filterAnimalsModalList() {
 
 // Вспомогательная функция для преобразования категории в тип животного
 function getAnimalTypeFromCategory(category) {
-    const typeMap = {
-        'Бараны-Производители': 'maker',
-        'Баранчики': 'ram',
-        'Ярки': 'ewe',
-        'Овцематки': 'sheep'
-    };
-    return typeMap[category] || 'sheep';
+    return SECTION_ANIMAL_GROUPS.find(group => group.label === category)?.route || 'sheep';
 }
 
 // Закрытие модального окна
@@ -1538,12 +1518,16 @@ async function performPlaceMapExport() {
 }
 
 async function requestBulkPlaceMove(animals, destinationPlaceId, confirmGroupPlaceMove = false, previewOnly = false) {
-    return apiRequest('/animals/api/bulk-place-move/', 'POST', {
+    const result = await apiRequest('/animals/api/bulk-place-move/', 'POST', {
         animals,
         place_id: parseInt(destinationPlaceId),
         confirm_group_place_move: confirmGroupPlaceMove,
         preview_only: previewOnly,
     });
+    if (!previewOnly && result.moved_count > 0) {
+        document.dispatchEvent(new Event('barn-animals-moved'));
+    }
+    return result;
 }
 
 async function uploadPlaceImport(action) {
@@ -1639,6 +1623,9 @@ async function confirmPlaceImport() {
 
     try {
         const data = await uploadPlaceImport('confirm');
+        if (data.moved_count > 0) {
+            document.dispatchEvent(new Event('barn-animals-moved'));
+        }
         renderPlaceImportResult(data, `Импорт завершен. Перемещено: ${data.moved_count || 0}`);
 
         const titleElement = document.getElementById('selected-barn-title');

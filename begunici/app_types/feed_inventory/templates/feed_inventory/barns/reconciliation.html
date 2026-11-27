@@ -1,0 +1,29 @@
+{% load feed_tags %}
+{% with barn=reconciliation.barn month=reconciliation.month rows=reconciliation.rows period=reconciliation.period estimate=reconciliation.estimate closed_rows=reconciliation.closed_rows comparison=reconciliation.comparison form=reconciliation.form token=reconciliation.token %}
+<p class="text-muted">Начальный остаток + поставки − возвраты − списания по актам − фактический конечный остаток = расход на кормление. Подтверждение доступно после окончания месяца.</p>
+{% if estimate %}<p class="text-muted">Поголовье на конец месяца {{ estimate.heads }} · {{ estimate.animal_days }} голово-дней. Расчётный остаток учитывает нормы и уже подтверждённые недели.{% if estimate.missing_norms or estimate.unclassified_days %} Для части животных группы или нормы не заполнены.{% endif %}</p>{% endif %}
+{% if period.closing_id %}<div class="alert alert-success">Факт за {{ month }} уже подтверждён. Для исправления используйте сторно в истории овчарни.</div><ul>{% for line in closed_rows %}<li>{{ line.name }}: расход {{ line.actual_use|feed_quantity }} {{ line.unit }}, конечный остаток {{ line.remaining|feed_quantity }} {{ line.unit }}</li>{% endfor %}</ul>
+{% if comparison.rows %}
+<h2 class="h5 mt-4">Расход за месяц по видам корма</h2>
+<div class="feed-table-wrap"><table class="table table-sm">
+    <thead><tr><th>Корм</th><th>По плану</th><th>По факту</th><th>Отклонение</th></tr></thead>
+    <tbody>
+    {% for row in comparison.rows %}
+    <tr>
+        <th scope="row">{{ row.name }}</th>
+        <td>{{ row.amount|feed_quantity }} {{ row.unit }}</td>
+        <td>{{ row.actual|feed_quantity }} {{ row.unit }}</td>
+        <td>{% if row.incomplete %}План неполный{% elif row.difference == '0' %}По плану{% elif row.difference.0 == '-' %}Ниже плана на {{ row.difference|cut:'-'|feed_quantity }} {{ row.unit }}{% else %}Выше плана на {{ row.difference|feed_quantity }} {{ row.unit }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+{% elif comparison is None %}<p class="text-muted">Для этой сверки дневной план не сохранён.</p>{% endif %}
+<a class="btn btn-outline-secondary btn-sm" href="{% url 'feed_inventory:barn-history' %}?barn={{ barn }}">Открыть историю</a>{% elif reconciliation.ended %}<form method="post"{% if embedded %} action="{% url 'feed_inventory:analytics' %}#feed-actual"{% endif %}>{% csrf_token %}{% if embedded %}<input type="hidden" name="barn" value="{{ barn }}">{% endif %}<input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="month" value="{{ month }}">
+<div class="feed-table-wrap"><table class="table"><thead><tr><th>Позиция</th><th>На начало</th><th>Наличие до сверки</th>{% if estimate %}<th>Расчётный остаток</th>{% endif %}<th>Фактический остаток</th><th>Осталось упаковок</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.product.name }}<small>{{ row.product.get_unit_display }}</small></td><td>{{ row.opening|feed_quantity }}</td><td>{{ row.available|feed_quantity }}</td>{% if estimate %}<td>{{ row.estimated_remaining|feed_quantity }}</td>{% endif %}<td><input class="form-control" type="number" name="closing_{{ row.product.pk }}"{% if not can_finance %} disabled{% endif %} min="0" step="0.001" value="{{ row.closing_value }}" required aria-label="{{ row.product.name }}: конечный остаток"></td><td><input class="form-control" type="number" name="packs_{{ row.product.pk }}"{% if not can_finance %} disabled{% endif %} min="0" step="0.001" value="{{ row.packs_value }}" aria-label="{{ row.product.name }}: осталось упаковок"></td></tr>{% empty %}<tr><td colspan="{% if estimate %}6{% else %}5{% endif %}">Нет поставок за выбранный период.</td></tr>{% endfor %}</tbody></table></div>
+<label class="form-label w-100">Комментарий пересчёта<textarea class="form-control" name="note" required{% if not can_finance %} disabled{% endif %}>{{ form.note }}</textarea></label>
+{% if can_finance %}<label class="d-block my-3"><input type="checkbox" name="verified" value="yes" required> Фактические остатки пересчитаны и проверены</label>
+<button class="btn btn-success" type="submit">Подтвердить расход и закрыть месяц</button>{% endif %}
+</form>{% endif %}
+{% endwith %}

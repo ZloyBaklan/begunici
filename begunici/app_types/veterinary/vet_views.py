@@ -41,6 +41,7 @@ from .vet_serializers import (
 )
 from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES
 from begunici.app_types.animals.age_utils import age_months_for_export
+from begunici.app_types.animals.livestock_movement_acts import is_unweaned_progeny
 from begunici.app_types.animals.status_logic import get_allowed_active_status_names_for_animal_type
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import render
@@ -334,6 +335,7 @@ def get_animals_by_place(request, place_id):
         from begunici.app_types.animals.models import Maker, Ram, Ewe, Sheep
         
         animals = []
+        today = timezone.localdate()
         
         # Получаем животных всех типов в данном месте
         makers = Maker.objects.filter(place_id=place_id, is_archived=False).select_related('tag', 'animal_status')
@@ -359,6 +361,7 @@ def get_animals_by_place(request, place_id):
         for ram in rams:
             animals.append({
                 'type': 'Баранчик',
+                'is_unweaned': is_unweaned_progeny("Ram", ram, today),
                 'tag_number': ram.tag.tag_number if ram.tag else 'Нет бирки',
                 'rshn_tag': ram.rshn_tag or '',
                 'display_name': ram.tag.tag_number if ram.tag else 'Нет бирки',
@@ -369,6 +372,7 @@ def get_animals_by_place(request, place_id):
         for ewe in ewes:
             animals.append({
                 'type': 'Ярка',
+                'is_unweaned': is_unweaned_progeny("Ewe", ewe, today),
                 'tag_number': ewe.tag.tag_number if ewe.tag else 'Нет бирки',
                 'rshn_tag': ewe.rshn_tag or '',
                 'display_name': ewe.tag.tag_number if ewe.tag else 'Нет бирки',
@@ -603,6 +607,8 @@ def get_barn_statistics(request, barn_number):
                 'makers': makers_count,
                 'rams': rams_count,
                 'ewes': ewes_count,
+                'ram_lambs': sum(is_unweaned_progeny("Ram", animal, today) for animal in rams),
+                'ewe_lambs': sum(is_unweaned_progeny("Ewe", animal, today) for animal in ewes),
                 'sheep': sheep_count,
                 'total': section_total,
                 'avg_age_months': snapshot_stats['avg_age_months'],

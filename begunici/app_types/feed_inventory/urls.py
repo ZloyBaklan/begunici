@@ -11,6 +11,7 @@ urlpatterns = [
     path("barns/map-operation/", map_operations.save, name="map-operation"),
     path("barns/map-closing/", map_closing.details, name="map-closing"),
     path("barns/analytics/", barn_views.analytics, name="analytics"),
+    path("barns/history/", barn_views.history, name="barn-history"),
     path("barns/files/<int:pk>/", barn_views.attachment, name="barn-file"),
     path("barns/<int:barn>/", barn_views.detail, name="barn"),
     path("barns/<int:barn>/close/", barn_views.close, name="barn-close"),

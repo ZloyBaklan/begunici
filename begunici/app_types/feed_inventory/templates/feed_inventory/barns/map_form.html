@@ -27,9 +27,19 @@
             <fieldset data-feed-manual hidden disabled>{% include 'feed_inventory/barns/map_feed_rows.html' %}</fieldset>
             <p class="text-muted small mt-2" data-feed-packaging-hint>Для корма россыпью укажите итоговое количество. При заполнении веса и числа упаковок итог рассчитывается автоматически.</p>
             <fieldset data-barn-feed-closing data-url="{% url 'feed_inventory:map-closing' %}" hidden disabled>
-                <p class="bf-close-status" data-barn-close-status role="status"></p>
+                <p class="bf-close-status" data-barn-close-status role="status" tabindex="-1"></p>
                 <p class="small text-muted" data-barn-close-herd hidden></p>
                 <div class="bf-dialog-table bf-close-table"><table class="table"><thead><tr><th>Корм</th><th>Наличие до сверки</th><th>Расчётный расход</th><th>Расчётный остаток</th><th>Фактический остаток</th><th>Осталось упаковок</th><th>Фактический расход</th></tr></thead><tbody data-barn-close-rows></tbody></table></div>
+                <section data-monthly-comparison hidden>
+                    <h3 class="h5">Расход за месяц по видам корма</h3>
+                    <p class="small text-muted" data-comparison-note></p>
+                    <div class="table-responsive" data-comparison-table>
+                        <table class="table table-sm">
+                            <thead><tr><th>Корм</th><th>По плану</th><th>По факту</th><th>Отклонение</th></tr></thead>
+                            <tbody data-comparison-rows></tbody>
+                        </table>
+                    </div>
+                </section>
                 <button type="button" class="btn btn-outline-secondary btn-sm mb-2" data-apply-week-estimate hidden>Внести расчётные остатки</button>
                 <p class="small text-muted" data-barn-close-help></p>
             </fieldset>
