@@ -12,8 +12,5 @@
             <span data-feed-metric="yearly" class="feed-metric" hidden>{{ cell.yearly|feed_quantity }}</span>
         </td>{% endfor %}
     </tr>{% endfor %}</tbody>
-    <tfoot>
-        <tr class="feed-total-year" data-feed-year-total hidden><th class="feed-group-col" scope="row">Всего до конца года</th><td class="feed-heads-col">{{ plan.heads }}</td>{% for product in plan.products %}<td{% if not product.has_norm %} data-feed-unused{% if not editing %} hidden{% endif %}{% endif %}><strong>{{ product.yearly|feed_quantity }}</strong><span class="feed-total-unit">{{ product.unit }}</span></td>{% endfor %}</tr>
-    </tfoot>
 </table>
 </div>

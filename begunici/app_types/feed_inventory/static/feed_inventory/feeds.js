@@ -19,7 +19,6 @@
             form.querySelectorAll('[data-feed-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.feedMode === mode)));
             form.querySelectorAll('[data-feed-metric]').forEach(value => { value.hidden = value.dataset.feedMetric !== mode || form.dataset.editing === 'true' || Boolean(value.closest('[data-feed-empty-norm]')); });
             form.querySelector('[data-feed-view-heading]').textContent = modeLabels[mode];
-            form.querySelector('[data-feed-year-total]').hidden = mode !== 'yearly';
             exportLink.href = mode === 'yearly' ? exportLink.dataset.yearUrl : exportLink.dataset.monthUrl;
             exportLink.textContent = mode === 'yearly' ? 'Скачать Excel до конца года' : 'Скачать Excel за месяц';
             periodLabel.textContent = mode === 'yearly' ? periodLabel.dataset.yearCaption : periodLabel.dataset.monthCaption;

@@ -11,12 +11,13 @@
                 {% for row in rows %}
                 <tr>
                     <th scope="row">{{ row.name }} <small>{{ row.unit }}</small></th>
-                    <td>{{ row.daily|feed_quantity }}</td><td class="feed-totals-fact">{{ row.daily_actual|feed_quantity }}</td>
-                    <td>{{ row.monthly|feed_quantity }}</td><td class="feed-totals-fact">{{ row.monthly_actual|feed_quantity }}</td>
+                    <td>{{ row.daily|feed_quantity }}</td>
+                    <td class="feed-totals-fact"{% if row.daily_status %} data-status="{{ row.daily_status.0 }}" title="{{ row.daily_status.1 }}"{% endif %}>{{ row.daily_actual|feed_quantity }}{% if row.daily_status %}<span class="visually-hidden"> ({{ row.daily_status.1 }})</span>{% endif %}</td>
+                    <td>{{ row.monthly|feed_quantity }}</td>
+                    <td class="feed-totals-fact"{% if row.monthly_status %} data-status="{{ row.monthly_status.0 }}" title="{{ row.monthly_status.1 }}"{% endif %}>{{ row.monthly_actual|feed_quantity }}{% if row.monthly_status %}<span class="visually-hidden"> ({{ row.monthly_status.1 }})</span>{% endif %}</td>
                 </tr>
                 {% empty %}<tr><td colspan="5">Нет данных о нормах и расходе.</td></tr>{% endfor %}
             </tbody>
         </table>
     </div>
-    <p class="text-muted small mt-2 mb-0">Факт за сутки — расход за {{ fact_day|date:'d.m.Y' }}, за месяц — за прошедшие дни текущего месяца. До сверки расход рассчитывается как на карте овчарен. После сверки берётся подтверждённый расход, а за сутки — среднее за подтверждённый период.</p>
 </section>

@@ -58,5 +58,5 @@ def consumption_totals(today):
                 daily[product] += amount
             has_daily = True
 
-    return {"day": yesterday, "daily": daily, "monthly": monthly,
+    return {"daily": daily, "monthly": monthly,
             "has_daily": has_daily, "has_monthly": has_monthly}

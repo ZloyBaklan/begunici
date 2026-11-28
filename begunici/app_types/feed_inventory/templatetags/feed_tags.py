@@ -51,6 +51,17 @@ def feed_quantity(value):
         return str(value)
 
 
+def _feed_actual_status(actual, plan):
+    if actual is None:
+        return None
+    target = Decimal(plan)
+    if actual >= target:
+        return "met", "План выполнен"
+    if actual >= target * Decimal("0.85"):
+        return "near", "Ниже плана не более чем на 15%"
+    return "below", "Ниже плана более чем на 15%"
+
+
 @register.inclusion_tag("feed_inventory/plan_totals.html")
 def feed_plan_totals(plan):
     from datetime import date
@@ -59,13 +70,13 @@ def feed_plan_totals(plan):
     fact = consumption_totals(date.fromisoformat(plan["date"]))
     rows = []
     for product in plan["products"]:
-        daily = fact["daily"].get(product["id"], 0)
-        monthly = fact["monthly"].get(product["id"], 0)
+        daily = fact["daily"].get(product["id"], 0) if fact["has_daily"] else None
+        monthly = fact["monthly"].get(product["id"], 0) if fact["has_monthly"] else None
         if product["has_norm"] or daily or monthly:
-            rows.append({**product,
-                         "daily_actual": daily if fact["has_daily"] else None,
-                         "monthly_actual": monthly if fact["has_monthly"] else None})
-    return {"rows": rows, "fact_day": fact["day"]}
+            rows.append({**product, "daily_actual": daily, "monthly_actual": monthly,
+                         "daily_status": _feed_actual_status(daily, product["daily"]),
+                         "monthly_status": _feed_actual_status(monthly, product["monthly"])})
+    return {"rows": rows}
 
 
 @register.inclusion_tag("feed_inventory/plan_card.html", takes_context=True)
