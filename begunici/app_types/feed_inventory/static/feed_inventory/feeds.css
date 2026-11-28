@@ -28,7 +28,9 @@
 .feed-detail-heading { font-size: 1rem; font-weight: 650; color: #283e55; margin: 0 0 .65rem; }
 .feed-refine-summary { cursor: pointer; }
 .feed-unclassified-list { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; padding-left: 0; list-style: none; }
-.feed-plan-totals { background: white; border: 1px solid #c9dbee; border-radius: .375rem; padding: .75rem; }
+.feed-plan-totals, .feed-norms-section { background: white; border: 1px solid #c9dbee; border-radius: .375rem; }
+.feed-plan-totals, .feed-norms-body { padding: .75rem; }
+.feed-norms-section .feed-norms-heading { margin: 0; padding: .65rem .75rem; background: #eaf0f7; border-bottom: 1px solid #c9dbee; border-radius: .375rem .375rem 0 0; }
 .feed-totals-table { margin: 0; min-width: 340px; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .feed-totals-table > thead > tr > th { text-align: center; vertical-align: middle; background: #eaf0f7; color: #283e55; }
 .feed-totals-table > thead > tr > th[rowspan] { text-align: left; }
