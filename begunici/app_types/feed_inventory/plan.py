@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from django.http import HttpResponse
+from django.urls import reverse
 from django.utils import timezone
 
 from begunici.app_types.animals import feed_plan as legacy
@@ -19,11 +20,12 @@ def number(value):
     return result.rstrip("0").rstrip(".") if "." in result else result
 
 
-def build_plan(as_of_date=None, place_ids=None, *, headcounts=None):
+def build_plan(as_of_date=None, place_ids=None, *, headcounts=None, include_unclassified=False):
     as_of_date = as_of_date or timezone.localdate()
     # Read revision before the rows: concurrent edits can only make this form
     # stale, never give older norm values a newer version accepted on save.
     revision = FeedSettings.objects.get(pk=1).revision
+    unclassified_animals = []
     if headcounts is None:
         counts = dict.fromkeys(legacy.FEED_GROUP_LABELS, 0)
         unclassified = 0
@@ -37,6 +39,13 @@ def build_plan(as_of_date=None, place_ids=None, *, headcounts=None):
                     counts[group] += 1
                 else:
                     unclassified += 1
+                    if include_unclassified:
+                        tag = animal.tag.tag_number
+                        unclassified_animals.append({
+                            "tag": tag,
+                            "url": reverse(f"animals:{model._meta.model_name}-detail", args=[tag]),
+                            "type": model._meta.verbose_name,
+                        })
     else:
         counts, unclassified = headcounts
     products = list(FeedProduct.objects.filter(plan_product__isnull=True))
@@ -66,6 +75,8 @@ def build_plan(as_of_date=None, place_ids=None, *, headcounts=None):
         "year": as_of_date.year, "days": days, "rows": rows,
         "year_end_label": year_end.strftime("%d.%m.%Y"), "year_days": year_days,
         "heads": sum(counts.values()), "unclassified": unclassified, "missing": missing,
+        **({"unclassified_animals": sorted(unclassified_animals, key=lambda animal: animal["tag"])}
+           if include_unclassified else {}),
         "revision": revision,
         "products": [{"id": p.pk, "name": p.name, "unit": p.get_unit_display(),
                       "has_norm": configured[p.pk],

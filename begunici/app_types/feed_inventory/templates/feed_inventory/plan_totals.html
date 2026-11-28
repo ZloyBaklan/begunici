@@ -1,0 +1,22 @@
+{% load feed_tags %}
+<section class="feed-plan-totals mb-3" aria-labelledby="feed-totals-heading">
+    <h5 class="feed-detail-heading" id="feed-totals-heading">Сводка расхода</h5>
+    <div class="feed-table-wrap feed-plan-scroll" tabindex="0" role="region" aria-labelledby="feed-totals-heading">
+        <table class="table table-sm feed-totals-table">
+            <thead>
+                <tr><th rowspan="2" scope="col">Корм</th><th colspan="2" scope="colgroup">Всего в сутки</th><th colspan="2" scope="colgroup">Всего за месяц</th></tr>
+                <tr><th scope="col">План</th><th scope="col">Факт</th><th scope="col">План</th><th scope="col">Факт</th></tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <th scope="row">{{ row.name }} <small>{{ row.unit }}</small></th>
+                    <td>{{ row.daily|feed_quantity }}</td><td class="feed-totals-fact">{{ row.daily_actual|feed_quantity }}</td>
+                    <td>{{ row.monthly|feed_quantity }}</td><td class="feed-totals-fact">{{ row.monthly_actual|feed_quantity }}</td>
+                </tr>
+                {% empty %}<tr><td colspan="5">Нет данных о нормах и расходе.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="text-muted small mt-2 mb-0">Факт за сутки — расход за {{ fact_day|date:'d.m.Y' }}, за месяц — за прошедшие дни текущего месяца. До сверки расход рассчитывается как на карте овчарен. После сверки берётся подтверждённый расход, а за сутки — среднее за подтверждённый период.</p>
+</section>

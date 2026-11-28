@@ -1,36 +1,9 @@
 from django import template
 from decimal import Decimal, InvalidOperation
-from begunici.app_types.inventory.permissions import can_manage_inventory, can_view_inventory
+from begunici.app_types.inventory.permissions import can_manage_inventory
 from ..plan import build_plan
 
 register = template.Library()
-
-
-@register.inclusion_tag("feed_inventory/barns/comparison.html", takes_context=True)
-def feed_actual_plan(context, local_norms=False):
-    from .. import barn_views, barns
-    request = context.get("request")
-    if request is None:
-        return {}
-    can_supply = barns.can_supply(request.user)
-    if can_supply:
-        for i in range(1, 5):
-            barns.ensure_period(i)
-    from django.core.exceptions import ValidationError
-    try:
-        data = barns.comparison(request.GET.get("feed_month"))
-    except ValidationError:
-        data = barns.comparison()
-    can_view = can_view_inventory(request.user)
-    can_edit = can_manage_inventory(request.user)
-    requested_barn = request.GET.get("feed_barn")
-    selected = barns.barn_number(requested_barn) if can_view and requested_barn in {"1", "2", "3", "4"} else None
-    return {"comparison": data, "inline": True, "local_norms": local_norms,
-            "expanded": bool(request.GET.get("feed_month") or selected), "active_barn": selected,
-            "barn_tabs": range(1, 5) if can_view else (), "can_edit": can_edit, "can_finance": can_edit,
-            "can_supply": can_supply,
-            "stock_summary": barns.summary(selected) if selected else None,
-            "reconciliation": barn_views.reconciliation_context(selected, barns.month_date(data["month"]), {}) if selected else None}
 
 
 @register.inclusion_tag("feed_inventory/barns/map_bridge.html", takes_context=True)
@@ -78,12 +51,29 @@ def feed_quantity(value):
         return str(value)
 
 
+@register.inclusion_tag("feed_inventory/plan_totals.html")
+def feed_plan_totals(plan):
+    from datetime import date
+    from ..dashboard_summary import consumption_totals
+
+    fact = consumption_totals(date.fromisoformat(plan["date"]))
+    rows = []
+    for product in plan["products"]:
+        daily = fact["daily"].get(product["id"], 0)
+        monthly = fact["monthly"].get(product["id"], 0)
+        if product["has_norm"] or daily or monthly:
+            rows.append({**product,
+                         "daily_actual": daily if fact["has_daily"] else None,
+                         "monthly_actual": monthly if fact["has_monthly"] else None})
+    return {"rows": rows, "fact_day": fact["day"]}
+
+
 @register.inclusion_tag("feed_inventory/plan_card.html", takes_context=True)
 def feed_plan_card(context):
     request = context.get("request")
     if request is None:
         return {}
-    return {"plan": build_plan(), "can_edit": can_manage_inventory(request.user),
+    return {"plan": build_plan(include_unclassified=True), "can_edit": can_manage_inventory(request.user),
             "editing": request.GET.get("edit_feed") == "1" and can_manage_inventory(request.user),
             "request": request,
             "csrf_token": context.get("csrf_token"), "messages": context.get("messages")}
