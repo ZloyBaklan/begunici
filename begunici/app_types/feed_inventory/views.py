@@ -19,9 +19,10 @@ from .models import FeedDocument, FeedMovement, FeedOrder, FeedProduct, FeedVers
 from .plan import build_plan, feed_plan_response
 
 
-def page(request, template, **context):
+def page(request, template, *, movement_tab=None, **context):
     return render(request, f"feed_inventory/{template}.html", {
-        "section": "feeds", "can_finance": can_manage_inventory(request.user), **context,
+        "section": "feeds", "can_finance": can_manage_inventory(request.user),
+        "movement_tab": movement_tab if movement_tab in {"receipt", "writeoff"} else None, **context,
     })
 
 
@@ -42,9 +43,11 @@ def editor_rows(request, products, initial=None, show_available=False):
     rows = []
     for product in products:
         row = initial.get(product.pk, {})
+        available, available_packages = stock.get(product.pk, (Decimal(0), Decimal(0)))
         rows.append({"product": product,
                      "unit_amount": request.POST.get(f"unit_amount_{product.pk}", row.get("unit_amount", "") if row else product.package_weight or ""),
-                     "available": stock.get(product.pk, (Decimal(0), Decimal(0)))[0],
+                     "available": available, "available_packages": available_packages,
+                     "deficit": available < 0 or available_packages < 0,
                      "amount": request.POST.get(f"amount_{product.pk}", row.get("amount", "")),
                      "packages": request.POST.get(f"packages_{product.pk}", row.get("packages", ""))})
     return rows
@@ -55,9 +58,6 @@ def editor_rows(request, products, initial=None, show_available=False):
 def home(request):
     plan = build_plan()
     today = timezone.localdate()
-    actual = {row["product_id"]: -row["amount"] for row in
-              FeedMovement.objects.filter(document__kind="consume", document__state="posted", document__date=today)
-              .values("product_id").annotate(amount=Sum("amount"))}
     stock = services.stock_rows(plan)
     written_off = {row["product_id"]: -row["amount"] for row in
                    FeedMovement.objects.filter(document__kind="writeoff", document__state="posted", document__date=today)
@@ -69,16 +69,14 @@ def home(request):
         for pk, value in values.items():
             result[mapping[pk]] = result.get(mapping[pk], Decimal(0)) + value
         return result
-    actual, written_off = grouped(actual), grouped(written_off)
+    written_off = grouped(written_off)
     issued = grouped({row["product_id"]: -row["amount"] for row in FeedMovement.objects.filter(
         document__kind__in=["transfer", "barn_return"], document__state="posted", document__date=today).values("product_id").annotate(amount=Sum("amount"))})
     for row in stock:
-        row["actual"] = actual.get(row["id"], Decimal(0))
         row["issued"] = issued.get(row["id"], Decimal(0))
         row["written_off"] = written_off.get(row["id"], Decimal(0))
-    return page(request, "home", stock=stock, plan=plan,
-                positions=editor_rows(request, FeedProduct.objects.select_related("plan_product"), show_available=True),
-                consumption_confirmed=FeedDocument.objects.filter(kind="consume", state="posted", date=today).exists(),
+    deficits = [row for row in editor_rows(request, FeedProduct.objects.all(), show_available=True) if row["deficit"]]
+    return page(request, "home", stock=stock, plan=plan, deficits=deficits,
                 documents=FeedDocument.objects.select_related("created_by", "order")[:30])
 
 
@@ -94,7 +92,7 @@ def orders(request):
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
     entries = [{"order": order, "progress": services.order_progress(order)} for order in FeedOrder.objects.order_by("-pk")]
-    return page(request, "orders", orders=entries, rows=editor_rows(request, products),
+    return page(request, "orders", movement_tab="receipt", orders=entries, rows=editor_rows(request, products),
                 form=request.POST, token=request.POST.get("token") or uuid.uuid4())
 
 
@@ -102,7 +100,8 @@ def orders(request):
 @access_required()
 def order_detail(request, pk):
     order = get_object_or_404(FeedOrder, pk=pk)
-    return page(request, "order", order=order, progress=services.order_progress(order), documents=order.feeddocument_set.all())
+    return page(request, "order", movement_tab="receipt", order=order,
+                progress=services.order_progress(order), documents=order.feeddocument_set.all())
 
 
 @require_http_methods(["GET", "POST"])
@@ -126,7 +125,7 @@ def document_new(request, kind, order_id=None):
             return redirect("feed_inventory:document", pk=document.pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    return page(request, "document_form", kind=kind, order=order, plan=plan, form=request.POST,
+    return page(request, "document_form", movement_tab=kind, kind=kind, order=order, plan=plan, form=request.POST,
                 reasons=services.WRITEOFF_REASONS, show_available=kind == "writeoff",
                 date=request.POST.get("date", timezone.localdate().isoformat()),
                 token=request.POST.get("token") or uuid.uuid4(), rows=editor_rows(request, products, initial, kind == "writeoff"))
@@ -158,7 +157,8 @@ def document_detail(request, pk):
             return redirect("feed_inventory:document", pk=pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    return page(request, "document", document=document, version=version,
+    return page(request, "document", movement_tab=(document.reversal_of or document).kind,
+                document=document, version=version,
                 reasons=services.WRITEOFF_REASONS, show_available=document.kind == "writeoff",
                 versions=document.versions.select_related("created_by"),
                 form=request.POST, editing=request.POST.get("action") == "edit",
@@ -171,7 +171,7 @@ def writeoffs(request):
     from django.core.paginator import Paginator
     documents = FeedDocument.objects.filter(kind="writeoff").select_related("created_by")
     entries = Paginator(documents, 30).get_page(request.GET.get("page"))
-    return page(request, "writeoffs", documents=entries)
+    return page(request, "writeoffs", movement_tab="writeoff", documents=entries)
 
 
 @require_GET

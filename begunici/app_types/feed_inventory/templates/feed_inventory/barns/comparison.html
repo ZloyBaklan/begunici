@@ -1,22 +1,60 @@
 {% load feed_tags static %}
 <link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'feed_inventory/barns.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'feed_inventory/barns.css' %}?v=8">
 <section class="plan-parameters-card feed-plan bf-comparison mt-4" id="feed-actual">
     <div class="plan-parameters-header feed-actions">
         <div><h4>Фактическое потребление по месяцам</h4><small>Сверено овчарен: {{ comparison.closed }} / {{ comparison.total }}</small></div>
         <button class="btn btn-outline-primary btn-sm" type="button" data-feed-actual-toggle aria-controls="feed-actual-content" aria-expanded="{% if expanded or not inline %}true{% else %}false{% endif %}">{% if expanded or not inline %}Свернуть{% else %}Развернуть{% endif %}</button>
     </div>
     <div id="feed-actual-content"{% if inline and not expanded %} hidden{% endif %}>
-        <p class="text-muted mt-3">План — месячный заданный по нормам кормовой план. Факт — фактический совокупный расход по овчарням.</p>
-        <form method="get" class="bf-month-controls" data-feed-month-form{% if inline %} action="#feed-actual"{% endif %}>
+        <form method="get" class="bf-month-controls mt-3" data-feed-month-form action="{{ tabs_url }}#feed-actual">
             <label class="mb-0">Месяц сверки<input class="form-control" type="month" name="{% if inline %}feed_month{% else %}month{% endif %}" value="{{ comparison.month }}" required></label>
-            <a class="btn btn-outline-primary btn-sm" href="{% url 'feed_inventory:analytics' %}?month={{ comparison.month }}">Сверка по овчарням</a>
+            {% if active_barn %}<input type="hidden" name="{% if inline %}feed_barn{% else %}barn{% endif %}" value="{{ active_barn }}">{% endif %}
             {% if can_edit %}{% if local_norms %}<button type="button" class="btn btn-outline-primary btn-sm" data-feed-edit>Редактировать потребление</button>{% else %}<a class="btn btn-outline-primary btn-sm" href="/?edit_feed=1#feed-plan">Редактировать потребление</a>{% endif %}{% endif %}
         </form>
+        {% if barn_tabs %}
+        {% with month_param=inline|yesno:'feed_month,month' barn_param=inline|yesno:'feed_barn,barn' %}
+        <nav class="nav nav-tabs mt-3" aria-label="Фактическое потребление и сверка">
+            <a class="nav-link{% if not active_barn %} active{% endif %}" href="{{ tabs_url }}?{{ month_param }}={{ comparison.month }}#feed-actual"{% if not active_barn %} aria-current="page"{% endif %}>Сводка</a>
+            {% for barn in barn_tabs %}
+            <a class="nav-link{% if active_barn == barn %} active{% endif %}" href="{{ tabs_url }}?{{ month_param }}={{ comparison.month }}&amp;{{ barn_param }}={{ barn }}#feed-actual"{% if active_barn == barn %} aria-current="page"{% endif %}>Овчарня {{ barn }}</a>
+            {% endfor %}
+        </nav>
+        {% endwith %}
+        {% endif %}
+        {% if active_barn %}
+        <section class="mt-3">
+            <div class="iv-title-row">
+                <h5 class="mb-0">Текущие остатки</h5>
+                <div class="feed-actions">
+                    {% if can_supply %}
+                    <a class="btn btn-primary btn-sm" href="{% url 'feed_inventory:barn-move' active_barn 'delivery' %}?month={{ comparison.month }}">Поставить корм</a>
+                    <a class="btn btn-outline-secondary btn-sm" href="{% url 'feed_inventory:barn-move' active_barn 'return' %}?month={{ comparison.month }}">Вернуть на склад</a>
+                    {% endif %}
+                    {% if can_finance %}
+                    <a class="btn btn-outline-danger btn-sm" href="{% url 'feed_inventory:barn-move' active_barn 'writeoff' %}?month={{ comparison.month }}">Списать по акту</a>
+                    {% with month_param=inline|yesno:'feed_month,month' barn_param=inline|yesno:'feed_barn,barn' %}
+                    <a class="btn btn-success btn-sm" href="{{ tabs_url }}?{{ month_param }}={{ reconciliation.action_month }}&amp;{{ barn_param }}={{ active_barn }}#barn-reconciliation">Подтвердить факт за месяц</a>
+                    {% endwith %}
+                    {% endif %}
+                </div>
+            </div>
+            {% include 'feed_inventory/barns/stock_table.html' with summary=stock_summary %}
+        </section>
+        {% if reconciliation %}
+        <section class="mt-4" id="barn-reconciliation">
+            <h5>Сверка за месяц</h5>
+            {% if reconciliation_error %}<p class="alert alert-danger" role="alert">{{ reconciliation_error }}</p>{% endif %}
+            {% include 'feed_inventory/barns/reconciliation.html' with embedded=True %}
+        </section>
+        {% endif %}
+        {% else %}
+        <p class="text-muted mt-3">План — месячный заданный по нормам кормовой план. Факт — фактический совокупный расход по овчарням.</p>
         {% if not comparison.complete %}<p class="small text-muted mt-3">Факт пока частичный: не все овчарни закрыли месяц.</p>{% endif %}
         <div class="feed-table-wrap mt-4"><table class="table feed-plan-table bf-actual-table"><thead><tr><th>Тип корма</th><th>План</th><th>Факт</th><th>Факт / план</th></tr></thead><tbody>
         {% for row in comparison.rows %}<tr><th scope="row">{{ row.name }}</th><td><strong class="feed-metric">{{ row.plan|feed_quantity }}</strong> {{ row.unit }}</td><td>{% if comparison.has_actual %}<strong class="feed-metric">{{ row.actual|feed_quantity }}</strong> {{ row.unit }}{% else %}Ожидает сверки{% endif %}</td><td><div class="bf-bar{% if row.over %} bf-over{% endif %}"><span style="width:{{ row.percent }}%"></span></div>{% if comparison.complete %}<small>Отклонение: {{ row.difference|feed_quantity }} {{ row.unit }}</small>{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="text-muted">За выбранный месяц нет заданного плана или подтверждённого расхода.</td></tr>{% endfor %}
         </tbody></table></div>
+        {% endif %}
     </div>
 </section>
 <script src="{% static 'feed_inventory/display.js' %}?v=1" defer></script>

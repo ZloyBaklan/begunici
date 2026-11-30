@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET
 from begunici.app_types.inventory.permissions import require_inventory
 from . import barn_forecast, barns
 from .models import BarnFeedMovement, BarnFeedPeriod, FeedProduct
+from .packaging import group_map
 from .plan import number
 
 
@@ -31,6 +32,25 @@ def append_recorded_only(rows, weekly_use):
             "actual_use": number(weekly_use[product.pk]), "recorded_only": True})
 
 
+def monthly_comparison(plan, lines):
+    if not plan:
+        return None
+    actual = defaultdict(Decimal)
+    mapping = group_map()
+    for line in lines:
+        actual[mapping[line["product"]]] += Decimal(line["actual_use"])
+
+    rows = []
+    for item in plan["rows"]:
+        expected = Decimal(item["amount"])
+        used = actual[item["product"]]
+        if expected or used:
+            difference = used - expected
+            rows.append({**item, "actual": number(used),
+                         "difference": number(difference) if not item["incomplete"] else None})
+    return {"from": plan["from"], "rows": rows}
+
+
 def reconciliation_details(barn, start, end, *, weekly=False):
     month = start.replace(day=1)
     period = BarnFeedPeriod.objects.filter(barn=barn, month=month).select_related("closing").first()
@@ -47,6 +67,8 @@ def reconciliation_details(barn, start, end, *, weekly=False):
                 "actual_use": number(Decimal(line["amount"]) + weekly_use.get(line["product"], barns.ZERO)),
                 "recorded_use": number(weekly_use.get(line["product"], barns.ZERO))})
         append_recorded_only(result["rows"], weekly_use)
+        if not weekly:
+            result["comparison"] = monthly_comparison(document.payload.get("ration_plan"), result["rows"])
         return result
 
     if not weekly and not period and not BarnFeedMovement.objects.filter(document__barn=barn, document__date__lte=end).exists():

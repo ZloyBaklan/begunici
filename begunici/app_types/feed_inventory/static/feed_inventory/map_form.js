@@ -13,6 +13,7 @@
     const closeRows = find('[data-barn-close-rows]');
     const closeStatus = find('[data-barn-close-status]');
     const closeHerd = find('[data-barn-close-herd]');
+    const monthlyComparison = find('[data-monthly-comparison]');
     const applyEstimate = find('[data-apply-week-estimate]');
     const error = find('[data-barn-feed-error]');
     const result = document.querySelector('[data-barn-feed-result]');
@@ -156,6 +157,27 @@
         closeRows.append(row);
     }
 
+    function renderMonthlyComparison(comparison) {
+        const rows = find('[data-comparison-rows]');
+        rows.replaceChildren();
+        const hasRows = Boolean(comparison?.rows.length);
+        find('[data-comparison-note]').textContent = hasRows ?
+            `План по поголовью с ${localDate(comparison.from)}.` :
+            comparison ? 'За этот период нет расхода по плану и по факту.' : 'Для этой сверки дневной план не сохранён.';
+        find('[data-comparison-table]').hidden = !hasRows;
+        for (const item of comparison?.rows ?? []) {
+            const change = Number(item.difference);
+            const difference = item.difference === null ? 'План неполный' :
+                change ? `${change < 0 ? 'Ниже' : 'Выше'} плана на ${qty(Math.abs(change))} ${item.unit}` : 'По плану';
+            const row = document.createElement('tr');
+            for (const value of [item.name, `${qty(item.amount)} ${item.unit}`, `${qty(item.actual)} ${item.unit}`, difference]) {
+                row.insertCell().textContent = value;
+            }
+            rows.append(row);
+        }
+        monthlyComparison.hidden = false;
+    }
+
     async function loadClosing() {
         const version = ++closingVersion;
         if (!isReconciliation()) return;
@@ -166,6 +188,7 @@
         form.elements.verified.checked = false;
         closeRows.replaceChildren();
         closeHerd.hidden = true;
+        monthlyComparison.hidden = true;
         applyEstimate.hidden = true;
         closeStatus.textContent = 'Выберите овчарню и завершённый период.';
         if (!form.elements.barn.value || !periodField.value || !periodField.checkValidity()) return;
@@ -187,6 +210,7 @@
                 applyEstimate.hidden = !weekly || !payload.ready || Boolean(warning);
             }
             payload.rows.forEach(item => renderClosingRow(item, payload.ready));
+            if (payload.closed && !weekly) renderMonthlyComparison(payload.comparison);
             closingReady = payload.ready;
             submit.disabled = busy || !closingReady;
         } catch (exc) {
@@ -279,6 +303,7 @@
             data.set('lines', JSON.stringify(movementLines(manual)));
         }
         const controls = [...form.elements].map(element => [element, element.disabled]);
+        let monthConfirmed = false;
         busy = true;
         form.setAttribute('aria-busy', 'true');
         controls.forEach(([element]) => { element.disabled = true; });
@@ -287,6 +312,12 @@
             const payload = await readResponse(response);
             result.textContent = payload.message;
             result.hidden = false;
+            document.dispatchEvent(new CustomEvent('barn-feed-updated'));
+            if (kind === 'close') {
+                monthConfirmed = true;
+                form.elements.token.value = payload.token;
+                return;
+            }
             form.reset();
             form.elements.token.value = payload.token;
             deliveries.replaceChildren();
@@ -295,14 +326,18 @@
             manualRows.replaceChildren();
             addFeedRow(manualRows, false);
             dialog.close();
-            document.dispatchEvent(new CustomEvent('barn-feed-updated'));
         } catch (exc) {
             showError(exc instanceof TypeError ? 'Не удалось получить подтверждение. Повторите отправку с теми же данными.' : exc.message);
         } finally {
             busy = false;
             form.removeAttribute('aria-busy');
             controls.forEach(([element, disabled]) => { element.disabled = disabled; });
-            if (!dialog.open) setKind();
+            if (monthConfirmed) {
+                await loadClosing();
+                closeStatus.focus();
+            } else if (!dialog.open) {
+                setKind();
+            }
         }
     });
     setupFeedRows(manual);

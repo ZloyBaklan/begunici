@@ -163,9 +163,12 @@ def normalize_lines(rows, allow_empty=False):
     return result
 
 
-def balances():
+def balances(*, through=None):
+    movements = FeedMovement.objects.all()
+    if through is not None:
+        movements = movements.filter(document__date__lte=through)
     return {row["product_id"]: (row["amount"] or Decimal(0), row["packages"] or Decimal(0))
-            for row in FeedMovement.objects.values("product_id").annotate(amount=Sum("amount"), packages=Sum("packages"))}
+            for row in movements.values("product_id").annotate(amount=Sum("amount"), packages=Sum("packages"))}
 
 
 def stock_rows(plan=None):
@@ -184,8 +187,8 @@ def stock_rows(plan=None):
         daily = Decimal(product["daily"])
         rows.append({**product, "available": available, "packages": packages,
                      "package_weight": _group_package_weight(product["id"]),
-                     "days_left": number((available / daily).quantize(Decimal("0.1"))) if daily else "—",
-                     "shortage": daily > available})
+                     "days_left": number((max(available, 0) / daily).quantize(Decimal("0.1"))) if daily else "—",
+                     "deficit": available < 0 or packages < 0, "shortage": daily > available})
     return rows
 
 
@@ -402,8 +405,8 @@ def validate_dated_debit(movements, lines, day, location):
                 raise ValidationError(f"{line['name']}: операция приведёт к нехватке {location} на {later_day:%d.%m.%Y}.")
 
 
-def apply_movements(document, lines, sign):
-    if sign < 0:
+def apply_movements(document, lines, sign, *, allow_negative=False):
+    if sign < 0 and not allow_negative:
         validate_dated_debit(FeedMovement.objects.all(), lines, document.date, "на центральном складе")
     for line in lines:
         quantity, packages = Decimal(line["amount"]) * sign, Decimal(line["packages"]) * sign

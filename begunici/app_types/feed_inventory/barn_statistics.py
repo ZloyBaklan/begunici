@@ -9,9 +9,9 @@ from begunici.app_types.veterinary.vet_models import PlaceMovement, StatusHistor
 
 
 def weekly_movements(barn, today=None):
-    from .barns import place_barn
+    from .barns import calendar_week, place_barn
     today = today or timezone.localdate()
-    start = today - timedelta(days=6)
+    start, sunday = calendar_week(today)
     midnight = lambda day: timezone.make_aware(datetime.combine(day, time.min))
     lower, upper = midnight(start), midnight(today + timedelta(days=1))
     locations, birthdays = {}, {}
@@ -37,7 +37,7 @@ def weekly_movements(barn, today=None):
 
     def location_at(tag, instant):
         # First later movement records the location before it happened. This
-        # also works when the animal was moved after the displayed seven days.
+        # also works when the animal was moved after the displayed week.
         later = next((event for event in by_tag[tag] if event.created_at >= instant), None)
         return place_barn(later.old_place) if later else locations.get(tag)
 
@@ -57,4 +57,4 @@ def weekly_movements(barn, today=None):
         if location_at(tag, instant) == barn:
             departed.add(tag)
     return {"arrived": len(arrived), "transferred": len(transferred), "left": len(departed),
-            "from": start.strftime("%d.%m"), "to": today.strftime("%d.%m")}
+            "from": start.strftime("%d.%m"), "to": sunday.strftime("%d.%m")}

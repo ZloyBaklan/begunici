@@ -4,18 +4,28 @@
 <div class="card mb-4 iv-card-feeds">
 <div class="card-header">Складской учёт · Корма и сено</div>
 <nav class="card-body iv-nav" aria-label="Корма и сено">
+    {% if inventory_allowed %}
     <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:home' %}">Остатки и расход</a>
-    <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:orders' %}">Заявки на приход</a>
-    <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:writeoffs' %}">Списания по актам</a>
+    {% endif %}
+    {% if inventory_allowed or barn_history_available %}
+    <a class="btn {% if movement_tab %}btn-secondary{% else %}btn-outline-secondary{% endif %}" href="{% if inventory_allowed %}{% url 'feed_inventory:orders' %}{% else %}{% url 'feed_inventory:barn-history' %}{% endif %}"{% if movement_tab %} aria-current="true"{% endif %}>Приход/Списание</a>
+    {% endif %}
     <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:barns' %}">Корма по овчарням</a>
-    <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:analytics' %}">План / факт</a>
-    <a class="btn btn-outline-primary" href="/#feed-plan">Кормовой план</a>
 </nav>
 </div>
 {% endblock %}
 {% block inventory_content %}
 <link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=6">
 <div class="feeds">
+{% if movement_tab %}
+<nav class="nav nav-tabs mb-4" aria-label="Приход и списание кормов">
+    {% if inventory_allowed %}
+    <a class="nav-link{% if movement_tab == 'receipt' %} active{% endif %}" href="{% url 'feed_inventory:orders' %}"{% if movement_tab == 'receipt' %} aria-current="true"{% endif %}>Заявки на приход</a>
+    <a class="nav-link{% if movement_tab == 'writeoff' %} active{% endif %}" href="{% url 'feed_inventory:writeoffs' %}"{% if movement_tab == 'writeoff' %} aria-current="true"{% endif %}>Списания по актам</a>
+    {% endif %}
+    <a class="nav-link{% if movement_tab == 'history' %} active{% endif %}" href="{% url 'feed_inventory:barn-history' %}"{% if movement_tab == 'history' %} aria-current="true"{% endif %}>История операций</a>
+</nav>
+{% endif %}
 {% if not catalog_mode %}
 {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>{% endfor %}{% endif %}
 {% block feed_content %}{% endblock %}

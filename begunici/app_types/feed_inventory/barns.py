@@ -113,7 +113,8 @@ def _central(user, lines, sign, day, note, reversal_of=None):
     doc = FeedDocument.objects.create(kind="reversal" if reversal_of else ("transfer" if sign < 0 else "barn_return"), state="posted", date=day,
         created_by=user, posted_by=user, posted_at=timezone.now(), reversal_of=reversal_of)
     services.add_version(doc, user, {"lines": lines, "note": note})
-    services.apply_movements(doc, lines, sign)
+    # Record the physical transfer even when its warehouse receipt is entered later.
+    services.apply_movements(doc, lines, sign, allow_negative=True)
     return doc
 
 
@@ -205,6 +206,16 @@ def closing_rows(barn, start, end=None):
     return result
 
 
+def calendar_week(day):
+    monday = day - timedelta(days=day.weekday())
+    return monday, monday + timedelta(days=6)
+
+
+def last_reconciliation(barn, through):
+    return (BarnFeedDocument.objects.filter(barn=barn, kind__in=("week", "close"), reversal__isnull=True,
+            date__lte=through).order_by("-date", "-pk").first())
+
+
 def week_dates(value):
     try:
         day = date.fromisoformat(str(value))
@@ -212,9 +223,9 @@ def week_dates(value):
         raise ValidationError("Выберите дату в неделе расхода.")
     if day >= timezone.localdate():
         raise ValidationError("Выберите дату в завершённой неделе.")
-    monday = day - timedelta(days=day.weekday())
+    monday, sunday = calendar_week(day)
     # Keep each reconciliation within one accounting month.
-    return max(monday, day.replace(day=1)), min(monday + timedelta(days=6), month_end(day))
+    return max(monday, day.replace(day=1)), min(sunday, month_end(day))
 
 
 def _closing_lines(barn, start, end, values):
@@ -286,9 +297,12 @@ def close_month(user, barn, month, values, note, request_token):
         raise ValidationError("Сначала закройте предыдущие месяцы этой овчарни.")
     if active_weeks(barn).filter(date__gt=end).exists():
         raise ValidationError("Сначала сторнируйте недельные сверки следующего месяца этой овчарни.")
+    from .barn_forecast import monthly_ration_plan
+
     lines = _closing_lines(barn, month, end, values)
+    ration_plan = monthly_ration_plan(barn, month, end, period.plan)
     doc = _record_consumption(user, barn, "close", end, token,
-        {"month": month.isoformat(), "plan": period.plan, "lines": lines, "note": note})
+        {"month": month.isoformat(), "plan": period.plan, "ration_plan": ration_plan, "lines": lines, "note": note})
     period.closing = doc
     period.save(update_fields=["closing"])
     services.audit(user, "Подтверждён месячный расход овчарни", barn=barn, barn_document=doc.pk, month=month.isoformat(), lines=lines)
@@ -371,26 +385,27 @@ def weekly_movements(barn, today=None):
     return calculate(barn, today)
 
 
-def summary(barn, today=None, *, capture_plan=False):
+def summary(barn, today=None, *, capture_plan=False, include_day=False):
+    from .barn_forecast import live_balance_estimate
+
     today = today or timezone.localdate()
-    month = today.replace(day=1)
     if capture_plan:
         ensure_period(barn, today)
     plan = build_plan(today, place_ids=places_by_barn()[barn])
     mapping = group_map()
-    balances = {}
-    for pk, (qty, packs) in barn_balances(barn).items():
+    stock = barn_balances(barn, through=today)
+    estimate_start, remaining = live_balance_estimate(barn, today, stock, include_day=include_day)
+    balances, estimates = {}, {}
+    for pk, (quantity, _) in stock.items():
         root = mapping[pk]
-        balances[root] = balances.get(root, ZERO) + qty
-    first = BarnFeedDocument.objects.filter(barn=barn, kind="delivery", date__year=today.year, date__month=today.month).order_by("date").first()
-    prior = BarnFeedPeriod.objects.filter(barn=barn, month__lt=month, closing__isnull=False).order_by("-month").first()
-    estimate_start = month if prior else (first.date if first else today)
-    days = max(0, (today - estimate_start).days)
+        balances[root] = balances.get(root, ZERO) + quantity
+        estimates[root] = estimates.get(root, ZERO) + remaining[pk]
     rows = []
     for item in plan["products"]:
         current = balances.get(item["id"], ZERO)
-        consumption = Decimal(item["daily"]) * days
-        rows.append({**item, "balance": number(current), "estimate": number(max(ZERO, current - consumption)), "estimated_use": number(consumption)})
+        estimate = estimates.get(item["id"], ZERO)
+        rows.append({**item, "balance": number(current), "estimate": number(estimate),
+                     "estimated_use": number(current - estimate)})
     return {"barn": barn, "name": f"Овчарня {barn}", "heads": plan["heads"] + plan["unclassified"], "unclassified": plan["unclassified"],
         "rows": rows, "groups": [r for r in plan["rows"] if r["count"]], "missing": plan["missing"],
         "weekly": weekly_movements(barn, today), "estimate_from": estimate_start.strftime("%d.%m.%Y")}
