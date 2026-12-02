@@ -9370,6 +9370,13 @@ def _get_dashboard_actual_class(actual_value, plan_value, decimal_places=None, c
 def _build_dashboard_plan_payload(year, month=None):
     definitions_by_key = _ensure_dashboard_plan_parameters()
     actuals = _calculate_dashboard_plan_actuals(year, month)
+    annual_actuals = actuals if month is None else _calculate_dashboard_plan_actuals(year)
+    today = timezone.localdate()
+    previous = today.replace(day=1) - timedelta(days=1)
+    previous_actuals = annual_actuals if (year, _get_dashboard_plan_cutoff(year)) == (previous.year, previous) else (
+        actuals if (year, month) == (previous.year, previous.month) else
+        _calculate_dashboard_plan_actuals(previous.year, previous.month)
+    )
     parameters_by_key = {
         parameter.key: parameter
         for parameter in DashboardPlanParameter.objects.filter(key__in=definitions_by_key.keys())
@@ -9380,6 +9387,15 @@ def _build_dashboard_plan_payload(year, month=None):
         parameter = parameters_by_key.get(definition["key"])
         plan_value = parameter.plan_value if parameter else Decimal(definition["default"])
         actual_value = actuals.get(definition["key"])
+        previous_value = previous_actuals.get(definition["key"])
+        annual_value = annual_actuals.get(definition["key"])
+        trend = ""
+        if previous_value is not None and annual_value is not None:
+            decimals = definition["actual_decimals"]
+            rounding = Decimal(1).scaleb(-decimals)
+            previous_rounded = Decimal(previous_value).quantize(rounding)
+            annual_rounded = Decimal(annual_value).quantize(rounding)
+            trend = "up" if annual_rounded > previous_rounded else "down" if annual_rounded < previous_rounded else ""
         rows.append({
             "key": definition["key"],
             "label": definition["label"],
@@ -9389,6 +9405,8 @@ def _build_dashboard_plan_payload(year, month=None):
                 actual_value,
                 definition["actual_decimals"],
             ),
+            "previous_actual_display": _format_dashboard_decimal(previous_value, definition["actual_decimals"]),
+            "annual_trend": trend,
             "actual_class": _get_dashboard_actual_class(
                 actual_value,
                 plan_value,
@@ -9409,6 +9427,7 @@ def _build_dashboard_plan_payload(year, month=None):
         "month": month,
         "cutoff_date": cutoff_date.isoformat() if cutoff_date else None,
         "period_label": period_label,
+        "previous_period_label": f"{DASHBOARD_MONTH_NAMES[previous.month - 1]} {previous.year}",
         "culling_history_start": timezone.localtime(history_start).date().isoformat() if history_start else None,
         "parameters": rows,
     }

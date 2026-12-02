@@ -109,12 +109,12 @@
                             <tr>
                                 <th>Параметр</th>
                                 <th>План</th>
-                                <th>Фактически</th>
+                                <th>Фактически</th><th id="plan-previous-month">Фактически за предыдущий месяц</th>
                             </tr>
                         </thead>
                         <tbody id="plan-parameters-body">
                             <tr>
-                                <td colspan="3">Загрузка...</td>
+                                <td colspan="4">Загрузка...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -344,6 +344,8 @@ function applyPlanResponse(data) {
     planParametersYear = data.year;
     const yearLabel = document.getElementById('plan-parameters-year');
     if (yearLabel) yearLabel.textContent = `Фактически за ${data.year} год`;
+    const previousLabel = document.getElementById('plan-previous-month');
+    if (previousLabel) previousLabel.textContent = `Фактически за предыдущий месяц · ${data.previous_period_label}`;
     renderPlanParameters();
 }
 
@@ -380,7 +382,7 @@ function renderPlanParameters() {
     }
 
     if (!planParameters.length) {
-        tbody.innerHTML = '<tr><td colspan="3">Нет данных</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4">Нет данных</td></tr>';
         return;
     }
 
@@ -391,11 +393,14 @@ function renderPlanParameters() {
                </div>`
             : item.plan_display;
 
+        const trend = item.annual_trend === 'up' ? '<span class="plan-trend" title="За год выше, чем на конец предыдущего месяца" aria-label="За год выше, чем на конец предыдущего месяца">↑</span>'
+            : item.annual_trend === 'down' ? '<span class="plan-trend" title="За год ниже, чем на конец предыдущего месяца" aria-label="За год ниже, чем на конец предыдущего месяца">↓</span>' : '';
         return `
             <tr>
                 <td>${item.label}</td>
                 <td>${planCell}</td>
-                <td class="${item.actual_class || ''}">${item.actual_display || '-'}</td>
+                <td class="${item.actual_class || ''}">${item.actual_display || '-'} ${trend}</td>
+                <td class="plan-previous-value">${item.previous_actual_display || '-'}</td>
             </tr>
         `;
     }).join('');
@@ -406,7 +411,7 @@ async function loadPlanParameters(year) {
     const sequence = ++planRequestSequence;
     const tbody = document.getElementById('plan-parameters-body');
     if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="3">Загрузка...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4">Загрузка...</td></tr>';
     }
 
     try {
@@ -424,7 +429,7 @@ async function loadPlanParameters(year) {
         if (sequence !== planRequestSequence) return;
         console.error('Ошибка загрузки плановых параметров:', error);
         if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="3">Ошибка загрузки: ${error.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="4">Ошибка загрузки: ${error.message}</td></tr>`;
         }
     }
 }
@@ -1221,6 +1226,8 @@ function toggleExpand(containerId, trigger) {
     text-align: center;
 }
 
+.plan-parameters-table .plan-previous-value { text-align: center; }
+.plan-trend { font-size: .85em; font-weight: 700; }
 .plan-parameters-table td.plan-actual-good {
     background-color: #dff3e6;
     color: #0f5132;
