@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db.models import Sum
 
 from begunici.app_types.animals import feed_plan, livestock_movement_acts as herd
+from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.veterinary.vet_models import PlaceMovement
 from . import barns
 from .models import BarnFeedDocument, BarnFeedMovement, BarnFeedPeriod, FeedNorm, FeedProduct
@@ -50,7 +51,7 @@ def _daily_population(barn, start, end):
             if place not in places or not herd.is_active_on_date(animal, histories, archive_dates, day):
                 continue
             if day == end:
-                display_type = "Lamb" if herd.is_unweaned_progeny(kind, animal, day) else kind
+                display_type = "Lamb" if is_barn_map_lamb(kind, animal, day) else kind
                 animal_types[display_type] += 1
             status_index = bisect_right(status_dates, day)
             if status_index:
@@ -106,7 +107,7 @@ def weekly_rations(barn, monday, sunday, today, product_ids):
     return animal_types, planned, elapsed
 
 
-def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_day=None):
+def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_day=None, used_by_day=None):
     headcounts = daily_headcounts(barn, start, end)
     last_consumption_day = last_consumption_day or end
     if plan and plan.get("rows"):
@@ -142,7 +143,10 @@ def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_
             available = {pk: max(barns.ZERO, balances.get(pk, barns.ZERO)) for pk in variants}
             total = sum(available.values(), barns.ZERO)
             if total and demand:
-                fraction = min(total, demand) / total
+                consumed = min(total, demand)
+                if used_by_day is not None:
+                    used_by_day.setdefault(day, {})[root] = consumed
+                fraction = consumed / total
                 for pk, quantity in available.items():
                     if quantity:
                         balances[pk] -= quantity * fraction
@@ -163,7 +167,7 @@ def _first_delivery(barn, through):
             .order_by("date").values_list("date", flat=True).first())
 
 
-def live_balance_estimate(barn, today, stock, *, include_day=False):
+def live_balance_estimate(barn, today, stock, *, include_day=False, used_by_day=None):
     """Use the latest confirmed balance and add forecasts for completed days."""
     confirmed = barns.last_reconciliation(barn, today)
     start = confirmed.date + timedelta(days=1) if confirmed else _first_delivery(barn, today) or today
@@ -174,7 +178,7 @@ def live_balance_estimate(barn, today, stock, *, include_day=False):
 
     products = FeedProduct.objects.in_bulk(quantities)
     rows = [{"product": products[pk], "available": quantity} for pk, quantity in quantities.items()]
-    consumption_estimate(barn, start, today, rows, last_consumption_day=last_day)
+    consumption_estimate(barn, start, today, rows, last_consumption_day=last_day, used_by_day=used_by_day)
     return start, {row["product"].pk: row["estimated_remaining"] for row in rows}
 
 

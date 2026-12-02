@@ -11,15 +11,14 @@
         if (window.location.hash === '#feed-plan' || !content.hidden) expand(true);
         window.addEventListener('hashchange', () => { if (window.location.hash === '#feed-plan') expand(true); });
         const form = card.querySelector('[data-feed-norms]');
-        const editButtons = [...document.querySelectorAll('[data-feed-edit]')];
-        const modeLabels = {norm: 'На одну голову в день', daily: 'На всё поголовье за сутки', monthly: 'На всё поголовье за месяц', yearly: form.dataset.yearExplanation};
+        const editButton = card.querySelector('[data-feed-edit]');
+        const modeLabels = {norm: 'Норма на одну голову в сутки', daily: 'Расход на поголовье за сутки', monthly: 'Расход на поголовье за месяц', yearly: 'Расход на поголовье до конца года'};
         const exportLink = card.querySelector('[data-feed-export]');
         const periodLabel = card.querySelector('[data-feed-period-label]');
         const setMode = mode => {
             form.querySelectorAll('[data-feed-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.feedMode === mode)));
             form.querySelectorAll('[data-feed-metric]').forEach(value => { value.hidden = value.dataset.feedMetric !== mode || form.dataset.editing === 'true' || Boolean(value.closest('[data-feed-empty-norm]')); });
-            form.querySelector('[data-feed-view-explanation]').textContent = modeLabels[mode];
-            form.querySelectorAll('[data-feed-total]').forEach(row => { row.hidden = row.dataset.feedTotal !== (mode === 'yearly' ? 'yearly' : 'monthly'); });
+            form.querySelector('[data-feed-view-heading]').textContent = modeLabels[mode];
             exportLink.href = mode === 'yearly' ? exportLink.dataset.yearUrl : exportLink.dataset.monthUrl;
             exportLink.textContent = mode === 'yearly' ? 'Скачать Excel до конца года' : 'Скачать Excel за месяц';
             periodLabel.textContent = mode === 'yearly' ? periodLabel.dataset.yearCaption : periodLabel.dataset.monthCaption;
@@ -29,9 +28,8 @@
             form.dataset.editing = String(enabled);
             form.querySelectorAll('.feed-norm').forEach(input => { input.disabled = !enabled; input.hidden = !enabled; });
             form.querySelectorAll('[data-feed-unused]').forEach(cell => { cell.hidden = !enabled; });
-            document.querySelectorAll('[data-feed-month-form] input').forEach(input => { input.disabled = enabled; });
             form.querySelectorAll('[data-feed-mode]').forEach(button => { button.disabled = enabled; });
-            editButtons.forEach(button => { button.hidden = enabled; });
+            if (editButton) editButton.hidden = enabled;
             if (form.querySelector('[data-feed-save]')) {
                 form.querySelector('[data-feed-save]').hidden = !enabled;
                 form.querySelector('[data-feed-cancel]').hidden = !enabled;
@@ -40,11 +38,11 @@
             setMode('norm');
         };
         editing(form.dataset.editing === 'true');
-        editButtons.forEach(button => button.addEventListener('click', () => {
+        editButton?.addEventListener('click', () => {
             expand(true); editing(true); form.scrollIntoView({behavior: 'smooth', block: 'start'});
             form.querySelector('.feed-norm')?.focus({preventScroll: true});
-        }));
-        form.querySelector('[data-feed-cancel]')?.addEventListener('click', () => { form.reset(); editing(false); });
+        });
+        form.querySelector('[data-feed-cancel]')?.addEventListener('click', () => { form.reset(); editing(false); editButton?.focus(); });
     }
     document.querySelectorAll('.feeds nav a').forEach(link => {
         if (window.location.pathname === new URL(link.href).pathname) {

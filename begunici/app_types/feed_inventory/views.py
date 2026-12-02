@@ -251,7 +251,7 @@ def norms(request):
         return redirect("/#feed-plan")
     except (ValidationError, IntegrityError) as exc:
         error(request, exc)
-    plan = build_plan()
+    plan = build_plan(include_unclassified=True)
     for row in plan["rows"]:
         for cell in row["cells"]:
             cell["norm"] = request.POST.get(f"norm_{cell['product_id']}_{row['group']}", cell["norm"])

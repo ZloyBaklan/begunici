@@ -41,7 +41,7 @@ from .vet_serializers import (
 )
 from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES
 from begunici.app_types.animals.age_utils import age_months_for_export
-from begunici.app_types.animals.livestock_movement_acts import is_unweaned_progeny
+from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.animals.status_logic import get_allowed_active_status_names_for_animal_type
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import render
@@ -361,7 +361,7 @@ def get_animals_by_place(request, place_id):
         for ram in rams:
             animals.append({
                 'type': 'Баранчик',
-                'is_unweaned': is_unweaned_progeny("Ram", ram, today),
+                'is_unweaned': is_barn_map_lamb("Ram", ram, today),
                 'tag_number': ram.tag.tag_number if ram.tag else 'Нет бирки',
                 'rshn_tag': ram.rshn_tag or '',
                 'display_name': ram.tag.tag_number if ram.tag else 'Нет бирки',
@@ -372,7 +372,7 @@ def get_animals_by_place(request, place_id):
         for ewe in ewes:
             animals.append({
                 'type': 'Ярка',
-                'is_unweaned': is_unweaned_progeny("Ewe", ewe, today),
+                'is_unweaned': is_barn_map_lamb("Ewe", ewe, today),
                 'tag_number': ewe.tag.tag_number if ewe.tag else 'Нет бирки',
                 'rshn_tag': ewe.rshn_tag or '',
                 'display_name': ewe.tag.tag_number if ewe.tag else 'Нет бирки',
@@ -441,8 +441,8 @@ def get_barn_statistics(request, barn_number):
             }
             age_values = []
             lamb_tag_ids = set()
+            lamb_counts = {"rams": 0, "ewes": 0}
             all_tag_ids = []
-            lamb_cutoff_date = as_of_date - timedelta(days=100)
 
             for entry in eligible_entries:
                 type_key = entry["type"]
@@ -458,12 +458,8 @@ def get_barn_statistics(request, barn_number):
                 if age_months is not None:
                     age_values.append(age_months)
 
-                if (
-                    animal.birth_date
-                    and not animal.date_otbivka
-                    and lamb_cutoff_date < animal.birth_date <= as_of_date
-                    and getattr(animal, "tag_id", None)
-                ):
+                if is_barn_map_lamb(animal._meta.object_name, animal, as_of_date):
+                    lamb_counts[type_key] += 1
                     lamb_tag_ids.add(animal.tag_id)
 
             total = counts["makers"] + counts["rams"] + counts["ewes"] + counts["sheep"]
@@ -514,6 +510,8 @@ def get_barn_statistics(request, barn_number):
                 "makers": counts["makers"],
                 "rams": counts["rams"],
                 "ewes": counts["ewes"],
+                "ram_lambs": lamb_counts["rams"],
+                "ewe_lambs": lamb_counts["ewes"],
                 "sheep": counts["sheep"],
                 "total": total,
                 "lambs_count": len(lamb_tag_ids),
@@ -607,8 +605,8 @@ def get_barn_statistics(request, barn_number):
                 'makers': makers_count,
                 'rams': rams_count,
                 'ewes': ewes_count,
-                'ram_lambs': sum(is_unweaned_progeny("Ram", animal, today) for animal in rams),
-                'ewe_lambs': sum(is_unweaned_progeny("Ewe", animal, today) for animal in ewes),
+                'ram_lambs': snapshot_stats['ram_lambs'],
+                'ewe_lambs': snapshot_stats['ewe_lambs'],
                 'sheep': sheep_count,
                 'total': section_total,
                 'avg_age_months': snapshot_stats['avg_age_months'],

@@ -174,7 +174,10 @@
                                 {% if animal_type == 'maker' %}
                                 <tr><th>Имя</th><td>{{ animal.name|default:"-" }}</td></tr>
                                 {% endif %}
-                                <tr><th>Дата отбивки</th><td>{{ animal.date_otbivka|date:"d.m.Y"|default:"-" }}</td></tr>
+                                <tr{% if weaning_date_missing %} class="table-danger"{% endif %}>
+                                    <th>Дата отбивки</th>
+                                    <td>{% if weaning_date_missing %}<strong>Отбивка не заполнена</strong>{% else %}{{ animal.date_otbivka|date:"d.m.Y"|default:"-" }}{% endif %}</td>
+                                </tr>
                                 <tr><th>Живой вес</th><td id="last-weight-display">-</td></tr>
                                 <tr id="carcass-weight-row" style="display: none;"><th>Вес туши</th><td id="carcass-weight-display">-</td></tr>
                                 <tr><th>Примечание</th><td style="word-wrap: break-word; max-width: 300px;">{{ animal.note }}</td></tr>
@@ -250,7 +253,8 @@
                                 {% endif %}
                                 <div class="col-12">
                                     <label for="date_otbivka" class="form-label">Дата отбивки:</label>
-                                    <input type="date" id="date_otbivka" class="form-control" value="{{ animal.date_otbivka|date:'Y-m-d'|default:'' }}">
+                                    <input type="date" id="date_otbivka" class="form-control{% if weaning_date_missing %} border-danger{% endif %}" value="{{ animal.date_otbivka|date:'Y-m-d'|default:'' }}"{% if weaning_date_missing %} aria-describedby="weaning-date-warning"{% endif %}>
+                                    {% if weaning_date_missing %}<div id="weaning-date-warning" class="form-text text-danger">Отбивка не заполнена</div>{% endif %}
                                 </div>
                                 <div class="col-12">
                                     <label for="note" class="form-label">Примечание:</label>

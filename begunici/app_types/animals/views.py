@@ -5412,6 +5412,11 @@ class AnimalDetailView(TemplateView):
             context["animal"] = animal
             context["animal_type"] = model_name
             context["animal_type_label"] = animal_type_labels.get(model_name, "животное")
+            if animal.birth_date and not animal.date_otbivka:
+                age_date = animal_age_reference_date(animal)
+                context["weaning_date_missing"] = bool(
+                    age_date and age_date > animal.birth_date + relativedelta(months=3)
+                )
             context["rshn_assignment_timestamp"] = _get_rshn_assignment_timestamp(animal)
             context["can_convert_to_maker"] = (
                 self.model is Ram and animal.is_older_than_two_years()
