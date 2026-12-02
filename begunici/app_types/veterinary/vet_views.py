@@ -30,6 +30,9 @@ from .barn_calculator import (
     build_factual_composition, calculate_barn, empty_composition,
     normalize_barn_number, normalize_composition, normalize_parameters, parameters_to_json,
 )
+from .barn_layout import (
+    ROMAN, auto_allocate, describe_layout, normalize_layout, placement_composition, section_catalog, section_numbers,
+)
 from .vet_serializers import (
     StatusSerializer,
     TagSerializer,
@@ -878,8 +881,18 @@ def barn_calculator_page(request):
     return render(request, "barn_calculator.html")
 
 
-def _barn_calculator_profile_data(number, profile=None):
+def _barn_calculator_profile_data(number, profile=None, catalog=None):
+    catalog = section_catalog() if catalog is None else catalog
+    layout = profile.layout if profile else {}
+    saved = profile.saved_result if profile else None
+    if profile and not saved:  # Existing profiles already contain the inputs needed to restore their forecast.
+        saved = _barn_calculator_result({
+            "barn_number": number, "parameters": profile.parameters,
+            "composition": profile.manual_composition, "layout": layout,
+        }, catalog=catalog)
     return {
+        "sections": section_numbers(number, layout, catalog),
+        "layout": layout, "result": saved,
         "barn_number": number, "has_saved_parameters": profile is not None,
         "parameters": parameters_to_json(normalize_parameters(profile.parameters if profile else {})),
         "manual_composition": normalize_composition(profile.manual_composition if profile else {}),
@@ -897,12 +910,14 @@ def _barn_calculator_payload(request):
 @permission_classes([IsAuthenticated])
 def barn_calculator_config(request):
     profiles = {profile.barn_number: profile for profile in BarnCalculatorProfile.objects.all()}
+    catalog = section_catalog()
     return Response({
-        "profiles": [_barn_calculator_profile_data(number, profiles.get(number)) for number in range(1, 5)],
+        "profiles": [_barn_calculator_profile_data(number, profiles.get(number), catalog)
+                     for number in sorted(set(range(1, 5)) | profiles.keys() | catalog.keys())],
         "defaults": DEFAULT_PARAMETERS, "empty_composition": empty_composition(),
         "norms": [
-            {"key": key, "label": label, "base_area": area, "base_front": front, "section_limit": limit}
-            for key, label, area, front, limit in GROUPS
+            {"key": key, "label": label, "base_area": area, "base_front": front, "section_limit": limit, "roman": roman}
+            for (key, label, area, front, limit), roman in zip(GROUPS, ROMAN)
         ],
     })
 
@@ -916,7 +931,7 @@ def barn_calculator_factual(request):
         return Response({"error": str(exc)}, status=400)
 
 
-def _barn_calculator_result(data):
+def _barn_calculator_result(data, *, catalog=None):
     barn_number = normalize_barn_number(data.get("barn_number"), allow_arbitrary=True)
     mode = data.get("composition_mode", "manual")
     if not isinstance(mode, str) or mode not in {"manual", "factual"}:
@@ -924,17 +939,32 @@ def _barn_calculator_result(data):
     factual = None
     if mode == "factual":
         if barn_number is None:
-            raise CalculatorInputError("Фактическая компоновка доступна только для овчарен 1–4")
+            raise CalculatorInputError("Фактическое размещение доступно только для зарегистрированной овчарни")
         factual = build_factual_composition(barn_number)
     parameters = normalize_parameters(data.get("parameters", {}))
-    composition = factual["composition"] if factual else data.get("composition", {})
+    raw_layout = data.get("layout", {})
+    if not isinstance(raw_layout, dict):
+        raise CalculatorInputError("Разметка должна быть объектом")
+    sections = section_numbers(barn_number, raw_layout, section_catalog() if catalog is None else catalog)
+    layout = normalize_layout(raw_layout, sections)
+    if factual:
+        allocations = [{"section": room["number"], "group": group, "heads": heads}
+                       for room in factual["sections"] for group, heads in room["groups"].items()]
+        composition = factual["composition"]
+    elif layout["allocations"] is not None:
+        allocations = layout["allocations"]
+        composition = placement_composition(allocations)
+    else:
+        composition = normalize_composition(data.get("composition", {}))
+        allocations = auto_allocate(sections, composition, layout["nurseries"])
     result = calculate_barn(parameters, composition)
     result.update({
-        "composition_mode": mode, "barn_number": barn_number,
+        "composition_mode": mode, "barn_number": barn_number, "composition": composition,
         "factual": factual, "as_of_date": timezone.localdate().isoformat(),
         "complete": not factual or not factual["warnings"],
         "parameters": parameters_to_json(parameters),
     })
+    describe_layout(result, sections, layout, allocations)
     # Incomplete factual data must never be presented as a full compliance pass.
     if not result["complete"] and result["passed"]:
         result["passed"] = None
@@ -960,6 +990,13 @@ def barn_calculator_save(request):
             raise CalculatorInputError("Для сохранения передайте параметры и ручную компоновку")
         parameters = parameters_to_json(normalize_parameters(data["parameters"]))
         manual = normalize_composition(data["manual_composition"])
+        result = _barn_calculator_result({
+            "barn_number": number, "composition_mode": data.get("composition_mode", "manual"),
+            "parameters": parameters, "composition": manual, "layout": data.get("layout", {}),
+        })
+        layout = {key: result["layout"][key] for key in ("section_count", "nurseries", "allocations")}
+        if layout["allocations"] is not None:
+            manual = placement_composition(layout["allocations"])
     except CalculatorInputError as exc:
         return Response({"error": str(exc)}, status=400)
     with transaction.atomic():
@@ -969,10 +1006,16 @@ def barn_calculator_save(request):
         changed_labels = [PARAMETER_LABELS[key] for key in parameters if parameters[key] != old_parameters[key]]
         if manual != old_manual:
             changed_labels.append("Ручная компоновка")
+        if layout != profile.layout:
+            changed_labels.append("Разметка отсеков")
+        if result != profile.saved_result:
+            changed_labels.append("Расчёт")
         if created or changed_labels:
             profile.parameters = parameters
             profile.manual_composition = manual
-            profile.save(update_fields=["parameters", "manual_composition", "updated_at"])
+            profile.layout = layout
+            profile.saved_result = result
+            profile.save(update_fields=["parameters", "manual_composition", "layout", "saved_result", "updated_at"])
             from begunici.app_types.animals.models_user_log import UserActionLog
             UserActionLog.objects.create(
                 user=request.user, action_type="Сохранение параметров овчарни",

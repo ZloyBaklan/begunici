@@ -121,7 +121,7 @@ def normalize_composition(raw):
 def normalize_barn_number(value, allow_arbitrary=False):
     if allow_arbitrary and value in (None, "", "arbitrary"):
         return None
-    number = _number(value, "Номер овчарни", maximum=4, integer=True, positive=True)
+    number = _number(value, "Номер овчарни", maximum=32767, integer=True, positive=True)
     return number
 
 
@@ -243,7 +243,7 @@ def build_factual_composition(barn_number, as_of_date=None):
     for place in Place.objects.all():
         match = PLACE_PATTERN.fullmatch(place.sheepfold)
         if match and int(match[1]) == barn_number and int(match[2]) > 0:
-            places[place.id] = {"number": int(match[2]), "name": place.sheepfold}
+            places[place.id] = {"number": int(match[2]), "name": place.sheepfold, "groups": {}}
     animals = {}
     for code, model in (("maker", Maker), ("ram", Ram), ("ewe", Ewe), ("sheep", Sheep)):
         animals[code] = list(
@@ -277,6 +277,7 @@ def build_factual_composition(barn_number, as_of_date=None):
                 })
                 continue
             composition[group][side] += 1
+            section["groups"][group] = section["groups"].get(group, 0) + 1
     return {
         "barn_number": barn_number, "as_of_date": as_of_date.isoformat(),
         "composition": composition, "warnings": warnings,

@@ -1,11 +1,25 @@
 import { apiRequest, formatDateToOutput, getApiErrorMessage, getCSRFToken } from './utils.js';
 
+import { setupBarnLayout } from './barn_layout.js?v=1';
+
 const root = document.getElementById('barn-calculator');
 const form = document.getElementById('calculator-form');
-const barnSelect = document.getElementById('calculator-barn');
+const tabs = document.getElementById('calculator-tabs');
 const modeSelect = document.getElementById('calculator-mode');
-const state = { config: null, barn: '1', mode: 'manual', manual: {}, factual: null, drafts: new Map(), busy: false, hasResult: false };
+const state = { config: null, barn: '1', mode: 'manual', manual: {}, factual: null, drafts: new Map(), busy: false, hasResult: false, layout: null, result: null, activeTab: null };
 const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 });
+const layoutUi = setupBarnLayout({escape: escapeHtml, state, number, onChange: () => {
+    invalidateResult();
+    message('');
+    updateControls();
+}});
+
+function renderTabs() {
+    const choices = [...state.config.profiles.map(item => [String(item.barn_number), `Овчарня ${item.barn_number}`]),
+        ['arbitrary', 'Произвольная'], ['norms', 'Нормы содержания']];
+    state.activeTab ||= state.barn;
+    tabs.innerHTML = choices.map(([key, text]) => `<button type="button" class="nav-link${state.activeTab === key ? ' active' : ''}" data-tab="${escapeHtml(key)}"${state.activeTab === key ? ' aria-current="true"' : ''}>${escapeHtml(text)}</button>`).join('');
+}
 
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -27,8 +41,13 @@ function updateControls() {
     form.querySelectorAll('input, select, button').forEach(control => { control.disabled = disabled; });
     root.setAttribute('aria-busy', String(disabled));
     document.getElementById('calc-wall_passage_width').disabled = disabled || !document.getElementById('calc-include_wall_passages').checked;
-    form.querySelectorAll('.calculator-heads').forEach(input => { input.disabled = disabled || state.mode === 'factual'; });
-    document.getElementById('calculator-save').hidden = state.barn === 'arbitrary';
+    const assigned = state.layout?.allocations != null;
+    form.querySelectorAll('.calculator-heads').forEach(input => { input.disabled = disabled || state.mode === 'factual' || assigned; });
+    tabs.querySelectorAll('button').forEach(button => { button.disabled = disabled; });
+    document.getElementById('calculator-edit-layout').disabled = disabled || state.mode === 'factual';
+    const save = document.getElementById('calculator-save');
+    save.hidden = state.barn === 'arbitrary';
+    save.disabled = disabled || !state.hasResult;
     document.getElementById('calculator-export').disabled = disabled || !state.hasResult;
     modeSelect.querySelector('[value="factual"]').disabled = state.barn === 'arbitrary';
     document.getElementById('calculator-submit').disabled = disabled || state.mode === 'factual' && !state.factual;
@@ -65,11 +84,14 @@ function readManual() {
 
 function rememberDraft() {
     state.manual = readManual();
-    state.drafts.set(state.barn, { parameters: readParameters(), manual_composition: structuredClone(state.manual) });
+    state.drafts.set(state.barn, {parameters: readParameters(), manual_composition: structuredClone(state.manual),
+        layout: structuredClone(state.layout), result: state.result, mode: state.mode});
 }
 
 function invalidateResult() {
     state.hasResult = false;
+    state.result = null;
+    layoutUi.draw(null);
     document.getElementById('calculator-export').disabled = true;
     document.getElementById('calculator-result').hidden = true;
     document.getElementById('calculator-composition-total').hidden = true;
@@ -92,14 +114,14 @@ function renderNorms() {
     const premium = parameters.breeding_premium_percent === '' ? NaN : Number(parameters.breeding_premium_percent) / 100;
     document.getElementById('calculator-norms').innerHTML = state.config.norms.map(group => {
         const free = parameters.feeding_mode === 'free_access' && ['fattening_young', 'fattening_adults'].includes(group.key);
-        return `<tr><td>${escapeHtml(group.label)}</td><td>${number(group.base_area)}</td><td>${number(Number(group.base_area) * (1 + premium))}</td><td>${number(group.base_front)}</td><td>${number(Number(group.base_front) / (free ? 2 : 1))}</td><td>${number(group.section_limit)}</td></tr>`;
+        return `<tr><td>${escapeHtml(group.roman)}</td><td>${escapeHtml(group.label)}</td><td>${number(group.base_area)}</td><td>${number(Number(group.base_area) * (1 + premium))}</td><td>${number(group.base_front)}</td><td>${number(Number(group.base_front) / (free ? 2 : 1))}</td><td>${number(group.section_limit)}</td></tr>`;
     }).join('');
 }
 
 function profileNote() {
     const profile = state.config.profiles.find(item => String(item.barn_number) === state.barn);
     document.getElementById('calculator-profile-note').textContent = state.barn === 'arbitrary'
-        ? 'Произвольный расчёт. Параметры не сохраняются в настройки овчарен 1–4.'
+        ? 'Произвольный расчёт. Параметры не сохраняются в настройки зарегистрированных овчарен.'
         : profile?.has_saved_parameters
             ? `Параметры сохранены. Последнее изменение: ${formatDateToOutput(profile.updated_at)}.`
             : 'Параметры ещё не сохранены. Укажите реальные размеры овчарни.';
@@ -143,8 +165,9 @@ async function applySelection() {
     applyParameters(values.parameters);
     state.manual = structuredClone(values.manual_composition);
     state.factual = null;
-    if (state.barn === 'arbitrary') state.mode = 'manual';
+    state.mode = state.barn === 'arbitrary' ? 'manual' : values.mode || values.result?.composition_mode || 'manual';
     modeSelect.value = state.mode;
+    layoutUi.load(values.layout);
     message('');
     invalidateResult();
     profileNote();
@@ -152,7 +175,8 @@ async function applySelection() {
     document.getElementById('calculator-factual-note').hidden = true;
     renderWarnings(null);
     renderComposition(state.manual);
-    if (state.mode === 'factual') await refreshFactual();
+    if (values.result) renderResult(values.result);
+    else if (state.mode === 'factual') await refreshFactual();
 }
 
 function renderDetails(id, pairs) {
@@ -161,6 +185,7 @@ function renderDetails(id, pairs) {
 
 function renderResult(result) {
     if (result.factual) applyFactual(result.factual);
+    else if (state.layout?.allocations != null && result.composition) renderComposition(result.composition);
     result.rows.forEach(group => {
         const row = document.querySelector(`[data-group-row="${group.key}"]`);
         for (const side of ['left', 'right']) {
@@ -191,13 +216,15 @@ function renderResult(result) {
     }
     document.getElementById('calculator-result').hidden = false;
     state.hasResult = true;
+    state.result = result;
+    layoutUi.draw(result.layout);
     updateControls();
 }
 
 function calculationPayload() {
     return {
         barn_number: state.barn === 'arbitrary' ? null : state.barn,
-        composition_mode: state.mode, parameters: readParameters(), composition: readManual(),
+        composition_mode: state.mode, parameters: readParameters(), composition: readManual(), layout: state.layout,
     };
 }
 
@@ -247,9 +274,9 @@ document.getElementById('calculator-export').addEventListener('click', async () 
 });
 
 document.getElementById('calculator-save').addEventListener('click', async () => {
-    if (state.busy || !form.reportValidity() || state.barn === 'arbitrary') return;
+    if (state.busy || !state.hasResult || !form.reportValidity() || state.barn === 'arbitrary') return;
     rememberDraft();
-    const payload = { barn_number: state.barn, parameters: readParameters(), manual_composition: state.manual };
+    const payload = { ...calculationPayload(), manual_composition: state.manual };
     message('');
     setBusy(true);
     try {
@@ -257,20 +284,34 @@ document.getElementById('calculator-save').addEventListener('click', async () =>
         state.config.profiles = state.config.profiles.map(item => String(item.barn_number) === state.barn ? profile : item);
         state.drafts.set(state.barn, structuredClone(profile));
         profileNote();
-        message(`Параметры и ручная компоновка овчарни ${state.barn} сохранены`, 'success');
+        renderResult(profile.result);
+        message(`Параметры, разметка и расчёт овчарни ${state.barn} сохранены`, 'success');
     } catch (error) { message(error.message); }
     finally { setBusy(false); }
 });
 
-barnSelect.addEventListener('change', async () => {
-    rememberDraft();
-    state.barn = barnSelect.value;
+tabs.addEventListener('click', async event => {
+    const tab = event.target.closest('[data-tab]');
+    if (!tab || state.busy || tab.dataset.tab === state.activeTab) return;
+    const target = tab.dataset.tab;
+    if (state.activeTab !== 'norms') rememberDraft();
+    state.activeTab = target;
+    renderTabs();
+    form.hidden = target === 'norms';
+    document.getElementById('calculator-norms-panel').hidden = target !== 'norms';
+    if (target === 'norms') {
+        document.getElementById('calculator-result').hidden = true;
+        layoutUi.draw(null);
+        return;
+    }
+    state.barn = target;
     await applySelection();
 });
 
 modeSelect.addEventListener('change', async () => {
     state.manual = readManual();
     state.mode = modeSelect.value;
+    layoutUi.openEditor(false);
     invalidateResult();
     message('');
     if (state.mode === 'factual') await refreshFactual();
@@ -295,6 +336,8 @@ async function initialize() {
     setBusy(true);
     try {
         state.config = await apiRequest(root.dataset.configUrl);
+        state.barn = String(state.config.profiles[0].barn_number);
+        renderTabs();
         await applySelection();
     } catch (error) { message(error.message); }
     finally { setBusy(false); }

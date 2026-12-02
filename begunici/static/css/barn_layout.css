@@ -1,0 +1,12 @@
+.barn-calculator .nav-tabs { row-gap: .3rem; }
+.barn-calculator .card-header { background: #eaf0f6; color: #23415b; }
+.barn-calculator h2.card-header, .calculator-layout-editor h2 { font-size: 1.08rem; margin-bottom: 0; }
+.calculator-layout-editor { border: 1px solid #d6e0ea; border-radius: .4rem; padding: 1rem; }
+.calculator-layout-line { display: flex; flex-wrap: wrap; gap: .45rem .7rem; align-items: flex-end; margin-bottom: .65rem; }
+.calculator-layout-line label { display: grid; gap: .2rem; flex: 1 1 8rem; font-size: .85rem; }
+.calculator-layout-line .calculator-group-choice { flex-basis: 14rem; }
+.calculator-room-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: .5rem; }
+.calculator-room { border: 1px solid #cddbe7; border-radius: .4rem; padding: .55rem; background: #f7fafc; }
+.calculator-room--nursery { background: #fff5d8; border-color: #e4d3a0; }
+.calculator-room ul { padding-inline-start: 1rem; margin-block: .35rem 0; font-size: .85rem; }
+.calculator-aisle { margin: .5rem 0; text-align: center; padding: .35rem; background: #edf2f7; color: #42586b; }
