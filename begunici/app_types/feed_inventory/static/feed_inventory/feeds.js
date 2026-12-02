@@ -11,6 +11,10 @@
         if (window.location.hash === '#feed-plan' || !content.hidden) expand(true);
         window.addEventListener('hashchange', () => { if (window.location.hash === '#feed-plan') expand(true); });
         const form = card.querySelector('[data-feed-norms]');
+        if (form) bindNorms(card, form, expand);
+    }
+
+    function bindNorms(card, form, expand) {
         const editButton = card.querySelector('[data-feed-edit]');
         const modeLabels = {norm: 'Норма на одну голову в сутки', daily: 'Расход на поголовье за сутки', monthly: 'Расход на поголовье за месяц', yearly: 'Расход на поголовье до конца года'};
         const exportLink = card.querySelector('[data-feed-export]');

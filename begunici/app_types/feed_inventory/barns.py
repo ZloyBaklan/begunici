@@ -385,7 +385,7 @@ def weekly_movements(barn, today=None):
     return calculate(barn, today)
 
 
-def summary(barn, today=None, *, capture_plan=False, include_day=False):
+def summary(barn, today=None, *, capture_plan=False, include_day=False, used_by_day=None):
     from .barn_forecast import live_balance_estimate
 
     today = today or timezone.localdate()
@@ -394,7 +394,7 @@ def summary(barn, today=None, *, capture_plan=False, include_day=False):
     plan = build_plan(today, place_ids=places_by_barn()[barn])
     mapping = group_map()
     stock = barn_balances(barn, through=today)
-    estimate_start, remaining = live_balance_estimate(barn, today, stock, include_day=include_day)
+    estimate_start, remaining = live_balance_estimate(barn, today, stock, include_day=include_day, used_by_day=used_by_day)
     balances, estimates = {}, {}
     for pk, (quantity, _) in stock.items():
         root = mapping[pk]

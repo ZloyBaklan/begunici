@@ -65,19 +65,33 @@
             const flow=element('div', undefined, 'bf-map-flow');
             flow.append(element('span',`Прибыло ${item.weekly.arrived}`),element('span',`Переведено ${item.weekly.transferred}`),element('span',`Убыло ${item.weekly.left}`));
             area.append(flow);
-            if (item.confirmed_days > 0 && item.confirmed_days < 7) {
-                area.append(element('small', `Факт расхода за часть недели · ${item.confirmed_days} из 7 дней`));
-            }
+            area.append(element('small', `Факт по ${shortDate(data.week.as_of)} включительно`, 'bf-fact-date'));
             const {table, body} = makeFeedTable();
             for (const row of item.rows) {
                 if (![row.weekly_norm, row.weekly_actual_use, row.balance, row.actual_balance].some(value => Number(value) > 0)) continue;
                 const tr = element('tr');
                 const actual = element('td', valueWithUnit(row.weekly_actual_use, row.unit));
+                if (row.weekly_actual_use !== null) {
+                    const value = Number(row.weekly_actual_use);
+                    const norm = Number(row.weekly_elapsed_norm);
+                    const difference = value - norm;
+                    actual.classList.add(value >= norm ? 'bf-use-good' : value >= norm * 0.85 ? 'bf-use-warning' : 'bf-use-danger');
+                    actual.title = `Норма к этой дате: ${valueWithUnit(row.weekly_elapsed_norm, row.unit)}`;
+                    const arrow = element('span', difference > 0 ? '↑' : difference < 0 ? '↓' : '→', 'bf-use-arrow');
+                    arrow.setAttribute('aria-label', difference > 0 ? 'выше нормы' : difference < 0 ? 'ниже нормы' : 'по норме');
+                    actual.append(arrow);
+                }
                 const stock = element('td');
                 if (item.actual_balance_date === data.week.end && row.actual_balance !== null) {
                     stock.textContent = valueWithUnit(row.actual_balance, row.unit);
                 } else {
                     stock.textContent = `≈ ${valueWithUnit(row.estimate, row.unit)}`;
+                }
+                if (row.low_balance) {
+                    const warning = element('strong', '!', 'bf-stock-alert');
+                    warning.title = `Остаток ниже нормы на день: ${valueWithUnit(row.daily_norm, row.unit)}`;
+                    warning.setAttribute('aria-label', warning.title);
+                    stock.append(warning);
                 }
                 if (row.actual_balance !== null) {
                     const measured = item.actual_balance_date === data.week.end ?

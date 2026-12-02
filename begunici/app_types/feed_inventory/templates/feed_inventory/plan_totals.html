@@ -1,10 +1,10 @@
 {% load feed_tags %}
 <section class="feed-plan-totals mb-3" aria-labelledby="feed-totals-heading">
-    <h5 class="feed-detail-heading" id="feed-totals-heading">Сводка расхода</h5>
+    <h5 class="feed-detail-heading" id="feed-totals-heading">Сводка расхода{% if historical_month %} · {{ period_caption }}{% endif %}</h5>
     <div class="feed-table-wrap feed-plan-scroll" tabindex="0" role="region" aria-labelledby="feed-totals-heading">
         <table class="table table-sm feed-totals-table">
             <thead>
-                <tr><th rowspan="2" scope="col">Корм</th><th colspan="2" scope="colgroup">Всего в сутки</th><th colspan="2" scope="colgroup">Всего за месяц</th></tr>
+                <tr><th rowspan="2" scope="col">Корм</th><th colspan="2" scope="colgroup">{% if historical_month %}Последние сутки месяца{% else %}Всего в сутки{% endif %}</th><th colspan="2" scope="colgroup">Всего за месяц</th></tr>
                 <tr><th scope="col">План</th><th scope="col">Факт</th><th scope="col">План</th><th scope="col">Факт</th></tr>
             </thead>
             <tbody>
