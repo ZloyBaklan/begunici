@@ -108,27 +108,17 @@ def ration_timeline(barn, start, end, plan=None):
     return dated
 
 
-def weekly_rations(barn, monday, sunday, today, product_ids):
-    as_of = min(sunday, today)
-    counts_by_date, animal_types = _daily_population(barn, monday, as_of)
-    current_counts, unknown = counts_by_date[as_of]
-    timeline = ration_timeline(barn, monday, sunday)
-    planned, elapsed, daily = defaultdict(Decimal), defaultdict(Decimal), {}
-    for day in dates(monday, sunday):
-        counts, _ = counts_by_date.get(day, (current_counts, unknown))
-        if day > as_of and day == as_of + timedelta(days=1):
-            # Today's transfers count in the receiving barn from tomorrow.
-            current_counts, unknown = daily_headcounts(barn, day, day)[day]
-            counts = current_counts
-        norms = timeline[day]
+def period_rations(barn, start, end, product_ids):
+    counts_by_date, animal_types = _daily_population(barn, start, end)
+    timeline = ration_timeline(barn, start, end)
+    totals, last_day = defaultdict(Decimal), {}
+    for day, (counts, _) in counts_by_date.items():
         for pk in product_ids:
-            demand, _ = _ration(counts, norms, pk)
-            planned[pk] += demand
-            if day <= today:
-                elapsed[pk] += demand
-            if day == as_of:
-                daily[pk] = demand
-    return animal_types, planned, elapsed, daily
+            demand, _ = _ration(counts, timeline[day], pk)
+            totals[pk] += demand
+            if day == end:
+                last_day[pk] = demand
+    return animal_types, totals, last_day
 
 
 def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_day=None, used_by_day=None):

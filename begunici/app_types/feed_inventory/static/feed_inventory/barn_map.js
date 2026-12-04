@@ -22,7 +22,7 @@
             table.append(columns);
         }
         const groups = element('tr');
-        for (const [title, colSpan, rowSpan] of [['Корм на неделю', 1, 2], ['Расход', 2, 1], ['Остаток на овчарне', 1, 2]]) {
+        for (const [title, colSpan, rowSpan] of [['Корм', 1, 2], ['Расход', 2, 1], ['Остаток на овчарне', 1, 2]]) {
             const header = element('th', title);
             header.scope = colSpan === 2 ? 'colgroup' : 'col';
             header.colSpan = colSpan;
@@ -65,7 +65,7 @@
             const flow=element('div', undefined, 'bf-map-flow');
             flow.append(element('span',`Прибыло ${item.weekly.arrived}`),element('span',`Переведено ${item.weekly.transferred}`),element('span',`Убыло ${item.weekly.left}`));
             area.append(flow);
-            area.append(element('small', `Факт по ${shortDate(data.week.as_of)} включительно`, 'bf-fact-date'));
+            area.append(element('small', `Расход с понедельника, ${shortDate(data.week.start)}, по ${shortDate(data.week.as_of)} включительно. Остаток общий.`, 'bf-fact-date'));
             const {table, body} = makeFeedTable();
             for (const row of item.rows) {
                 if (![row.weekly_norm, row.weekly_actual_use, row.balance, row.actual_balance].some(value => Number(value) > 0)) continue;
@@ -73,10 +73,10 @@
                 const actual = element('td', valueWithUnit(row.weekly_actual_use, row.unit));
                 if (row.weekly_actual_use !== null) {
                     const value = Number(row.weekly_actual_use);
-                    const norm = Number(row.weekly_elapsed_norm);
+                    const norm = Number(row.weekly_norm);
                     const difference = value - norm;
                     actual.classList.add(value >= norm ? 'bf-use-good' : value >= norm * 0.85 ? 'bf-use-warning' : 'bf-use-danger');
-                    actual.title = `Норма к этой дате: ${valueWithUnit(row.weekly_elapsed_norm, row.unit)}`;
+                    actual.title = `Норма за тот же период: ${valueWithUnit(row.weekly_norm, row.unit)}`;
                     const arrow = element('span', difference > 0 ? '↑' : difference < 0 ? '↓' : '→', 'bf-use-arrow');
                     arrow.setAttribute('aria-label', difference > 0 ? 'выше нормы' : difference < 0 ? 'ниже нормы' : 'по норме');
                     actual.append(arrow);

@@ -1,16 +1,16 @@
 {% load static feed_tags %}
-<link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=10">
 <section class="plan-parameters-card feed-plan" id="feed-plan">
     <div class="plan-parameters-header feed-actions">
         <div><h4>Кормовой план</h4>{% if historical_month %}<small>История · {{ period_caption }}</small>{% else %}<small data-feed-period-label data-month-caption="{{ plan.month|capfirst }} {{ plan.year }} · по текущему поголовью на {{ plan.date_label }} · {{ plan.days }} дн." data-year-caption="С {{ plan.date_label }} по {{ plan.year_end_label }} включительно · {{ plan.year_days }} дн.">{{ plan.month|capfirst }} {{ plan.year }} · по текущему поголовью на {{ plan.date_label }} · {{ plan.days }} дн.</small>{% endif %}</div>
         <div class="feed-actions">
-            <button type="button" class="btn btn-outline-primary btn-sm" data-feed-toggle aria-expanded="{% if historical_month or editing %}true{% else %}false{% endif %}" aria-controls="feed-plan-content">Развернуть</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-feed-toggle aria-expanded="{% if historical_month or editing or calendar_day %}true{% else %}false{% endif %}" aria-controls="feed-plan-content">Развернуть</button>
             {% if can_edit and not historical_month %}<button type="button" class="btn btn-outline-primary btn-sm" data-feed-edit{% if editing %} hidden{% endif %}>Редактировать потребление</button>{% endif %}
             {% if not historical_month %}<a class="btn btn-outline-success btn-sm" href="{% url 'feed_inventory:export' %}" data-feed-export data-month-url="{% url 'feed_inventory:export' %}" data-year-url="{% url 'feed_inventory:export' %}?period=yearly">Скачать Excel за месяц</a>{% endif %}
         </div>
     </div>
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}">{{ message }}</div>{% endfor %}
-    <div id="feed-plan-content" {% if not editing and not historical_month %}hidden{% endif %}>
+    <div id="feed-plan-content" {% if not editing and not historical_month and not calendar_day %}hidden{% endif %}>
         {% if feed_current_month %}
         <form class="feed-actions mt-3 mb-3" action="/#feed-plan" method="get">
             <label for="feed-plan-month" class="mb-0">Месяц кормового плана</label>
@@ -32,7 +32,7 @@
         </div>
         {% endif %}
         {% endif %}
-        {% feed_plan_totals plan historical_month %}
+        {% feed_plan_totals plan historical_month calendar_day %}
         {% if not historical_month %}
         <section class="feed-norms-section" aria-labelledby="feed-norms-heading">
             <h5 class="feed-detail-heading feed-norms-heading" id="feed-norms-heading">Нормы</h5>

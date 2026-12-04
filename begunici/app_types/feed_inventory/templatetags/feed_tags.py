@@ -64,14 +64,16 @@ def _feed_actual_status(actual, plan):
 
 
 @register.inclusion_tag("feed_inventory/plan_totals.html")
-def feed_plan_totals(plan, selected_month=None):
+def feed_plan_totals(plan, selected_month=None, calendar_day=None):
     from datetime import date
     from ..dashboard_summary import consumption_totals, historical_summary
+    from ..feed_calendar import calendar_panel
 
+    today = date.fromisoformat(plan["date"])
     if selected_month:
         products, fact = historical_summary(selected_month)
     else:
-        products, fact = plan["products"], consumption_totals(date.fromisoformat(plan["date"]))
+        products, fact = plan["products"], consumption_totals(today)
     rows = []
     for product in products:
         daily = fact["daily"].get(product["id"], 0) if fact["has_daily"] else None
@@ -81,7 +83,8 @@ def feed_plan_totals(plan, selected_month=None):
                          "daily_status": _feed_actual_status(daily, product["daily"]),
                          "monthly_status": _feed_actual_status(monthly, product["monthly"])})
     return {"rows": rows, "historical_month": selected_month,
-            "period_caption": month_caption(selected_month)}
+            "period_caption": month_caption(selected_month),
+            "calendar": calendar_panel(selected_month or today.replace(day=1), calendar_day, today)}
 
 
 def month_caption(month):
@@ -96,7 +99,8 @@ def feed_plan_card(context):
     from datetime import date
     from django.utils import timezone
 
-    current_month = timezone.localdate().replace(day=1)
+    today = timezone.localdate()
+    current_month = today.replace(day=1)
     raw_month = request.GET.get("feed_plan_month", "")
     try:
         month = date.fromisoformat(f"{raw_month}-01") if raw_month else None
@@ -104,8 +108,15 @@ def feed_plan_card(context):
         month = None
     if month and not date(2000, 1, 1) <= month < current_month:
         month = None
-    return {"plan": build_plan(include_unclassified=True), "can_edit": can_manage_inventory(request.user),
+    try:
+        calendar_day = date.fromisoformat(request.GET.get("feed_calendar_day", ""))
+    except ValueError:
+        calendar_day = None
+    if calendar_day and (calendar_day > today or calendar_day.replace(day=1) != (month or current_month)):
+        calendar_day = None
+    return {"plan": build_plan(today, include_unclassified=True), "can_edit": can_manage_inventory(request.user),
             "historical_month": month, "period_caption": month_caption(month), "feed_current_month": current_month,
+            "calendar_day": calendar_day,
             "editing": request.GET.get("edit_feed") == "1" and can_manage_inventory(request.user),
             "request": request,
             "csrf_token": context.get("csrf_token"), "messages": context.get("messages")}

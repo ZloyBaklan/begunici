@@ -14,7 +14,7 @@ from begunici.app_types.veterinary.vet_models import Place, PlaceMovement, Tag
 
 from . import barn_forecast, barns
 from .dashboard_summary import consumption_totals, historical_summary
-from .models import FeedAudit, FeedNorm, FeedProduct
+from .models import BarnFeedDocument, FeedAudit, FeedNorm, FeedProduct
 
 
 class FeedCalendarTests(TestCase):
@@ -25,6 +25,7 @@ class FeedCalendarTests(TestCase):
         self.norm = FeedNorm.objects.get(product=self.hay, group="makers")
         self.norm.per_head = 3
         self.norm.save()
+        FeedNorm.objects.filter(group="makers").exclude(product=self.hay).update(per_head=0)
         self.place1 = Place.objects.create(sheepfold="Овчарня 1 Отсек 1")
         self.place2 = Place.objects.create(sheepfold="Овчарня 2 Отсек 1")
         self.maker = Maker.objects.create(tag=Tag.objects.create(tag_number="FC01", animal_type="Maker"),
@@ -71,6 +72,7 @@ class FeedCalendarTests(TestCase):
             self.transfer(2)
             payload = self.client.get(reverse("feed_inventory:barn-data")).json()
         rows = [next(row for row in barn["rows"] if row["id"] == self.hay.pk) for barn in payload["barns"][:2]]
+        self.assertEqual([row["weekly_norm"] for row in rows], ["9", "0"])
         self.assertEqual([row["weekly_actual_use"] for row in rows], ["6", "0"])
         self.assertEqual([row["daily_norm"] for row in rows], ["3", "0"])
         self.assertEqual([row["low_balance"] for row in rows], [True, False])
@@ -79,7 +81,41 @@ class FeedCalendarTests(TestCase):
             payload = self.client.get(reverse("feed_inventory:barn-data")).json()
         rows = [next(row for row in barn["rows"] if row["id"] == self.hay.pk) for barn in payload["barns"][:2]]
         self.assertEqual([row["daily_norm"] for row in rows], ["0", "3"])
+        self.assertEqual([row["weekly_norm"] for row in rows], ["9", "3"])
         self.assertEqual([row["weekly_actual_use"] for row in rows], ["6", "3"])
+
+    def test_calendar_replays_backdated_deliveries_and_changes_coverage(self):
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 4)):
+            self.delivery(1, "2026-12-01", 5)
+            self.delivery(2, "2026-12-01", 100)
+            self.transfer(2)
+            query = {"feed_plan_month": "2026-12", "feed_calendar_day": "2026-12-02"}
+            short = self.client.get("/", query)
+            self.assertContains(short, "Расход за 02.12.2026")
+            self.assertContains(short, 'data-feed-coverage="short"', count=1)
+            self.assertContains(short, "<td>3</td><td>2</td><td>1</td>", html=False)
+            self.delivery(1, "2026-12-01", 6)
+            adjusted = self.client.get("/", query)
+            self.assertNotContains(adjusted, 'data-feed-coverage="short"')
+            self.assertContains(adjusted, "<td>3</td><td>3</td><td>0</td>", html=False)
+            covered = self.client.get("/", {"feed_plan_month": "2026-12", "feed_calendar_day": "2026-12-03"})
+            self.assertContains(covered, 'data-feed-coverage="covered"', count=1)
+            self.assertContains(covered, "<td>3</td><td>3</td><td>0</td>", html=False)
+            future = self.client.get("/", {"feed_plan_month": "2026-12", "feed_calendar_day": "2026-12-05"})
+            self.assertNotContains(future, "Расход за 05.12.2026")
+
+    def test_calendar_treats_no_ledger_as_unknown_and_uses_reconciliation_as_average(self):
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 8)):
+            self.delivery(1, "2026-12-01", 50)
+            response = self.client.get("/", {"feed_plan_month": "2026-11", "feed_calendar_day": "2026-11-30"})
+            self.assertContains(response, "Расход за 30.11.2026")
+            self.assertNotContains(response, 'data-feed-coverage="short"')
+            self.assertContains(response, "<td>3</td><td>—</td><td>—</td>", html=False)
+            BarnFeedDocument.objects.create(barn=1, kind="week", date=date(2026, 12, 6), created_by=self.admin,
+                payload={"start": "2026-12-01", "lines": [{"product": self.hay.pk, "amount": "12", "closing": "38"}]})
+            response = self.client.get("/", {"feed_calendar_day": "2026-12-02"})
+            self.assertContains(response, "Средний расход за подтверждённый период")
+            self.assertContains(response, "<td>3</td><td>2</td><td>1</td>", html=False)
 
     def test_previous_month_and_annual_trend_stay_fixed_when_switching_period(self):
         key = _get_dashboard_plan_definitions()[0]["key"]

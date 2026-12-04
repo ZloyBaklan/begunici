@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from . import barn_forecast, barns
-from .models import BarnFeedDocument
+from .barn_reconciled import reconciled_quantities
 from .packaging import group_map
 from .plan import number
 
@@ -21,37 +21,14 @@ ANIMAL_TYPE_LABELS = {
 }
 
 
-def _confirmed_use(barn, start, end, mapping):
-    """Use recorded quantities, prorating a reconciliation only across the intersecting days."""
-    confirmed = defaultdict(Decimal)
-    confirmed_days, weekly_days = set(), set()
-    documents = BarnFeedDocument.objects.filter(
-        barn=barn, kind__in=("week", "close"), reversal__isnull=True,
-        date__range=(start.replace(day=1), end),
-    ).order_by("date", "pk")
-    for doc in documents:
-        if doc.kind == "week":
-            covered = set(barn_forecast.dates(date.fromisoformat(doc.payload["start"]), doc.date))
-            weekly_days.update(covered)
-        else:
-            covered = set(barn_forecast.dates(doc.date.replace(day=1), doc.date)) - weekly_days
-        intersection = {day for day in covered if start <= day <= end}
-        if not intersection:
-            continue
-        confirmed_days.update(intersection)
-        for line in doc.payload["lines"]:
-            confirmed[mapping[line["product"]]] += Decimal(line["amount"]) * len(intersection) / len(covered)
-    return confirmed, confirmed_days
-
-
 def _week_figures(barn, monday, sunday, today, mapping, capture_plan):
     as_of = min(sunday, today)
     estimated = {}
     result = barns.summary(barn, as_of, capture_plan=capture_plan and as_of == today, include_day=True, used_by_day=estimated)
-    animal_types, planned, elapsed, daily = barn_forecast.weekly_rations(
-        barn, monday, sunday, today, [row["id"] for row in result["rows"]],
+    animal_types, planned, daily = barn_forecast.period_rations(
+        barn, monday, as_of, [row["id"] for row in result["rows"]],
     )
-    used, confirmed_days = _confirmed_use(barn, monday, as_of, mapping)
+    used, confirmed_days = reconciled_quantities(barn, monday, as_of, mapping)
     remaining = defaultdict(Decimal)
     for day, amounts in estimated.items():
         if monday <= day <= as_of and day not in confirmed_days:
@@ -64,7 +41,7 @@ def _week_figures(barn, monday, sunday, today, mapping, capture_plan):
             remaining[mapping[line["product"]]] += Decimal(line["closing"])
     for row in result["rows"]:
         pk = row["id"]
-        row.update(weekly_norm=number(planned[pk]), weekly_elapsed_norm=number(elapsed[pk]),
+        row.update(weekly_norm=number(planned[pk]),
                    weekly_actual_use=number(used[pk]) if has_actual or confirmed_days else None,
                    daily_norm=number(daily[pk]),
                    low_balance=Decimal(row["estimate"]) < daily[pk],
