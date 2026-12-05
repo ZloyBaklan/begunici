@@ -12,8 +12,16 @@
         window.addEventListener('hashchange', () => { if (window.location.hash === '#feed-plan') expand(true); });
         const calendar = card.querySelector('[data-feed-calendar]');
         if (calendar) bindCalendar(card, calendar);
+        const normsContent = card.querySelector('#feed-norms-content');
+        const normsToggle = card.querySelector('[data-feed-norms-toggle]');
+        const showNorms = show => {
+            normsContent.hidden = !show;
+            normsToggle.setAttribute('aria-expanded', String(show));
+            normsToggle.textContent = show ? 'Свернуть' : 'Развернуть';
+        };
+        normsToggle.addEventListener('click', () => showNorms(normsContent.hidden));
         const form = card.querySelector('[data-feed-norms]');
-        if (form) bindNorms(card, form, expand);
+        if (form) bindNorms(card, form, expand, showNorms);
     }
 
     function bindCalendar(card, calendar) {
@@ -46,7 +54,7 @@
         });
     }
 
-    function bindNorms(card, form, expand) {
+    function bindNorms(card, form, expand, showNorms) {
         const editButton = card.querySelector('[data-feed-edit]');
         const modeLabels = {norm: 'Норма на одну голову в сутки', daily: 'Расход на поголовье за сутки', monthly: 'Расход на поголовье за месяц', yearly: 'Расход на поголовье до конца года'};
         const exportLink = card.querySelector('[data-feed-export]');
@@ -75,7 +83,7 @@
         };
         editing(form.dataset.editing === 'true');
         editButton?.addEventListener('click', () => {
-            expand(true); editing(true); form.scrollIntoView({behavior: 'smooth', block: 'start'});
+            expand(true); showNorms(true); editing(true); form.scrollIntoView({behavior: 'smooth', block: 'start'});
             form.querySelector('.feed-norm')?.focus({preventScroll: true});
         });
         form.querySelector('[data-feed-cancel]')?.addEventListener('click', () => { form.reset(); editing(false); editButton?.focus(); });

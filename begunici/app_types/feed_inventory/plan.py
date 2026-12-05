@@ -90,9 +90,10 @@ def build_plan(as_of_date=None, place_ids=None, *, headcounts=None, include_uncl
     }
 
 
-def generate_workbook(plan=None, period="monthly"):
+def generate_workbook(plan=None, period="monthly", *, report_month=None):
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
+    from .excel_report import add_month_report, configure_a4
 
     plan = plan or build_plan()
     if period not in {"monthly", "yearly"}:
@@ -147,7 +148,13 @@ def generate_workbook(plan=None, period="monthly"):
     cache["B18"], cache["D18"] = str(plan["heads"]), str(plan["heads"] * days)
     workbook.calculation.fullCalcOnLoad = True
     workbook.calculation.forceFullCalc = True
-    sheet.print_area = f"A3:{get_column_letter(4 + 2 * len(plan['products']))}{22 if yearly else 21}"
+    workbook.calculation.calcMode = "autoNoTable"
+    workbook.calculation.iterate = True
+    workbook.calculation.iterateCount = 100
+    workbook.calculation.iterateDelta = .001
+    configure_a4(sheet, f"A3:{get_column_letter(4 + 2 * len(plan['products']))}{22 if yearly else 21}")
+    if report_month is not None:
+        add_month_report(workbook, report_month)
     stream = BytesIO()
     workbook.save(stream)
     # openpyxl deliberately does not calculate. Supply values from the same plan
@@ -173,7 +180,8 @@ def generate_workbook(plan=None, period="monthly"):
 
 def feed_plan_response(as_of_date=None, period="monthly"):
     plan = build_plan(as_of_date)
-    response = HttpResponse(generate_workbook(plan, period=period).getvalue(), content_type=
+    report_month = date.fromisoformat(plan["date"]).replace(day=1) if period == "monthly" else None
+    response = HttpResponse(generate_workbook(plan, period=period, report_month=report_month).getvalue(), content_type=
                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     suffix = "_do_kontsa_goda" if period == "yearly" else ""
     response["Content-Disposition"] = f'attachment; filename="kormovoy_plan_{plan["date"]}{suffix}.xlsx"'

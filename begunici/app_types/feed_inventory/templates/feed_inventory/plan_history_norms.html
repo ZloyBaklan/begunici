@@ -1,0 +1,24 @@
+{% load feed_tags %}
+<div class="feed-norms-body">
+    <p class="text-muted small">Нормы на одну голову в сутки. Если норма менялась, указаны даты её действия.</p>
+    {% if products %}
+    <div class="feed-table-wrap feed-plan-scroll" role="region" aria-label="История норм кормления" tabindex="0">
+        <table class="table feed-plan-table feed-history-norms">
+            <thead><tr><th scope="col" class="feed-group-col">Тип / группа животных</th>
+                {% for product in products %}<th scope="col">{{ product.name }}<span class="feed-unit-label">{{ product.get_unit_display }}</span></th>{% endfor %}
+            </tr></thead>
+            <tbody>{% for row in rows %}<tr>
+                <th scope="row" class="feed-group-col">{{ row.label }}</th>
+                {% for cell in row.cells %}<td>
+                    {% for period in cell.intervals %}
+                    <div class="feed-history-rate" {% if cell.intervals|length > 1 %}data-feed-rate-from="{{ period.start|date:'Y-m-d' }}"{% endif %}>
+                        <span class="feed-metric">{{ period.value|feed_quantity }}</span>
+                        {% if cell.intervals|length > 1 %}<small>{{ period.start|date:'d.m' }}–{{ period.end|date:'d.m' }}</small>{% endif %}
+                    </div>
+                    {% endfor %}
+                </td>{% endfor %}
+            </tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {% else %}<p class="text-muted mb-0">Нет установленных норм за этот месяц.</p>{% endif %}
+</div>

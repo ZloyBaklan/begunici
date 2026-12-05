@@ -84,6 +84,12 @@ def month_caption(month):
     return f"{MONTH_NAMES[month.month].capitalize()} {month.year}" if month else ""
 
 
+@register.inclusion_tag("feed_inventory/plan_history_norms.html")
+def historical_feed_norms(month):
+    from ..historical_norms import historical_norms
+    return historical_norms(month)
+
+
 @register.inclusion_tag("feed_inventory/plan_card.html", takes_context=True)
 def feed_plan_card(context):
     request = context.get("request")

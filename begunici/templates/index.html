@@ -105,11 +105,13 @@
                 <div class="plan-parameters-message" id="plan-parameters-message"></div>
                 <div class="plan-parameters-table-wrapper">
                     <table class="plan-parameters-table">
+                        <colgroup><col><col class="plan-target-column"><col class="plan-fact-column" span="2"></colgroup>
                         <thead>
                             <tr>
                                 <th>Параметр</th>
                                 <th>План</th>
-                                <th>Фактически</th><th id="plan-previous-month">Фактически за предыдущий месяц</th>
+                                <th scope="col">Предыдущий месяц<small id="plan-previous-month"></small></th>
+                                <th scope="col">Фактически<small id="plan-actual-period"></small></th>
                             </tr>
                         </thead>
                         <tbody id="plan-parameters-body">
@@ -343,9 +345,11 @@ function applyPlanResponse(data) {
     planParameters = data.parameters || [];
     planParametersYear = data.year;
     const yearLabel = document.getElementById('plan-parameters-year');
-    if (yearLabel) yearLabel.textContent = `Фактически за ${data.year} год`;
+    if (yearLabel) yearLabel.textContent = data.period_label;
     const previousLabel = document.getElementById('plan-previous-month');
-    if (previousLabel) previousLabel.textContent = `Фактически за предыдущий месяц · ${data.previous_period_label}`;
+    if (previousLabel) previousLabel.textContent = data.previous_period_label;
+    const actualLabel = document.getElementById('plan-actual-period');
+    if (actualLabel) actualLabel.textContent = data.actual_period_label;
     renderPlanParameters();
 }
 
@@ -393,14 +397,14 @@ function renderPlanParameters() {
                </div>`
             : item.plan_display;
 
-        const trend = item.annual_trend === 'up' ? '<span class="plan-trend" title="За год выше, чем на конец предыдущего месяца" aria-label="За год выше, чем на конец предыдущего месяца">↑</span>'
-            : item.annual_trend === 'down' ? '<span class="plan-trend" title="За год ниже, чем на конец предыдущего месяца" aria-label="За год ниже, чем на конец предыдущего месяца">↓</span>' : '';
+        const trend = item.actual_trend === 'up' ? '<span class="plan-trend" title="Выше факта за предыдущий месяц" aria-label="Выше факта за предыдущий месяц">↑</span>'
+            : item.actual_trend === 'down' ? '<span class="plan-trend" title="Ниже факта за предыдущий месяц" aria-label="Ниже факта за предыдущий месяц">↓</span>' : '';
         return `
             <tr>
                 <td>${item.label}</td>
                 <td>${planCell}</td>
+                <td class="${item.previous_actual_class || ''}">${item.previous_actual_display || '-'}</td>
                 <td class="${item.actual_class || ''}">${item.actual_display || '-'} ${trend}</td>
-                <td class="plan-previous-value">${item.previous_actual_display || '-'}</td>
             </tr>
         `;
     }).join('');
@@ -1201,6 +1205,8 @@ function toggleExpand(containerId, trigger) {
 
 .plan-parameters-table {
     width: 100%;
+    min-width: 510px;
+    table-layout: fixed;
     border-collapse: collapse;
     background: #fff;
 }
@@ -1218,15 +1224,11 @@ function toggleExpand(containerId, trigger) {
     font-weight: 600;
 }
 
-.plan-parameters-table th:nth-child(2),
-.plan-parameters-table th:nth-child(3),
-.plan-parameters-table td:nth-child(2),
-.plan-parameters-table td:nth-child(3) {
-    width: 140px;
-    text-align: center;
-}
-
-.plan-parameters-table .plan-previous-value { text-align: center; }
+.plan-parameters-table .plan-target-column { width: 15%; }
+.plan-parameters-table .plan-fact-column { width: 21%; }
+.plan-parameters-table th:not(:first-child),
+.plan-parameters-table td:not(:first-child) { text-align: center; }
+.plan-parameters-table th small { display: block; font-size: .8em; font-weight: 400; }
 .plan-trend { font-size: .85em; font-weight: 700; }
 .plan-parameters-table td.plan-actual-good {
     background-color: #dff3e6;

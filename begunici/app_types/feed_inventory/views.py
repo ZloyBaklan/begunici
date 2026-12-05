@@ -263,8 +263,23 @@ def norms(request):
 @require_GET
 @login_required
 def export(request):
-    period = "yearly" if request.GET.get("period") == "yearly" else "monthly"
-    return feed_plan_response(period=period)
+    from datetime import date
+    from .excel_report import historical_feed_response
+    from .feed_calendar import MIN_MONTH
+
+    today = timezone.localdate()
+    raw_month = request.GET.get("month")
+    if raw_month:
+        try:
+            month = date.fromisoformat(f"{raw_month}-01")
+        except ValueError:
+            raise Http404("Некорректный месяц")
+        if not MIN_MONTH <= month <= today.replace(day=1):
+            raise Http404("Некорректный месяц")
+        if month < today.replace(day=1):
+            return historical_feed_response(month)
+    period = "yearly" if not raw_month and request.GET.get("period") == "yearly" else "monthly"
+    return feed_plan_response(as_of_date=today, period=period)
 
 
 @login_required
