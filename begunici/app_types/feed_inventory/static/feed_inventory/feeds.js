@@ -10,8 +10,40 @@
         toggle.addEventListener('click', () => expand(content.hidden));
         if (window.location.hash === '#feed-plan' || !content.hidden) expand(true);
         window.addEventListener('hashchange', () => { if (window.location.hash === '#feed-plan') expand(true); });
+        const calendar = card.querySelector('[data-feed-calendar]');
+        if (calendar) bindCalendar(card, calendar);
         const form = card.querySelector('[data-feed-norms]');
         if (form) bindNorms(card, form, expand);
+    }
+
+    function bindCalendar(card, calendar) {
+        const panel = card.querySelector('#feed-calendar-day');
+        let activeRequest;
+        calendar.addEventListener('click', async event => {
+            const link = event.target.closest('[data-feed-calendar-date]');
+            if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            activeRequest?.abort();
+            const request = new AbortController();
+            activeRequest = request;
+            const url = new URL(calendar.dataset.dayUrl, location.origin);
+            url.searchParams.set('day', link.dataset.feedCalendarDate);
+            try {
+                const response = await fetch(url, {signal: request.signal, cache: 'no-store', credentials: 'same-origin'});
+                if (!response.ok || response.redirected) throw new Error('Не удалось загрузить сохранённый итог');
+                const html = await response.text();
+                if (activeRequest !== request) return;
+                panel.innerHTML = html;
+                panel.hidden = false;
+                calendar.querySelector('[aria-current]')?.removeAttribute('aria-current');
+                link.setAttribute('aria-current', 'date');
+                history.replaceState(null, '', link.href);
+                panel.querySelector('h6')?.focus({preventScroll: true});
+                panel.scrollIntoView({block: 'nearest'});
+            } catch (error) {
+                if (activeRequest === request && error.name !== 'AbortError') location.assign(link.href);
+            }
+        });
     }
 
     function bindNorms(card, form, expand) {

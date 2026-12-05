@@ -13,8 +13,9 @@ from begunici.app_types.animals.views import _build_dashboard_plan_payload, _get
 from begunici.app_types.veterinary.vet_models import Place, PlaceMovement, Tag
 
 from . import barn_forecast, barns
+from .calendar_snapshots import refresh_calendar
 from .dashboard_summary import consumption_totals, historical_summary
-from .models import BarnFeedDocument, FeedAudit, FeedNorm, FeedProduct
+from .models import BarnFeedDocument, FeedAudit, FeedCalendarDay, FeedCalendarMonth, FeedNorm, FeedProduct
 
 
 class FeedCalendarTests(TestCase):
@@ -54,9 +55,20 @@ class FeedCalendarTests(TestCase):
             self.assertEqual(fact["monthly"][self.hay.pk], 120)
             later = barn_forecast.ration_timeline(1, date(2026, 9, 21), date(2026, 9, 22))
             self.assertEqual(later[date(2026, 9, 21)][self.hay.pk, "makers"], 5)
+            self.assertTrue(refresh_calendar())
+            saved = FeedCalendarMonth.objects.get(month=date(2026, 9, 1))
+            self.assertEqual(next(row for row in saved.rows if row["name"] == "Сено")["plan"], "120")
             response = self.client.get("/", {"feed_plan_month": "2026-09"})
             self.assertContains(response, "История · Сентябрь 2026")
-            self.assertContains(response, "Последние сутки месяца")
+            self.assertContains(response, "В среднем за день")
+            self.norm.per_head = 6
+            self.norm.save()
+            FeedAudit.objects.create(action="Изменены нормы потребления", created_by=self.admin,
+                created_at=timezone.make_aware(datetime(2026, 9, 20, 15)),
+                data={"changes": [{"product": self.hay.pk, "group": "makers", "before": "5", "after": "6"}]})
+            self.assertTrue(refresh_calendar())
+            saved.refresh_from_db()
+            self.assertEqual(next(row for row in saved.rows if row["name"] == "Сено")["plan"], "130")
 
     def test_historical_plan_without_delivery_does_not_invent_zero_actual(self):
         _, result = historical_summary(date(2026, 8, 1))
@@ -89,12 +101,17 @@ class FeedCalendarTests(TestCase):
             self.delivery(1, "2026-12-01", 5)
             self.delivery(2, "2026-12-01", 100)
             self.transfer(2)
+            self.assertTrue(refresh_calendar())
             query = {"feed_plan_month": "2026-12", "feed_calendar_day": "2026-12-02"}
             short = self.client.get("/", query)
             self.assertContains(short, "Расход за 02.12.2026")
             self.assertContains(short, 'data-feed-coverage="short"', count=1)
             self.assertContains(short, "<td>3</td><td>2</td><td>1</td>", html=False)
             self.delivery(1, "2026-12-01", 6)
+            stale = self.client.get("/", query)
+            self.assertContains(stale, "Пересчёт в очереди")
+            self.assertContains(stale, 'data-feed-coverage="short"')
+            self.assertTrue(refresh_calendar())
             adjusted = self.client.get("/", query)
             self.assertNotContains(adjusted, 'data-feed-coverage="short"')
             self.assertContains(adjusted, "<td>3</td><td>3</td><td>0</td>", html=False)
@@ -107,15 +124,38 @@ class FeedCalendarTests(TestCase):
     def test_calendar_treats_no_ledger_as_unknown_and_uses_reconciliation_as_average(self):
         with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 8)):
             self.delivery(1, "2026-12-01", 50)
+            # A genuinely saved day with a plan, but no dated deliveries yet.
+            self.assertTrue(refresh_calendar(date(2026, 12, 1)))
             response = self.client.get("/", {"feed_plan_month": "2026-11", "feed_calendar_day": "2026-11-30"})
             self.assertContains(response, "Расход за 30.11.2026")
             self.assertNotContains(response, 'data-feed-coverage="short"')
             self.assertContains(response, "<td>3</td><td>—</td><td>—</td>", html=False)
             BarnFeedDocument.objects.create(barn=1, kind="week", date=date(2026, 12, 6), created_by=self.admin,
                 payload={"start": "2026-12-01", "lines": [{"product": self.hay.pk, "amount": "12", "closing": "38"}]})
-            response = self.client.get("/", {"feed_calendar_day": "2026-12-02"})
+            self.assertTrue(refresh_calendar())
+            response = self.client.get(reverse("feed_inventory:calendar-day"), {"day": "2026-12-02"})
             self.assertContains(response, "Средний расход за подтверждённый период")
             self.assertContains(response, "<td>3</td><td>2</td><td>1</td>", html=False)
+
+    def test_calendar_reads_saved_rows_only_and_finishes_the_day_after_midnight(self):
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 4)):
+            self.delivery(1, "2026-12-01", 50)
+            self.assertTrue(refresh_calendar())
+            self.assertFalse(FeedCalendarDay.objects.filter(pk=date(2026, 12, 4)).exists())
+            with patch("begunici.app_types.feed_inventory.calendar_snapshots.build_snapshots", side_effect=AssertionError):
+                daily = self.client.get(reverse("feed_inventory:calendar-day"), {"day": "2026-12-02"})
+                self.assertContains(daily, "<td>3</td><td>3</td><td>0</td>", html=False)
+                current = self.client.get(reverse("feed_inventory:calendar-day"), {"day": "2026-12-04"})
+                self.assertContains(current, "Итог за сегодня появится после окончания дня.")
+                self.assertContains(self.client.get("/"), "Месяц кормового плана")
+            self.assertFalse(refresh_calendar())
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 5)):
+            self.assertTrue(refresh_calendar())
+            self.assertTrue(FeedCalendarDay.objects.filter(pk=date(2026, 12, 4)).exists())
+            summary = FeedCalendarMonth.objects.get(pk=date(2026, 12, 1))
+            self.assertEqual((summary.through, summary.recorded_days), (date(2026, 12, 4), 4))
+            hay = next(row for row in summary.rows if row["name"] == "Сено")
+            self.assertEqual((hay["plan"], hay["actual_daily"]), ("12", "3"))
 
     def test_previous_month_and_annual_trend_stay_fixed_when_switching_period(self):
         key = _get_dashboard_plan_definitions()[0]["key"]

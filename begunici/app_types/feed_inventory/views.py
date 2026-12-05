@@ -265,3 +265,23 @@ def norms(request):
 def export(request):
     period = "yearly" if request.GET.get("period") == "yearly" else "monthly"
     return feed_plan_response(period=period)
+
+
+@login_required
+@require_GET
+def calendar_day(request):
+    from datetime import date
+    from django.core.exceptions import PermissionDenied
+    from begunici.app_types.animals.utils_permissions import can_view_dashboard_plans
+    from .feed_calendar import MIN_MONTH, day_panel
+
+    if not can_view_dashboard_plans(request.user):
+        raise PermissionDenied
+    today = timezone.localdate()
+    try:
+        day = date.fromisoformat(request.GET.get("day", ""))
+    except ValueError:
+        raise Http404("Некорректная дата")
+    if day < MIN_MONTH or day > today:
+        raise Http404("Некорректная дата")
+    return render(request, "feed_inventory/feed_calendar_day.html", {"detail": day_panel(day, today)})

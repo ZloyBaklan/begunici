@@ -1,0 +1,42 @@
+{% load feed_tags %}
+{% if detail %}
+<h6 class="feed-detail-heading" id="feed-calendar-day-heading" tabindex="-1">Расход за {{ detail.day|date:'d.m.Y' }}</h6>
+{% if detail.day == detail.today %}
+<p class="text-muted small mb-0">Итог за сегодня появится после окончания дня.</p>
+{% elif detail.blocks %}
+<div class="feed-calendar-barns">
+    {% for barn in detail.blocks %}
+    <section class="feed-calendar-barn">
+        <header><h6>Овчарня {{ barn.number }}</h6>
+            <small class="text-muted">
+                {% if barn.source == 'estimated' %}Расчёт по нормам и остатку
+                {% elif barn.source == 'reconciled' %}Средний расход за подтверждённый период
+                {% else %}Нет данных об учтённом расходе{% endif %}
+            </small>
+            {% if barn.unclassified %}<small class="text-muted">Без кормовой группы: {{ barn.unclassified }}</small>{% endif %}
+        </header>
+        {% if barn.rows %}
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 feed-calendar-table" aria-label="Корма: овчарня {{ barn.number }}">
+                <thead><tr><th scope="col">Корм</th><th scope="col">План</th><th scope="col">Факт (расход)</th><th scope="col">Не хватило</th></tr></thead>
+                <tbody>
+                    {% for row in barn.rows %}
+                    <tr{% if row.status %} data-feed-coverage="{{ row.status }}"{% endif %}>
+                        <th scope="row">{{ row.name }} <small>{{ row.unit }}</small>
+                            {% if row.partial %}<small class="text-muted">План частичный</small>{% endif %}
+                            {% if row.status == 'covered' %}<span class="visually-hidden">Норма покрыта</span>{% endif %}
+                        </th>
+                        <td>{{ row.plan|feed_quantity }}</td><td>{{ row.actual|feed_quantity }}</td><td>{{ row.shortage|feed_quantity }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}<p class="text-muted small m-0 p-2">Нет позиций с нормой или расходом за этот день.</p>{% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<p class="text-muted small mb-0">За этот день пока нет сохранённого итога.</p>
+{% endif %}
+{% endif %}

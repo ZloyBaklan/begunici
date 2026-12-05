@@ -60,9 +60,14 @@
 .feed-unset { color: #8492a0; }
 .feed-unit-label { display: block; margin-top: 6px; font-size: .75rem; font-weight: 500; color: #5e6d7b; }
 .feed-plan-table .feed-norm { min-width: 92px; font-size: 1rem; font-weight: 600; text-align: right; }
-.feed-calendar { border-top: 1px solid #dce5ee; padding-top: .65rem; }
-.feed-calendar-heading { color: #214f7b; font-weight: 650; cursor: pointer; }
-.feed-calendar-content { padding-top: .75rem; }
+.feed-month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem 1rem; border-bottom: 1px solid #dce5ee; padding-bottom: .65rem; margin-bottom: .75rem; }
+.feed-month-bar h5 { margin: 0; }
+.feed-month-navigation { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; }
+.feed-month-navigation strong { min-width: 7rem; text-align: center; color: #214f7b; }
+.feed-month-grid { display: grid; grid-template-columns: minmax(13rem, 2fr) minmax(0, 3fr); gap: 1rem; }
+.feed-month-summary { min-width: 0; }
+.feed-month-summary .feed-table-wrap { margin-bottom: 0; }
+@media (max-width: 700px) { .feed-month-grid { grid-template-columns: minmax(0, 1fr); } }
 .feed-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; max-width: 24rem; text-align: center; }
 .feed-calendar-grid span, .feed-calendar-grid a { min-height: 1.9rem; display: grid; place-items: center; font-size: .85rem; }
 .feed-calendar-grid a { border: 1px solid #c9dbee; border-radius: .25rem; text-decoration: none; }

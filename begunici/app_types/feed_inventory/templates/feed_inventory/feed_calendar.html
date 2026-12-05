@@ -1,59 +1,20 @@
-{% load feed_tags %}
-<details class="feed-calendar" id="feed-calendar"{% if calendar.day %} open{% endif %}>
-    <summary class="feed-calendar-heading">Календарь расхода · {{ calendar.caption }}</summary>
-    <div class="feed-calendar-content">
-        <p class="text-muted small mb-2">Выберите день. Красным отмечен расход ниже нормы, зелёным — норма покрыта.</p>
-        <div class="feed-calendar-grid" aria-label="Дни месяца">
-            <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
-            {% for week in calendar.weeks %}
-            {% for cell in week %}
-                {% if not cell %}
-                    <span aria-hidden="true"></span>
-                {% elif cell > calendar.today %}
-                    <span class="feed-calendar-future" aria-label="{{ cell|date:'d.m.Y' }} ещё не наступило">{{ cell.day }}</span>
-                {% else %}
-                    <a href="?feed_plan_month={{ calendar.month|date:'Y-m' }}&amp;feed_calendar_day={{ cell|date:'Y-m-d' }}#feed-calendar-day"
-                       aria-label="{{ cell|date:'d.m.Y' }}"{% if cell == calendar.day %} aria-current="date"{% endif %}>{{ cell.day }}</a>
-                {% endif %}
-            {% endfor %}
-            {% endfor %}
-        </div>
-        {% if calendar.day %}
-        <section class="feed-calendar-day mt-3" id="feed-calendar-day" aria-labelledby="feed-calendar-day-heading">
-            <h6 class="feed-detail-heading" id="feed-calendar-day-heading">Расход за {{ calendar.day|date:'d.m.Y' }}</h6>
-            <div class="feed-calendar-barns">
-                {% for barn in calendar.blocks %}
-                <section class="feed-calendar-barn">
-                    <header><h6>Овчарня {{ barn.number }}</h6>
-                        <small class="text-muted">
-                            {% if barn.source == 'estimated' %}Расчёт по нормам и остатку
-                            {% elif barn.source == 'reconciled' %}Средний расход за подтверждённый период
-                            {% else %}Нет данных об учтённом расходе{% endif %}
-                        </small>
-                        {% if barn.unclassified %}<small class="text-muted">Без кормовой группы: {{ barn.unclassified }}</small>{% endif %}
-                    </header>
-                    {% if barn.rows %}
-                    <div class="table-responsive">
-                        <table class="table table-sm mb-0 feed-calendar-table" aria-label="Корма: овчарня {{ barn.number }}">
-                            <thead><tr><th scope="col">Корм</th><th scope="col">План</th><th scope="col">Факт (расход)</th><th scope="col">Не хватило</th></tr></thead>
-                            <tbody>
-                                {% for row in barn.rows %}
-                                <tr{% if row.status %} data-feed-coverage="{{ row.status }}"{% endif %}>
-                                    <th scope="row">{{ row.name }} <small>{{ row.unit }}</small>
-                                        {% if row.partial %}<small class="text-muted">План частичный</small>{% endif %}
-                                        {% if row.status == 'covered' %}<span class="visually-hidden">Норма покрыта</span>{% endif %}
-                                    </th>
-                                    <td>{{ row.plan|feed_quantity }}</td><td>{{ row.actual|feed_quantity }}</td><td>{{ row.shortage|feed_quantity }}</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}<p class="text-muted small m-0 p-2">Нет позиций с нормой или расходом за этот день.</p>{% endif %}
-                </section>
-                {% endfor %}
-            </div>
-        </section>
-        {% endif %}
+<section class="feed-calendar" id="feed-calendar" aria-labelledby="feed-calendar-heading" data-feed-calendar data-day-url="{% url 'feed_inventory:calendar-day' %}">
+    <h5 class="feed-detail-heading" id="feed-calendar-heading">Календарь расхода</h5>
+    <div class="feed-calendar-grid" aria-label="Дни месяца">
+        <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+        {% for week in calendar.weeks %}
+        {% for cell in week %}
+            {% if not cell %}
+                <span aria-hidden="true"></span>
+            {% elif cell > calendar.today %}
+                <span class="feed-calendar-future" aria-label="{{ cell|date:'d.m.Y' }} ещё не наступило">{{ cell.day }}</span>
+            {% else %}
+                <a href="/?feed_plan_month={{ calendar.month|date:'Y-m' }}&amp;feed_calendar_day={{ cell|date:'Y-m-d' }}#feed-calendar-day"
+                   data-feed-calendar-date="{{ cell|date:'Y-m-d' }}" aria-controls="feed-calendar-day"
+                   aria-label="{{ cell|date:'d.m.Y' }}"{% if cell == calendar.day %} aria-current="date"{% endif %}>{{ cell.day }}</a>
+            {% endif %}
+        {% endfor %}
+        {% endfor %}
     </div>
-</details>
+    <p class="text-muted small mt-2 mb-0">Выберите день. Красный — расход ниже нормы, зелёный — норма покрыта.</p>
+</section>

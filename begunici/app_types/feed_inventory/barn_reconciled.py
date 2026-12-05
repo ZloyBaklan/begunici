@@ -7,10 +7,8 @@ from .barn_forecast import dates
 from .models import BarnFeedDocument
 
 
-def reconciled_quantities(barn, start, end, mapping, *, recorded_through=None, active_from=None):
-    """Prorate only the covered days requested, with weekly confirmations taking precedence."""
-    totals = defaultdict(Decimal)
-    confirmed_days, weekly_days = set(), set()
+def _reconciliations(barn, start, end, *, recorded_through, active_from):
+    weekly_days = set()
     documents = BarnFeedDocument.objects.filter(
         barn=barn, kind__in=("week", "close"), reversal__isnull=True,
         date__range=(start.replace(day=1), recorded_through or end),
@@ -27,7 +25,26 @@ def reconciled_quantities(barn, start, end, mapping, *, recorded_through=None, a
         intersection = {day for day in covered if start <= day <= end}
         if not intersection:
             continue
-        confirmed_days.update(intersection)
-        for line in doc.payload["lines"]:
-            totals[mapping[line["product"]]] += Decimal(line["amount"]) * len(intersection) / len(covered)
+        yield intersection, len(covered), doc.payload["lines"]
+
+
+def reconciled_quantities(barn, start, end, mapping, *, recorded_through=None, active_from=None):
+    """Prorate only the requested portion, with weekly confirmations taking precedence."""
+    totals = defaultdict(Decimal)
+    confirmed_days = set()
+    for days, length, lines in _reconciliations(
+            barn, start, end, recorded_through=recorded_through, active_from=active_from):
+        confirmed_days.update(days)
+        for line in lines:
+            totals[mapping[line["product"]]] += Decimal(line["amount"]) * len(days) / length
     return totals, confirmed_days
+
+
+def reconciled_daily(barn, start, end, mapping, *, active_from=None):
+    daily = {}
+    for days, length, lines in _reconciliations(barn, start, end, recorded_through=end, active_from=active_from):
+        quantities = defaultdict(Decimal)
+        for line in lines:
+            quantities[mapping[line["product"]]] += Decimal(line["amount"]) / length
+        daily.update({day: quantities for day in days})
+    return daily

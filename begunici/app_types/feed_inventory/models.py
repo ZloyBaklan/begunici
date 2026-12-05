@@ -169,3 +169,21 @@ class BarnFeedPeriod(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["barn", "month"], name="feed_barn_month")]
+
+
+class FeedCalendarDay(models.Model):
+    day = models.DateField(primary_key=True)
+    barns = models.JSONField(default=list)
+
+
+class FeedCalendarMonth(models.Model):
+    month = models.DateField(primary_key=True)
+    through = models.DateField()
+    recorded_days = models.PositiveSmallIntegerField(default=0)
+    rows = models.JSONField(default=list)
+
+
+class FeedCalendarState(models.Model):
+    dirty_from = models.DateField(null=True)
+    built_through = models.DateField(null=True)
+    revision = models.PositiveBigIntegerField(default=0)
