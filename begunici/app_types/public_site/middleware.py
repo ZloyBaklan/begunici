@@ -38,6 +38,7 @@ class LoginRequiredExceptPublicMiddleware:
             "/admin/login/",  # логин админки
             "/static/",  # статика
             "/api/scales/v1/",  # закрытый Basic Auth API весового терминала
+            "/api/scanner/v1/",  # Scanner helper endpoints authenticate with their own credentials.
         )
 
     def __call__(self, request):

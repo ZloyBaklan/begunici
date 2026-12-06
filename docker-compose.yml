@@ -63,6 +63,19 @@ services:
         if [ "$$APP_MODE" = public ]; then python manage.py collectstatic --noinput; fi &&
         exec ${WEB_COMMAND:-python manage.py runserver 0.0.0.0:8000}
 
+  feed-calendar:
+    image: begunici-web:latest
+    restart: on-failure
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    environment: *application_environment
+    depends_on:
+      web:
+        condition: service_healthy
+    command: python manage.py refresh_feed_calendar --watch
+
   catalog-sync:
     image: begunici-web:latest
     profiles: [catalog-sync]

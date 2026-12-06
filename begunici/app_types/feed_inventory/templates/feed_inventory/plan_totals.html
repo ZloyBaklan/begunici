@@ -1,23 +1,45 @@
 {% load feed_tags %}
-<section class="feed-plan-totals mb-3" aria-labelledby="feed-totals-heading">
-    <h5 class="feed-detail-heading" id="feed-totals-heading">Сводка расхода</h5>
-    <div class="feed-table-wrap feed-plan-scroll" tabindex="0" role="region" aria-labelledby="feed-totals-heading">
-        <table class="table table-sm feed-totals-table">
-            <thead>
-                <tr><th rowspan="2" scope="col">Корм</th><th colspan="2" scope="colgroup">Всего в сутки</th><th colspan="2" scope="colgroup">Всего за месяц</th></tr>
-                <tr><th scope="col">План</th><th scope="col">Факт</th><th scope="col">План</th><th scope="col">Факт</th></tr>
-            </thead>
-            <tbody>
-                {% for row in rows %}
-                <tr>
-                    <th scope="row">{{ row.name }} <small>{{ row.unit }}</small></th>
-                    <td>{{ row.daily|feed_quantity }}</td>
-                    <td class="feed-totals-fact"{% if row.daily_status %} data-status="{{ row.daily_status.0 }}" title="{{ row.daily_status.1 }}"{% endif %}>{{ row.daily_actual|feed_quantity }}{% if row.daily_status %}<span class="visually-hidden"> ({{ row.daily_status.1 }})</span>{% endif %}</td>
-                    <td>{{ row.monthly|feed_quantity }}</td>
-                    <td class="feed-totals-fact"{% if row.monthly_status %} data-status="{{ row.monthly_status.0 }}" title="{{ row.monthly_status.1 }}"{% endif %}>{{ row.monthly_actual|feed_quantity }}{% if row.monthly_status %}<span class="visually-hidden"> ({{ row.monthly_status.1 }})</span>{% endif %}</td>
-                </tr>
-                {% empty %}<tr><td colspan="5">Нет данных о нормах и расходе.</td></tr>{% endfor %}
-            </tbody>
-        </table>
+<section class="feed-plan-totals mb-3 mt-3" aria-labelledby="feed-month-heading">
+    <div class="feed-month-bar">
+        <h5 class="feed-detail-heading" id="feed-month-heading">Месяц кормового плана</h5>
+        <nav class="feed-month-navigation" aria-label="Месяц кормового плана">
+            {% if calendar.previous %}<a class="btn btn-outline-primary btn-sm" href="/?feed_plan_month={{ calendar.previous|date:'Y-m' }}#feed-plan">‹ Предыдущий</a>
+            {% else %}<button type="button" class="btn btn-outline-primary btn-sm" disabled>‹ Предыдущий</button>{% endif %}
+            <strong>{{ calendar.caption }}</strong>
+            {% if calendar.next %}<a class="btn btn-outline-primary btn-sm" href="/?feed_plan_month={{ calendar.next|date:'Y-m' }}#feed-plan">Следующий ›</a>
+            {% else %}<button type="button" class="btn btn-outline-primary btn-sm" disabled>Следующий ›</button>{% endif %}
+        </nav>
     </div>
+    {% if calendar.updating %}<p role="status" class="text-muted small mb-2">Пересчёт в очереди. Пока показаны последние сохранённые итоги.</p>{% endif %}
+    <div class="feed-month-grid">
+        {% include 'feed_inventory/feed_calendar.html' %}
+        <section class="feed-month-summary" aria-labelledby="feed-totals-heading">
+            <h5 class="feed-detail-heading" id="feed-totals-heading">Сводка расхода</h5>
+            {% if calendar.summary %}
+                <p class="text-muted small mb-2">Итоги по {{ calendar.summary.through|date:'d.m.Y' }} включительно. Дней с данными о расходе: {{ calendar.summary.recorded_days }}.</p>
+            {% endif %}
+            <div class="feed-table-wrap feed-plan-scroll" tabindex="0" role="region" aria-labelledby="feed-totals-heading">
+                <table class="table table-sm feed-totals-table">
+                    <thead>
+                        <tr><th rowspan="2" scope="col">Корм</th><th colspan="2" scope="colgroup">За месяц</th><th colspan="2" scope="colgroup">В среднем за день</th></tr>
+                        <tr><th scope="col">План</th><th scope="col">Факт</th><th scope="col">План</th><th scope="col">Факт</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                        <tr>
+                            <th scope="row">{{ row.name }} <small>{{ row.unit }}</small></th>
+                            <td>{{ row.plan|feed_quantity }}</td>
+                            <td class="feed-totals-fact"{% if row.actual_status %} data-status="{{ row.actual_status.0 }}" title="{{ row.actual_status.1 }}"{% endif %}>{{ row.actual|feed_quantity }}{% if row.actual_status %}<span class="visually-hidden"> ({{ row.actual_status.1 }})</span>{% endif %}</td>
+                            <td>{{ row.plan_daily|feed_quantity }}</td>
+                            <td class="feed-totals-fact"{% if row.daily_status %} data-status="{{ row.daily_status.0 }}" title="{{ row.daily_status.1 }}"{% endif %}>{{ row.actual_daily|feed_quantity }}{% if row.daily_status %}<span class="visually-hidden"> ({{ row.daily_status.1 }})</span>{% endif %}</td>
+                        </tr>
+                        {% empty %}<tr><td colspan="5">Нет сохранённых итогов с нормой или расходом.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+    <section class="feed-calendar-day mt-3" id="feed-calendar-day" aria-live="polite"{% if not calendar.detail %} hidden{% endif %}>
+        {% include 'feed_inventory/feed_calendar_day.html' with detail=calendar.detail only %}
+    </section>
 </section>

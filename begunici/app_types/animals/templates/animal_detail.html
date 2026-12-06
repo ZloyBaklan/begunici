@@ -139,8 +139,11 @@
         <div class="row" id="animal-profile-columns">
             <div class="col-lg-6" id="animal-profile-primary">
                 <div class="card mb-4">
-                    <div class="card-header">
+                    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
                         <h5 class="card-title mb-0">Основная информация</h5>
+                        {% if has_animal_certificate %}
+                            <a class="btn btn-sm btn-outline-secondary ms-auto" href="{% url 'animals:animal-certificate' animal_type=animal_type tag_number=animal.tag.tag_number %}">Скачать свидетельство</a>
+                        {% endif %}
                     </div>
                     <div class="card-body">
                         <div class="table-responsive">

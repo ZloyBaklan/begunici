@@ -32,6 +32,12 @@
 .bf-map tbody td { border-bottom: 1px solid #edf0f3; }
 .bf-map tbody td:last-child { background: #f8fafc; }
 .bf-map td:not(:first-child) { text-align: right; }
+.bf-map .bf-use-good { background: #e7f4ec; color: #175b49; }
+.bf-map .bf-use-warning { background: #fff3d4; color: #684c00; }
+.bf-map .bf-use-danger { background: #f9e4e6; color: #842029; }
+.bf-map .bf-use-arrow, .bf-map .bf-stock-alert { font-weight: 750; margin-inline-start: .2rem; }
+.bf-map .bf-stock-alert { color: #ad1c2a; }
+.bf-map .bf-fact-date { color: #536675; margin-bottom: .35rem; }
 .bf-herd-composition {
     display: flex;
     flex-wrap: wrap;

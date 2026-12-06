@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Калькулятор овчарни{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{% static 'css/barn_layout.css' %}?v=1">
 <div class="barn-calculator" id="barn-calculator"
      data-config-url="{% url 'veterinary:barn_calculator_config' %}"
      data-factual-url="{% url 'veterinary:barn_calculator_factual' %}"
@@ -13,36 +14,25 @@
         <a href="{% url 'places_map' %}" class="btn btn-outline-secondary">К карте овчарен</a>
     </div>
     <div id="calculator-message" class="alert" role="status" hidden></div>
+    <nav id="calculator-tabs" class="nav nav-tabs mb-3" aria-label="Овчарни и нормы содержания"></nav>
     <form id="calculator-form">
-        <div class="card mb-3">
-            <div class="card-header">Выбор овчарни</div>
-            <div class="card-body">
-                <div class="calculator-fields calculator-selection">
-                    <div>
-                        <label for="calculator-barn" class="form-label">Овчарня</label>
-                        <select id="calculator-barn" class="form-select">
-                            <option value="1">Овчарня 1</option>
-                            <option value="2">Овчарня 2</option>
-                            <option value="3">Овчарня 3</option>
-                            <option value="4">Овчарня 4</option>
-                            <option value="arbitrary">Произвольная овчарня</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="calculator-mode" class="form-label">Компоновка</label>
-                        <select id="calculator-mode" class="form-select">
-                            <option value="manual">Ручная</option>
-                            <option value="factual">Фактическая</option>
-                        </select>
-                    </div>
-                </div>
-                <div id="calculator-profile-note" class="text-muted mt-3"></div>
-            </div>
-        </div>
-
         <div class="card mb-3">
             <div class="card-header">Параметры овчарни</div>
             <div class="card-body">
+                <div id="calculator-profile-note" class="text-muted mb-3"></div>
+                <div class="calculator-fields mb-3">
+                    <div>
+                        <label for="calculator-mode" class="form-label">Размещение животных</label>
+                        <select id="calculator-mode" class="form-select">
+                            <option value="manual">Прогнозированный расчёт</option>
+                            <option value="factual">Фактический расчёт</option>
+                        </select>
+                    </div>
+                    <div id="calculator-section-count-field" hidden>
+                        <label for="calculator-section-count" class="form-label">Количество отсеков</label>
+                        <input id="calculator-section-count" type="number" min="1" max="100" step="1" value="8" class="form-control">
+                    </div>
+                </div>
                 <div class="calculator-fields">
                     <div><label for="calc-area_limit" class="form-label">Лимит площади здания, м²</label><input id="calc-area_limit" data-parameter="area_limit" type="number" min="0.0001" max="1000000" step="any" class="form-control" required></div>
                     <div><label for="calc-length" class="form-label">Длина овчарни, м</label><input id="calc-length" data-parameter="length" type="number" min="0.0001" max="1000000" step="any" class="form-control" required></div>
@@ -59,9 +49,17 @@
             </div>
         </div>
 
+        <section class="card mb-3">
+            <div class="card-header calculator-card-heading"><span>Детские зоны</span><button type="button" class="btn btn-outline-primary btn-sm" id="calculator-add-nursery">Добавить детскую</button></div>
+            <div class="card-body">
+                <p class="text-muted small">Для детской выберите её отсек и соседние отсеки, из которых ягнята могут туда проходить.</p>
+                <div id="calculator-nurseries"></div>
+            </div>
+        </section>
+
         <div class="card mb-3">
             <div class="card-header calculator-card-heading">
-                <span>Компоновка</span>
+                <span>Группы животных</span>
             </div>
             <div class="card-body">
                 <div id="calculator-factual-note" class="text-muted mb-3" hidden></div>
@@ -81,11 +79,29 @@
                 <div id="calculator-warnings" class="alert alert-warning mt-3" hidden></div>
                 <div class="calculator-actions">
                     <button type="submit" id="calculator-submit" class="btn btn-success" disabled>Рассчитать</button>
-                    <button type="button" id="calculator-save" class="btn btn-primary" disabled>Сохранить параметры и компоновку</button>
+                    <button type="button" id="calculator-save" class="btn btn-primary" disabled>Сохранить параметры и расчёт</button>
+                    <button type="button" id="calculator-edit-layout" class="btn btn-outline-primary" aria-expanded="false" aria-controls="calculator-layout-editor">Изменить разметку отсеков</button>
+                </div>
+                <div id="calculator-layout-editor" class="calculator-layout-editor mt-3" hidden>
+                    <h2>Размещение по отсекам</h2>
+                    <p class="text-muted small">Укажите группу и количество голов для каждого отсека. Несколько групп можно добавить отдельными строками.</p>
+                    <div id="calculator-allocations"></div>
+                    <div class="calculator-actions">
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="calculator-add-allocation">Добавить группу в отсек</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="calculator-auto-layout">Вернуть автоматическую разметку</button>
+                    </div>
                 </div>
             </div>
         </div>
     </form>
+
+    <section class="card mb-3" id="calculator-layout-preview" hidden aria-labelledby="calculator-layout-title">
+        <h2 class="card-header" id="calculator-layout-title">Схема размещения животных</h2>
+        <div class="card-body">
+            <p class="text-muted small">Отсеки схематичны. Площадь и кормовой фронт распределены равномерно по отсекам каждой стороны.</p>
+            <div id="calculator-layout-map"></div>
+        </div>
+    </section>
 
     <section id="calculator-result" class="card mb-3" aria-live="polite" hidden>
         <div class="card-header calculator-card-heading"><span>Результат расчёта</span><span id="calculator-verdict"></span><button type="button" id="calculator-export" class="btn btn-outline-success btn-sm" disabled>Экспорт</button></div>
@@ -104,16 +120,16 @@
         </div>
     </section>
 
-    <details class="card calculator-norms">
-        <summary class="card-header">Нормативы и правила расчёта</summary>
+    <section class="card calculator-norms" id="calculator-norms-panel" hidden>
+        <h2 class="card-header">Нормы содержания</h2>
         <div class="card-body">
             <p>НТП-АПК 1.10.03.001-00.</p>
             <div class="table-responsive"><table class="table table-bordered align-middle">
-                <thead><tr><th>Группа животных</th><th>Базовая площадь, м²/гол.</th><th>Племенная площадь, м²/гол.</th><th>Базовый фронт, м/гол.</th><th>Расчётный фронт, м/гол.</th><th>Максимум голов в секции</th></tr></thead>
+                <thead><tr><th>№</th><th>Группа животных</th><th>Базовая площадь, м²/гол.</th><th>Племенная площадь, м²/гол.</th><th>Базовый фронт, м/гол.</th><th>Расчётный фронт, м/гол.</th><th>Максимум голов в секции</th></tr></thead>
                 <tbody id="calculator-norms"></tbody>
             </table></div>
         </div>
-    </details>
+    </section>
 </div>
-<script type="module" src="{% static 'js/barn_calculator.js' %}?v=4"></script>
+<script type="module" src="{% static 'js/barn_calculator.js' %}?v=5"></script>
 {% endblock %}

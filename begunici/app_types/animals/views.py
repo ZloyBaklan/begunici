@@ -93,6 +93,7 @@ from .status_logic import (
     close_active_lambings_on_archive,
 )
 from .backup_utils import backup_manager
+from .animal_certificates import find_animal_certificate
 from .archive_acts import (
     archive_act_response,
     build_archive_act_preview_item,
@@ -5412,6 +5413,7 @@ class AnimalDetailView(TemplateView):
             context["animal"] = animal
             context["animal_type"] = model_name
             context["animal_type_label"] = animal_type_labels.get(model_name, "животное")
+            context["has_animal_certificate"] = find_animal_certificate(animal) is not None
             if animal.birth_date and not animal.date_otbivka:
                 age_date = animal_age_reference_date(animal)
                 context["weaning_date_missing"] = bool(
@@ -7459,12 +7461,13 @@ def _build_insemination_rows(mother_tag_search="", father_tag_search=""):
     rows = []
     for event in iter_insemination_events():
         mother, father = event["mother"], event["father"]
+        lambing = event["lambing"]
         if event["source_group"] is not None:
             mother_tag, mother_url = _get_animal_link_data(mother)
             father_tag, father_url = _get_animal_link_data(father)
         else:
-            mother_tag, mother_url = _get_mother_link_data(event["lambing"])
-            father_tag, father_url = _get_father_link_data(event["lambing"])
+            mother_tag, mother_url = _get_mother_link_data(lambing)
+            father_tag, father_url = _get_father_link_data(lambing)
         if not _passes_insemination_tag_filters(
             mother_tag,
             father_tag,
@@ -7475,10 +7478,14 @@ def _build_insemination_rows(mother_tag_search="", father_tag_search=""):
         ):
             continue
 
+        mother_age_group = (
+            _format_lambing_mother_age_group(lambing) if lambing else _format_group_mother_age_group(mother)
+        )
         rows.append(
             {
                 "mother_tag": mother_tag,
                 "mother_url": mother_url,
+                "mother_age_group": mother_age_group if mother_age_group in {"Овцематка", "Ярка"} else "-",
                 "father_tag": father_tag,
                 "father_url": father_url,
                 "placement_date": event["placement_date"],
@@ -7525,6 +7532,12 @@ def journal_insemination(request):
     ]
 
     totals = {"records_count": len(rows)}
+    column_headers = (
+        "Бирка матери / Инвентарный номер овцематки, ярки",
+        "Половозрастная группа",
+        "Бирка отца / Инвентарный номер барана",
+        "Дата постановки барана на случку",
+    )
 
     if request.GET.get("export") == "1":
         export_rows = []
@@ -7532,6 +7545,7 @@ def journal_insemination(request):
             export_row = [
                 idx,
                 row["mother_tag"],
+                row["mother_age_group"],
                 row["father_tag"],
                 _format_date_for_excel(row["placement_date"]) if row["placement_date"] else "-",
             ]
@@ -7543,12 +7557,7 @@ def journal_insemination(request):
                 )
             export_rows.append(export_row)
 
-        headers = [
-            "№",
-            "Бирка матери",
-            "Бирка отца",
-            "Дата постановки барана",
-        ]
+        headers = ["№", *column_headers]
         if show_actual_lambing_date:
             headers.append("Дата фактических родов")
         summary_lines = [f"Итого записей: {totals['records_count']}"]
@@ -7575,7 +7584,8 @@ def journal_insemination(request):
         "selected_mother_tag": mother_tag_search,
         "selected_father_tag": father_tag_search,
         "show_actual_lambing_date": show_actual_lambing_date,
-        "table_colspan": 5 if show_actual_lambing_date else 4,
+        "column_headers": column_headers,
+        "table_colspan": 1 + len(column_headers) + int(show_actual_lambing_date),
         "base_query": _build_base_query(request),
         "totals": totals,
     }
@@ -9370,6 +9380,12 @@ def _get_dashboard_actual_class(actual_value, plan_value, decimal_places=None, c
 def _build_dashboard_plan_payload(year, month=None):
     definitions_by_key = _ensure_dashboard_plan_parameters()
     actuals = _calculate_dashboard_plan_actuals(year, month)
+    today = timezone.localdate()
+    if month:
+        previous = date(year, month, 1) - timedelta(days=1) if (year, month) != (1, 1) else None
+    else:
+        previous = today.replace(day=1) - timedelta(days=1) if year >= today.year else date(year, 12, 31)
+    previous_actuals = _calculate_dashboard_plan_actuals(previous.year, previous.month) if previous else {}
     parameters_by_key = {
         parameter.key: parameter
         for parameter in DashboardPlanParameter.objects.filter(key__in=definitions_by_key.keys())
@@ -9380,6 +9396,14 @@ def _build_dashboard_plan_payload(year, month=None):
         parameter = parameters_by_key.get(definition["key"])
         plan_value = parameter.plan_value if parameter else Decimal(definition["default"])
         actual_value = actuals.get(definition["key"])
+        previous_value = previous_actuals.get(definition["key"])
+        trend = ""
+        if previous_value is not None and actual_value is not None:
+            decimals = definition["actual_decimals"]
+            rounding = Decimal(1).scaleb(-decimals)
+            previous_rounded = Decimal(previous_value).quantize(rounding)
+            actual_rounded = Decimal(actual_value).quantize(rounding)
+            trend = "up" if actual_rounded > previous_rounded else "down" if actual_rounded < previous_rounded else ""
         rows.append({
             "key": definition["key"],
             "label": definition["label"],
@@ -9388,6 +9412,12 @@ def _build_dashboard_plan_payload(year, month=None):
             "actual_display": _format_dashboard_decimal(
                 actual_value,
                 definition["actual_decimals"],
+            ),
+            "previous_actual_display": _format_dashboard_decimal(previous_value, definition["actual_decimals"]),
+            "actual_trend": trend,
+            "previous_actual_class": _get_dashboard_actual_class(
+                previous_value, plan_value, definition["actual_decimals"],
+                definition.get("comparison", "higher_is_better"),
             ),
             "actual_class": _get_dashboard_actual_class(
                 actual_value,
@@ -9409,6 +9439,8 @@ def _build_dashboard_plan_payload(year, month=None):
         "month": month,
         "cutoff_date": cutoff_date.isoformat() if cutoff_date else None,
         "period_label": period_label,
+        "previous_period_label": f"{DASHBOARD_MONTH_NAMES[previous.month - 1]} {previous.year}" if previous else "",
+        "actual_period_label": f"{DASHBOARD_MONTH_NAMES[month - 1]} {year}" if month else f"{year} год",
         "culling_history_start": timezone.localtime(history_start).date().isoformat() if history_start else None,
         "parameters": rows,
     }

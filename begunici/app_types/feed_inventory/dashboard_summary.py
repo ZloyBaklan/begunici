@@ -4,13 +4,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from . import barn_forecast, barns
-from .models import BarnFeedDocument
+from .models import BarnFeedDocument, FeedProduct
 from .packaging import group_map
 
 
-def consumption_totals(today):
+def consumption_totals(today, *, month=None):
     yesterday = today - timedelta(days=1)
-    month = today.replace(day=1)
+    month = month or today.replace(day=1)
     daily_month = yesterday.replace(day=1)
     mapping = group_map()
     daily, monthly = defaultdict(Decimal), defaultdict(Decimal)
@@ -60,3 +60,18 @@ def consumption_totals(today):
 
     return {"daily": daily, "monthly": monthly,
             "has_daily": has_daily, "has_monthly": has_monthly}
+
+
+def historical_summary(month):
+    """Plan by animal-days and dated rations, actual by the same historical feed ledger."""
+    end = barns.month_end(month)
+    counts = barn_forecast.daily_headcounts(None, month, end)
+    rates = barn_forecast.ration_timeline(None, month, end)
+    products = []
+    for product in FeedProduct.objects.filter(plan_product__isnull=True):
+        daily = {day: barn_forecast._ration(groups, rates[day], product.pk)[0]
+                 for day, (groups, _) in counts.items()}
+        total = sum(daily.values(), Decimal(0))
+        products.append({"id": product.pk, "name": product.name, "unit": product.get_unit_display(),
+                         "daily": daily[end], "monthly": total, "has_norm": total > 0})
+    return products, consumption_totals(end + timedelta(days=1), month=month)

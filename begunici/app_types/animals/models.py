@@ -29,6 +29,82 @@ ARCHIVE_STATUS_NAMES = {
 }
 
 
+class ProgrammerOperation(models.Model):
+    class Action(models.TextChoices):
+        FORMAT = "format", "Форматирование"
+        WRITE = "write", "Запись"
+
+    class Outcome(models.TextChoices):
+        PENDING = "pending", "Результат не получен"
+        COMPLETED = "completed", "Подтверждена"
+        UNCHANGED = "unchanged", "Прежние данные сохранены"
+        UNCERTAIN = "uncertain", "Результат не подтверждён"
+
+    action = models.CharField(max_length=8, choices=Action.choices)
+    outcome = models.CharField(max_length=10, choices=Outcome.choices, default=Outcome.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    operator = models.CharField(max_length=150)
+    chip_uid = models.PositiveBigIntegerField()
+    code_before = models.CharField(max_length=15, blank=True)
+    rshn_before = models.CharField(max_length=11, blank=True)
+    code_after = models.CharField(max_length=15, blank=True)
+    rshn_after = models.CharField(max_length=11, blank=True)
+    words_before = models.JSONField()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    @property
+    def uid_hex(self):
+        return f"{self.chip_uid:08X}"
+
+
+class ScannerAgent(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="scanner_agents")
+    token_digest = models.CharField(max_length=64, unique=True)
+    last_seen = models.DateTimeField(null=True)
+    scanner_connected = models.BooleanField(default=False)
+    programmer_seen = models.DateTimeField(null=True)
+
+
+class ScannerReadJob(models.Model):
+    class State(models.TextChoices):
+        WAITING = "waiting"
+        READING = "reading"
+        DONE = "done"
+        FAILED = "failed"
+
+    request_id = models.UUIDField(unique=True, editable=False)
+    agent = models.ForeignKey(ScannerAgent, on_delete=models.CASCADE)
+    state = models.CharField(max_length=8, choices=State.choices)
+    expires_at = models.DateTimeField()
+    result = models.JSONField(default=dict)
+
+
+class ProgrammerBridgeSession(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    agent = models.OneToOneField(ScannerAgent, on_delete=models.CASCADE)
+    browser = models.CharField(max_length=64)
+    device_session = models.CharField(max_length=32, blank=True)
+    expires_at = models.DateTimeField()
+    write_plan = models.JSONField(default=dict)
+
+
+class ProgrammerBridgeJob(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    batch = models.UUIDField(db_index=True)
+    browser = models.CharField(max_length=64)
+    agent = models.ForeignKey(ScannerAgent, on_delete=models.CASCADE)
+    connection = models.ForeignKey(ProgrammerBridgeSession, on_delete=models.SET_NULL, null=True)
+    action = models.CharField(max_length=8)
+    state = models.CharField(max_length=8, choices=ScannerReadJob.State.choices)
+    expires_at = models.DateTimeField(db_index=True)
+    payload = models.JSONField(default=dict)
+    result = models.JSONField(default=dict)
+
+
 class ActNumber(models.Model):
     source_type = models.CharField(max_length=30)
     source_key = models.CharField(max_length=200)

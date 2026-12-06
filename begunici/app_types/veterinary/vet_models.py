@@ -1,5 +1,5 @@
 from django.db import models, transaction
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MinValueValidator
 from django.utils import timezone
 
 """Статус через админку и вебку имеет дату создания, но в случае выставления статуса в поле(его обновления), нужно чтобы дата обновлялась на текущую"""
@@ -120,11 +120,13 @@ class Place(models.Model):
 
 class BarnCalculatorProfile(models.Model):
     barn_number = models.PositiveSmallIntegerField(
-        unique=True, validators=[MinValueValidator(1), MaxValueValidator(4)],
+        unique=True, validators=[MinValueValidator(1)],
         verbose_name="Номер овчарни",
     )
     parameters = models.JSONField(default=dict, verbose_name="Параметры калькулятора")
     manual_composition = models.JSONField(default=dict, verbose_name="Ручная компоновка")
+    layout = models.JSONField(default=dict, blank=True)
+    saved_result = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата изменения")
 
     class Meta:
@@ -133,8 +135,8 @@ class BarnCalculatorProfile(models.Model):
         verbose_name_plural = "Параметры калькулятора овчарен"
         constraints = [
             models.CheckConstraint(
-                check=models.Q(barn_number__gte=1, barn_number__lte=4),
-                name="barn_calculator_number_1_to_4",
+                check=models.Q(barn_number__gte=1),
+                name="barn_calculator_number_positive",
             ),
         ]
 

@@ -23,9 +23,26 @@ from .views import index, internal_login  # Импортируем view для �
 from begunici.app_types.veterinary.vet_views import places_map, barn_calculator_page
 from begunici.app_types.animals.views_admin import admin_panel, admin_logs_api  # Импортируем admin views
 from begunici.app_types.animals.views_scanner import (
+    programmer_archive_page,
+    programmer_convert_api,
+    programmer_finish_api,
+    programmer_prepare_api,
     scanner_export_excel,
     scanner_page,
+)
+from begunici.app_types.animals.scanner_workstations import (
+    scanner_agent_finish,
+    scanner_agent_install,
+    scanner_agent_poll,
+    scanner_agent_register,
     scanner_read_api,
+    scanner_read_status,
+)
+from begunici.app_types.animals.programmer_bridge import (
+    programmer_bridge_start,
+    programmer_bridge_status,
+    programmer_v1_finish,
+    programmer_v1_poll,
 )
 
 urlpatterns = [
@@ -51,7 +68,21 @@ urlpatterns = [
     path("admin-panel/", admin_panel, name="admin_panel"),  # Панель администратора
     path("admin-panel/logs/api/", admin_logs_api, name="admin_logs_api"),  # API для логов
     path("scanner/", scanner_page, name="scanner"),  # Страница сканера
+    path("scanner/programmer/", scanner_page, {"programmer": True}, name="programmer"),
+    path("scanner/programmer/convert/", programmer_convert_api, name="programmer_convert_api"),
+    path("scanner/programmer/history/", programmer_archive_page, name="programmer_archive"),
+    path("scanner/programmer/prepare/", programmer_prepare_api, name="programmer_prepare_api"),
+    path("scanner/programmer/operations/<int:operation_id>/finish/", programmer_finish_api, name="programmer_finish_api"),
+    path("scanner/programmer/bridge/start/<str:action>/", programmer_bridge_start, name="programmer_bridge_start"),
+    path("scanner/programmer/bridge/results/<uuid:batch>/", programmer_bridge_status, name="programmer_bridge_status"),
     path("scanner/read/api/", scanner_read_api, name="scanner_read_api"),  # Чтение данных сканера
+    path("scanner/read/<uuid:request_id>/", scanner_read_status, name="scanner_read_status"),
+    path("scanner/setup/download/", scanner_agent_install, name="scanner_agent_install"),
+    path("api/scanner/v1/register/", scanner_agent_register, name="scanner_agent_register"),
+    path("api/scanner/v1/poll/", scanner_agent_poll, name="scanner_agent_poll"),
+    path("api/scanner/v1/results/<uuid:request_id>/", scanner_agent_finish, name="scanner_agent_finish"),
+    path("api/scanner/v1/programmer/poll/", programmer_v1_poll, name="programmer_v1_poll"),
+    path("api/scanner/v1/programmer/results/<uuid:job_id>/", programmer_v1_finish, name="programmer_v1_finish"),
     path("scanner/export/", scanner_export_excel, name="scanner_export_excel"),  # Экспорт данных сканера
     path(
         "site/",

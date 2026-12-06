@@ -11,6 +11,9 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+!hardware_windows/dist/
+hardware_windows/dist/*
+!hardware_windows/dist/BeguniciHardware.exe
 downloads/
 eggs/
 .eggs/

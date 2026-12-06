@@ -10,7 +10,51 @@
         toggle.addEventListener('click', () => expand(content.hidden));
         if (window.location.hash === '#feed-plan' || !content.hidden) expand(true);
         window.addEventListener('hashchange', () => { if (window.location.hash === '#feed-plan') expand(true); });
+        const calendar = card.querySelector('[data-feed-calendar]');
+        if (calendar) bindCalendar(card, calendar);
+        const normsContent = card.querySelector('#feed-norms-content');
+        const normsToggle = card.querySelector('[data-feed-norms-toggle]');
+        const showNorms = show => {
+            normsContent.hidden = !show;
+            normsToggle.setAttribute('aria-expanded', String(show));
+            normsToggle.textContent = show ? 'Свернуть' : 'Развернуть';
+        };
+        normsToggle.addEventListener('click', () => showNorms(normsContent.hidden));
         const form = card.querySelector('[data-feed-norms]');
+        if (form) bindNorms(card, form, expand, showNorms);
+    }
+
+    function bindCalendar(card, calendar) {
+        const panel = card.querySelector('#feed-calendar-day');
+        let activeRequest;
+        calendar.addEventListener('click', async event => {
+            const link = event.target.closest('[data-feed-calendar-date]');
+            if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            activeRequest?.abort();
+            const request = new AbortController();
+            activeRequest = request;
+            const url = new URL(calendar.dataset.dayUrl, location.origin);
+            url.searchParams.set('day', link.dataset.feedCalendarDate);
+            try {
+                const response = await fetch(url, {signal: request.signal, cache: 'no-store', credentials: 'same-origin'});
+                if (!response.ok || response.redirected) throw new Error('Не удалось загрузить сохранённый итог');
+                const html = await response.text();
+                if (activeRequest !== request) return;
+                panel.innerHTML = html;
+                panel.hidden = false;
+                calendar.querySelector('[aria-current]')?.removeAttribute('aria-current');
+                link.setAttribute('aria-current', 'date');
+                history.replaceState(null, '', link.href);
+                panel.querySelector('h6')?.focus({preventScroll: true});
+                panel.scrollIntoView({block: 'nearest'});
+            } catch (error) {
+                if (activeRequest === request && error.name !== 'AbortError') location.assign(link.href);
+            }
+        });
+    }
+
+    function bindNorms(card, form, expand, showNorms) {
         const editButton = card.querySelector('[data-feed-edit]');
         const modeLabels = {norm: 'Норма на одну голову в сутки', daily: 'Расход на поголовье за сутки', monthly: 'Расход на поголовье за месяц', yearly: 'Расход на поголовье до конца года'};
         const exportLink = card.querySelector('[data-feed-export]');
@@ -39,7 +83,7 @@
         };
         editing(form.dataset.editing === 'true');
         editButton?.addEventListener('click', () => {
-            expand(true); editing(true); form.scrollIntoView({behavior: 'smooth', block: 'start'});
+            expand(true); showNorms(true); editing(true); form.scrollIntoView({behavior: 'smooth', block: 'start'});
             form.querySelector('.feed-norm')?.focus({preventScroll: true});
         });
         form.querySelector('[data-feed-cancel]')?.addEventListener('click', () => { form.reset(); editing(false); editButton?.focus(); });

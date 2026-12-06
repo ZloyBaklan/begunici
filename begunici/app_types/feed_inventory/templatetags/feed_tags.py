@@ -1,4 +1,5 @@
 from django import template
+from begunici.app_types.animals.feed_plan import MONTH_NAMES
 from decimal import Decimal, InvalidOperation
 from begunici.app_types.inventory.permissions import can_manage_inventory
 from ..plan import build_plan
@@ -63,20 +64,30 @@ def _feed_actual_status(actual, plan):
 
 
 @register.inclusion_tag("feed_inventory/plan_totals.html")
-def feed_plan_totals(plan):
+def feed_plan_totals(plan, selected_month=None, calendar_day=None):
     from datetime import date
-    from ..dashboard_summary import consumption_totals
+    from ..feed_calendar import calendar_panel
 
-    fact = consumption_totals(date.fromisoformat(plan["date"]))
+    today = date.fromisoformat(plan["date"])
+    calendar = calendar_panel(selected_month or today.replace(day=1), calendar_day, today)
+    summary = calendar["summary"]
     rows = []
-    for product in plan["products"]:
-        daily = fact["daily"].get(product["id"], 0) if fact["has_daily"] else None
-        monthly = fact["monthly"].get(product["id"], 0) if fact["has_monthly"] else None
-        if product["has_norm"] or daily or monthly:
-            rows.append({**product, "daily_actual": daily, "monthly_actual": monthly,
-                         "daily_status": _feed_actual_status(daily, product["daily"]),
-                         "monthly_status": _feed_actual_status(monthly, product["monthly"])})
-    return {"rows": rows}
+    for row in summary.rows if summary else ():
+        actual = Decimal(row["actual"]) if row["actual"] is not None else None
+        daily = Decimal(row["actual_daily"]) if row["actual_daily"] is not None else None
+        rows.append({**row, "actual_status": _feed_actual_status(actual, row["plan"]),
+                     "daily_status": _feed_actual_status(daily, row["plan_daily"])})
+    return {"calendar": calendar, "rows": rows}
+
+
+def month_caption(month):
+    return f"{MONTH_NAMES[month.month].capitalize()} {month.year}" if month else ""
+
+
+@register.inclusion_tag("feed_inventory/plan_history_norms.html")
+def historical_feed_norms(month):
+    from ..historical_norms import historical_norms
+    return historical_norms(month)
 
 
 @register.inclusion_tag("feed_inventory/plan_card.html", takes_context=True)
@@ -84,7 +95,28 @@ def feed_plan_card(context):
     request = context.get("request")
     if request is None:
         return {}
-    return {"plan": build_plan(include_unclassified=True), "can_edit": can_manage_inventory(request.user),
+    from datetime import date
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    current_month = today.replace(day=1)
+    raw_month = request.GET.get("feed_plan_month", "")
+    try:
+        month = date.fromisoformat(f"{raw_month}-01") if raw_month else None
+    except ValueError:
+        month = None
+    if month and not date(2000, 1, 1) <= month < current_month:
+        month = None
+    try:
+        calendar_day = date.fromisoformat(request.GET.get("feed_calendar_day", ""))
+    except ValueError:
+        calendar_day = None
+    if calendar_day and (calendar_day > today or calendar_day.replace(day=1) != (month or current_month)):
+        calendar_day = None
+    plan = {"date": today.isoformat()} if month else build_plan(today, include_unclassified=True)
+    return {"plan": plan, "can_edit": can_manage_inventory(request.user),
+            "historical_month": month, "period_caption": month_caption(month),
+            "calendar_day": calendar_day,
             "editing": request.GET.get("edit_feed") == "1" and can_manage_inventory(request.user),
             "request": request,
             "csrf_token": context.get("csrf_token"), "messages": context.get("messages")}

@@ -30,7 +30,11 @@
 .feed-unclassified-list { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; padding-left: 0; list-style: none; }
 .feed-plan-totals, .feed-norms-section { background: white; border: 1px solid #c9dbee; border-radius: .375rem; }
 .feed-plan-totals, .feed-norms-body { padding: .75rem; }
-.feed-norms-section .feed-norms-heading { margin: 0; padding: .65rem .75rem; background: #eaf0f7; border-bottom: 1px solid #c9dbee; border-radius: .375rem .375rem 0 0; }
+.feed-norms-section .feed-norms-heading { margin: 0; padding: .65rem .75rem; background: #eaf0f7; border-radius: .375rem; }
+.feed-norms-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; }
+.feed-norms-section:has(#feed-norms-content:not([hidden])) .feed-norms-heading { border-radius: .375rem .375rem 0 0; border-bottom: 1px solid #c9dbee; }
+.feed-history-norms th:not(:first-child) { min-width: 100px; }
+.feed-history-rate + .feed-history-rate { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid #c9dbee; }
 .feed-totals-table { margin: 0; min-width: 340px; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .feed-totals-table > thead > tr > th { text-align: center; vertical-align: middle; background: #eaf0f7; color: #283e55; }
 .feed-totals-table > thead > tr > th[rowspan] { text-align: left; }
@@ -60,6 +64,30 @@
 .feed-unset { color: #8492a0; }
 .feed-unit-label { display: block; margin-top: 6px; font-size: .75rem; font-weight: 500; color: #5e6d7b; }
 .feed-plan-table .feed-norm { min-width: 92px; font-size: 1rem; font-weight: 600; text-align: right; }
+.feed-month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem 1rem; border-bottom: 1px solid #dce5ee; padding-bottom: .65rem; margin-bottom: .75rem; }
+.feed-month-bar h5 { margin: 0; }
+.feed-month-navigation { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; }
+.feed-month-navigation strong { min-width: 7rem; text-align: center; color: #214f7b; }
+.feed-month-grid { display: grid; grid-template-columns: minmax(13rem, 2fr) minmax(0, 3fr); gap: 1rem; }
+.feed-month-summary { min-width: 0; }
+.feed-month-summary .feed-table-wrap { margin-bottom: 0; }
+@media (max-width: 700px) { .feed-month-grid { grid-template-columns: minmax(0, 1fr); } }
+.feed-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; max-width: 24rem; text-align: center; }
+.feed-calendar-grid span, .feed-calendar-grid a { min-height: 1.9rem; display: grid; place-items: center; font-size: .85rem; }
+.feed-calendar-grid a { border: 1px solid #c9dbee; border-radius: .25rem; text-decoration: none; }
+.feed-calendar-grid a:hover { background: #eaf0f7; }
+.feed-calendar-grid a[aria-current] { color: white; background: #1766b0; border-color: #1766b0; font-weight: 650; }
+.feed-calendar-future { color: #768695; }
+.feed-calendar-day { scroll-margin-top: 1rem; }
+.feed-calendar-barns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .75rem; }
+.feed-calendar-barn { border: 1px solid #d4dfe8; border-radius: .35rem; min-width: 0; }
+.feed-calendar-barn header { padding: .5rem .65rem; background: #f0f5fa; border-radius: .35rem .35rem 0 0; }
+.feed-calendar-barn header h6 { font-weight: 650; margin: 0; }
+.feed-calendar-barn small { display: block; font-weight: 400; }
+.feed-calendar-table { font-size: .8rem; font-variant-numeric: tabular-nums; min-width: 16rem; }
+.feed-calendar-table td { text-align: right; white-space: nowrap; }
+.feed-calendar-table [data-feed-coverage="short"] { --bs-table-bg: #f9e4e6; --bs-table-color: #842029; }
+.feed-calendar-table [data-feed-coverage="covered"] { --bs-table-bg: #e7f4ec; --bs-table-color: #175b49; }
 .feed-plan-scroll:focus { outline: 2px solid #1766b0; outline-offset: 2px; }
 @media (max-width: 600px) {
     .feeds h1 { font-size: 1.65rem; }

@@ -1,4 +1,5 @@
 import { apiRequest } from './utils.js';
+import { setReadIndicator } from './scanner_read_indicator.js';
 
 function getScannerApp() {
     return document.getElementById('scanner-app');
@@ -92,6 +93,7 @@ async function readScannerData() {
     const errorBlock = document.getElementById('scanner-error');
     const readUrl = app.dataset.readUrl;
 
+    setReadIndicator('reading');
     setBlockText(errorBlock, '', false);
     renderWarnings([]);
     if (exportButton) exportButton.disabled = true;
@@ -105,18 +107,27 @@ async function readScannerData() {
     }
 
     try {
-        const response = await apiRequest(readUrl, 'POST', {});
+        const { status_url: statusUrl } = await apiRequest(readUrl, 'POST', {});
+        const deadline = Date.now() + 95000;
+        let response;
+        do {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            response = await apiRequest(statusUrl);
+        } while (response.pending && Date.now() < deadline);
+        if (response.pending) throw new Error('Сканер не успел ответить. Проверьте подключение и повторите чтение.');
         const rows = response.results || [];
 
         renderTable(rows);
         renderWarnings(response.warnings || []);
+        setReadIndicator(rows.length ? 'success' : 'empty');
 
         if (exportButton) exportButton.disabled = rows.length === 0;
         if (statusBlock) {
             statusBlock.textContent = `Прочитано записей: ${response.count || rows.length}.`;
-            statusBlock.className = 'text-success mb-3';
+            statusBlock.className = rows.length ? 'text-success mb-3' : 'text-muted mb-3';
         }
     } catch (error) {
+        setReadIndicator('error');
         renderTable([]);
         setBlockText(
             errorBlock,

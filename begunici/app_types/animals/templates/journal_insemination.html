@@ -96,9 +96,9 @@
                     <thead class="table-light">
                         <tr>
                             <th style="width: 70px;">№</th>
-                            <th>Инв. номер овцематки</th>
-                            <th>Инв. номер баранчика, барана-производителя</th>
-                            <th>Дата постановки барана</th>
+                            {% for header in column_headers %}
+                                <th>{{ header }}</th>
+                            {% endfor %}
                             {% if show_actual_lambing_date %}
                                 <th>Дата фактического окота</th>
                             {% endif %}
@@ -115,6 +115,7 @@
                                         {{ row.mother_tag }}
                                     {% endif %}
                                 </td>
+                                <td>{{ row.mother_age_group }}</td>
                                 <td>
                                     {% if row.father_url %}
                                         <a href="{{ row.father_url }}" class="fw-bold text-decoration-underline">{{ row.father_tag }}</a>

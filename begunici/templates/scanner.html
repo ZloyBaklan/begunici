@@ -1,17 +1,35 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}Сканер{% endblock %}
+{% block title %}{% if programmer_archive %}Архив перезаписей{% elif programmer %}Программатор{% else %}Сканер{% endif %}{% endblock %}
 
 {% block content %}
 <div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
-        <div>
-            <h1 class="mb-1">Сканер</h1>
-            <div class="text-muted">Чтение истории чипов со сканера и поиск животных по привязке РСХН.</div>
-        </div>
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+        <h1 class="mb-0">Сканер</h1>
+        {% if not programmer %}
+            <a class="btn btn-outline-secondary ms-auto" href="{% url 'scanner_agent_install' %}">Скачать установщик</a>
+        {% endif %}
     </div>
+    <nav class="nav nav-tabs mb-4" aria-label="Сканер и программатор">
+        <a class="nav-link{% if not programmer %} active{% endif %}" href="{% url 'scanner' %}"{% if not programmer %} aria-current="page"{% endif %}>Сканер</a>
+        <a class="nav-link{% if programmer %} active{% endif %}" href="{% url 'programmer' %}"{% if programmer %} aria-current="page"{% endif %}>Программатор</a>
+    </nav>
 
+    {% if programmer %}
+        <nav class="nav nav-pills mb-4 gap-2" aria-label="Программатор">
+            <a class="nav-link{% if not programmer_archive %} active{% endif %}"
+               href="{% url 'programmer' %}"{% if not programmer_archive %} aria-current="page"{% endif %}>Работа с меткой</a>
+            <a class="nav-link{% if programmer_archive %} active{% endif %}"
+               href="{% url 'programmer_archive' %}"{% if programmer_archive %} aria-current="page"{% endif %}>Архив перезаписей</a>
+        </nav>
+        {% if programmer_archive %}
+            {% include "scanner_programmer_archive.html" %}
+        {% else %}
+            {% include "scanner_programmer.html" %}
+        {% endif %}
+    {% else %}
+    <p class="text-muted">Чтение истории чипов со сканера и поиск животных по привязке РСХН.</p>
     <div
         class="card shadow-sm"
         id="scanner-app"
@@ -21,7 +39,8 @@
         <div class="card-header bg-white">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                 <h5 class="mb-0">Данные сканера</h5>
-                <div class="d-flex gap-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    {% include "scanner_read_indicator.html" %}
                     <button type="button" class="btn btn-primary" id="scanner-read-btn">
                         Прочитать данные
                     </button>
@@ -57,7 +76,7 @@
             </div>
         </div>
     </div>
+    <script type="module" src="{% static 'js/scanner.js' %}?v=workstation-read"></script>
+    {% endif %}
 </div>
-
-<script type="module" src="{% static 'js/scanner.js' %}"></script>
 {% endblock %}
