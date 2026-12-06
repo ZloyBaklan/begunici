@@ -23,6 +23,10 @@ from .views import index, internal_login  # Импортируем view для �
 from begunici.app_types.veterinary.vet_views import places_map, barn_calculator_page
 from begunici.app_types.animals.views_admin import admin_panel, admin_logs_api  # Импортируем admin views
 from begunici.app_types.animals.views_scanner import (
+    programmer_archive_page,
+    programmer_convert_api,
+    programmer_finish_api,
+    programmer_prepare_api,
     scanner_export_excel,
     scanner_page,
     scanner_read_api,
@@ -51,6 +55,11 @@ urlpatterns = [
     path("admin-panel/", admin_panel, name="admin_panel"),  # Панель администратора
     path("admin-panel/logs/api/", admin_logs_api, name="admin_logs_api"),  # API для логов
     path("scanner/", scanner_page, name="scanner"),  # Страница сканера
+    path("scanner/programmer/", scanner_page, {"programmer": True}, name="programmer"),
+    path("scanner/programmer/convert/", programmer_convert_api, name="programmer_convert_api"),
+    path("scanner/programmer/history/", programmer_archive_page, name="programmer_archive"),
+    path("scanner/programmer/prepare/", programmer_prepare_api, name="programmer_prepare_api"),
+    path("scanner/programmer/operations/<int:operation_id>/finish/", programmer_finish_api, name="programmer_finish_api"),
     path("scanner/read/api/", scanner_read_api, name="scanner_read_api"),  # Чтение данных сканера
     path("scanner/export/", scanner_export_excel, name="scanner_export_excel"),  # Экспорт данных сканера
     path(

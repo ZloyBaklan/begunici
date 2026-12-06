@@ -29,6 +29,37 @@ ARCHIVE_STATUS_NAMES = {
 }
 
 
+class ProgrammerOperation(models.Model):
+    class Action(models.TextChoices):
+        FORMAT = "format", "Форматирование"
+        WRITE = "write", "Запись"
+
+    class Outcome(models.TextChoices):
+        PENDING = "pending", "Результат не получен"
+        COMPLETED = "completed", "Подтверждена"
+        UNCHANGED = "unchanged", "Прежние данные сохранены"
+        UNCERTAIN = "uncertain", "Результат не подтверждён"
+
+    action = models.CharField(max_length=8, choices=Action.choices)
+    outcome = models.CharField(max_length=10, choices=Outcome.choices, default=Outcome.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    operator = models.CharField(max_length=150)
+    chip_uid = models.PositiveBigIntegerField()
+    code_before = models.CharField(max_length=15, blank=True)
+    rshn_before = models.CharField(max_length=11, blank=True)
+    code_after = models.CharField(max_length=15, blank=True)
+    rshn_after = models.CharField(max_length=11, blank=True)
+    words_before = models.JSONField()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    @property
+    def uid_hex(self):
+        return f"{self.chip_uid:08X}"
+
+
 class ActNumber(models.Model):
     source_type = models.CharField(max_length=30)
     source_key = models.CharField(max_length=200)

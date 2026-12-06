@@ -50,14 +50,16 @@ class RfidConversionResult:
     warning: str | None = None
 
 
-def calculate_checksum(value, base):
+def calculate_checksum(value, base, *, from_right=False):
     if base not in {5, 10}:
         raise ValueError("Основание контрольной суммы должно быть 5 или 10")
 
+    characters = reversed(value) if from_right else value
+    doubled_position = 1 if from_right else 0
     total = 0
-    for position, character in enumerate(value, start=1):
+    for position, character in enumerate(characters, start=1):
         symbol_value = ord(character) - 48
-        if position % 2 == 0:
+        if position % 2 == doubled_position:
             symbol_value *= 2
             if symbol_value > 9:
                 symbol_value -= 9
@@ -78,7 +80,25 @@ def _to_base36(number):
     return "".join(reversed(digits))
 
 
-def digital_chip_to_rshn(digital_id):
+def rshn_to_digital_chip(value):
+    normalized = str(value or "").strip().lower()
+    if not re.fullmatch(r"ru[12][0-9a-z]{7}[0-9]", normalized):
+        raise RfidConversionError("Введите РСХН в формате RU1xxxxxxx0 или RU2xxxxxxx0")
+
+    rshn_tag = "RU" + normalized[2:]
+    expected = calculate_checksum(rshn_tag[:-1], 10, from_right=True)
+    if int(rshn_tag[-1]) != expected:
+        raise RfidConversionError(f"Контрольная цифра РСХН должна быть {expected}")
+
+    unique_decimal = f"{int(rshn_tag[3:10], 36):011d}"
+    check_digit = calculate_checksum(unique_decimal, 5, from_right=True)
+    if rshn_tag[2] == "2":
+        check_digit += 5
+
+    return RfidConversionResult(f"643{check_digit}{unique_decimal}", rshn_tag)
+
+
+def digital_chip_to_rshn(digital_id, *, from_right=False):
     normalized = str(digital_id or "").strip()
     if not DIGITAL_CHIP_RE.fullmatch(normalized):
         raise RfidConversionError("Номер чипа должен содержать ровно 15 цифр")
@@ -87,7 +107,8 @@ def digital_chip_to_rshn(digital_id):
 
     encoded_check_digit = int(normalized[3])
     unique_decimal = normalized[4:]
-    base_check_digit = calculate_checksum(unique_decimal, 5)
+    # История DEJ-380 продолжает использовать прежнюю проверку.
+    base_check_digit = calculate_checksum(unique_decimal, 5, from_right=from_right)
     is_group = encoded_check_digit >= 5
     expected_check_digit = base_check_digit + (5 if is_group else 0)
 
@@ -348,6 +369,34 @@ def _animal_link_payload(type_key, type_label, route_name, animal):
     }
 
 
+def _matching_animals(search_query):
+    for type_key, type_label, model, route_name in ANIMAL_TYPES:
+        matches = model.objects.select_related("tag").filter(search_query).order_by("tag__tag_number")
+        for animal in matches:
+            yield _animal_link_payload(type_key, type_label, route_name, animal), animal
+
+
+def find_animals_by_programmer_code(chip, rshn):
+    if not (chip or rshn):
+        return []
+    query = Q()
+    for identifier in {chip, rshn} - {""}:
+        query |= Q(rshn_tag__iexact=identifier)
+    animals = [payload for payload, _ in _matching_animals(query)]
+    if not animals and chip:
+        # Older records may use the electronic code as the farm tag number.
+        animals = [payload for payload, _ in _matching_animals(Q(tag__tag_number__iexact=chip))]
+    return animals
+
+
+def find_animals_by_farm_tag(number):
+    matches = [
+        {**payload, "rshn_tag": animal.rshn_tag or ""}
+        for payload, animal in _matching_animals(Q(tag__tag_number__iexact=number))
+    ]
+    return [animal for animal in matches if not animal["is_archived"]] or matches
+
+
 def find_animals_by_chip(chip):
     candidates = {str(chip or "").strip()}
     conversion_warning = None
@@ -359,22 +408,11 @@ def find_animals_by_chip(chip):
     except RfidConversionError as exc:
         conversion_warning = str(exc)
 
-    animals = []
-    for type_key, type_label, model, route_name in ANIMAL_TYPES:
-        search_query = Q(tag__tag_number__iexact=str(chip or "").strip())
-        for candidate in candidates:
-            if candidate:
-                search_query |= Q(rshn_tag__iexact=candidate)
-
-        queryset = (
-            model.objects.select_related("tag")
-            .filter(search_query)
-            .order_by("tag__tag_number")
-        )
-        for animal in queryset:
-            animals.append(_animal_link_payload(type_key, type_label, route_name, animal))
-
-    return animals, conversion_warning
+    search_query = Q(tag__tag_number__iexact=str(chip or "").strip())
+    for candidate in candidates:
+        if candidate:
+            search_query |= Q(rshn_tag__iexact=candidate)
+    return [payload for payload, _ in _matching_animals(search_query)], conversion_warning
 
 
 def build_scanner_rows(records):

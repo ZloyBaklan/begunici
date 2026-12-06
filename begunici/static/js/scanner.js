@@ -1,4 +1,5 @@
 import { apiRequest } from './utils.js';
+import { setReadIndicator } from './scanner_read_indicator.js';
 
 function getScannerApp() {
     return document.getElementById('scanner-app');
@@ -92,6 +93,7 @@ async function readScannerData() {
     const errorBlock = document.getElementById('scanner-error');
     const readUrl = app.dataset.readUrl;
 
+    setReadIndicator('reading');
     setBlockText(errorBlock, '', false);
     renderWarnings([]);
     if (exportButton) exportButton.disabled = true;
@@ -110,13 +112,15 @@ async function readScannerData() {
 
         renderTable(rows);
         renderWarnings(response.warnings || []);
+        setReadIndicator(rows.length ? 'success' : 'empty');
 
         if (exportButton) exportButton.disabled = rows.length === 0;
         if (statusBlock) {
             statusBlock.textContent = `Прочитано записей: ${response.count || rows.length}.`;
-            statusBlock.className = 'text-success mb-3';
+            statusBlock.className = rows.length ? 'text-success mb-3' : 'text-muted mb-3';
         }
     } catch (error) {
+        setReadIndicator('error');
         renderTable([]);
         setBlockText(
             errorBlock,

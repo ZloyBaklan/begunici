@@ -1,0 +1,136 @@
+{% load static %}
+<section id="programmer-app" data-convert-url="{% url 'programmer_convert_api' %}"
+         data-prepare-url="{% url 'programmer_prepare_api' %}">
+    <h2 class="h4 mb-3">Программатор RFID FDX-B</h2>
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <section class="card shadow-sm h-100">
+                <div class="card-header bg-white"><h3 class="h6 mb-0">Устройство и чип</h3></div>
+                <div class="card-body">
+                    <p class="fw-semibold mb-2">ZOCORFID ZC 4305W · <span id="programmer-port-label">COM…</span></p>
+                    <form id="programmer-port-form" class="mb-3">
+                        <label class="form-label small" for="programmer-com-port">COM-порт</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <input class="form-control font-monospace w-auto flex-grow-1" id="programmer-com-port"
+                                   type="text" size="7" maxlength="7" placeholder="COM8" autocomplete="off" spellcheck="false">
+                            <button class="btn btn-outline-secondary" type="submit" id="programmer-connect">Подключить</button>
+                            <button class="btn btn-outline-secondary" type="button" id="programmer-autodetect">Автоопределение</button>
+                        </div>
+                    </form>
+                    <p class="small text-muted mb-3">
+                        Нажмите «Считать чип» и поднесите метку к площадке. При успехе прибор пикнет и мигнёт зелёным.
+                    </p>
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                        <button class="btn btn-primary" type="button" id="programmer-read">Считать чип</button>
+                        <button class="btn btn-outline-secondary" type="button" id="programmer-diagnose">Диагностика метки</button>
+                        {% include "scanner_read_indicator.html" %}
+                    </div>
+                    <section class="bg-light rounded p-3 mt-3" id="programmer-diagnosis" aria-label="Результат диагностики" hidden>
+                        <dl class="row mb-0 small">
+                            <dt class="col-sm-5">Программатор</dt>
+                            <dd class="col-sm-7" id="programmer-diagnostic-port"></dd>
+                            <dt class="col-sm-5">Чтение FDX-B</dt>
+                            <dd class="col-sm-7" id="programmer-diagnostic-fdx"></dd>
+                            <dt class="col-sm-5">Микросхема</dt>
+                            <dd class="col-sm-7" id="programmer-diagnostic-type"></dd>
+                            <dt class="col-sm-5">UID</dt>
+                            <dd class="col-sm-7 font-monospace" id="programmer-diagnostic-uid"></dd>
+                            <dt class="col-sm-5">Память</dt>
+                            <dd class="col-sm-7" id="programmer-diagnostic-memory"></dd>
+                            <dt class="col-sm-5">Защита записи</dt>
+                            <dd class="col-sm-7 mb-0" id="programmer-diagnostic-protection"></dd>
+                        </dl>
+                    </section>
+                    <dl class="border-top pt-3 mt-3 mb-0">
+                        <dt class="small text-muted fw-normal">Код считанного чипа</dt>
+                        <dd class="font-monospace mb-2" id="programmer-current-id">—</dd>
+                        <dt class="small text-muted fw-normal">РСХН считанного чипа</dt>
+                        <dd class="font-monospace mb-0" id="programmer-current-rshn">&nbsp;</dd>
+                    </dl>
+                </div>
+            </section>
+        </div>
+        <div class="col-lg-7">
+            <section class="card shadow-sm h-100">
+                <div class="card-header bg-white"><h3 class="h6 mb-0">Номер для записи</h3></div>
+                <div class="card-body">
+                    <form id="programmer-tag-form">
+                        <label class="form-label" for="programmer-farm-tag">Номер фермерской бирки</label>
+                        <div class="input-group">
+                            <input class="form-control font-monospace" type="text" id="programmer-farm-tag"
+                                   autocomplete="off" spellcheck="false" maxlength="100" required>
+                            <button class="btn btn-outline-secondary" type="submit" id="programmer-lookup-tag">Найти по бирке</button>
+                        </div>
+                    </form>
+                    <form id="programmer-form" class="border-top mt-3 pt-3">
+                        <label class="form-label" for="programmer-code">РСХН или код FDX-B</label>
+                        <input class="form-control font-monospace mb-2" type="text" id="programmer-code"
+                               placeholder="RU1b3161006" autocomplete="off" spellcheck="false"
+                               maxlength="32" aria-describedby="programmer-code-help" required>
+                        <p class="small text-muted mb-2" id="programmer-code-help">
+                            Введите номер РСХН из 11 символов или 15-значный код чипа.
+                        </p>
+                        <button class="btn btn-outline-primary" type="submit" id="programmer-convert">Проверить и пересчитать</button>
+                    </form>
+                    <dl class="row g-2 bg-light rounded p-3 mx-0 mt-3 mb-3">
+                        <div class="col-sm-6">
+                            <dt class="small text-muted fw-normal">РСХН</dt>
+                            <dd class="font-monospace mb-0" id="programmer-target-rshn">&nbsp;</dd>
+                        </div>
+                        <div class="col-sm-6">
+                            <dt class="small text-muted fw-normal">Код FDX-B</dt>
+                            <dd class="font-monospace mb-0" id="programmer-target-id">—</dd>
+                        </div>
+                        <div class="col-12 pt-2 border-top" id="programmer-inventory-row" hidden>
+                            <dt class="small text-muted fw-normal">Инвентарный номер на ферме</dt>
+                            <dd class="mb-0" id="programmer-inventory"></dd>
+                        </div>
+                    </dl>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-success" type="button" id="programmer-write" disabled>Записать РСХН</button>
+                        <button class="btn btn-outline-danger" type="button" id="programmer-format" disabled>Форматировать</button>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0">
+                        Перед записью или форматированием прежние данные метки сохраняются в архиве.
+                    </p>
+                </div>
+            </section>
+        </div>
+    </div>
+    <div class="alert alert-secondary mt-3 mb-0" role="status" id="programmer-status" tabindex="-1">
+        Подключите программатор к компьютеру.
+    </div>
+</section>
+<div class="modal fade" id="programmer-confirmation" tabindex="-1" aria-hidden="true"
+     aria-labelledby="programmer-confirm-title" aria-describedby="programmer-confirm-description">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="programmer-confirm-title"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <dl class="bg-light rounded p-3 mb-3">
+                    <div>
+                        <dt class="small text-muted fw-normal" id="programmer-confirm-chip-label"></dt>
+                        <dd class="font-monospace mb-0" id="programmer-confirm-chip"></dd>
+                    </div>
+                    <div class="mt-2" id="programmer-confirm-code-row" hidden>
+                        <dt class="small text-muted fw-normal">Новый код FDX-B</dt>
+                        <dd class="font-monospace mb-0" id="programmer-confirm-code"></dd>
+                    </div>
+                    <div class="mt-2" id="programmer-confirm-rshn-row" hidden>
+                        <dt class="small text-muted fw-normal">Новый РСХН</dt>
+                        <dd class="font-monospace mb-0" id="programmer-confirm-rshn"></dd>
+                    </div>
+                </dl>
+                <p class="mb-0" id="programmer-confirm-description"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" id="programmer-confirm-cancel" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn" id="programmer-confirm-action" disabled></button>
+            </div>
+        </div>
+    </div>
+</div>
+<script type="module" src="{% static 'js/scanner_programmer.js' %}?v=c51-tag-wait"></script>
