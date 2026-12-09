@@ -1,0 +1,87 @@
+{% extends 'one_c/base.html' %}
+{% block one_c_content %}
+<h1 class="mb-3">1С</h1>
+<div class="clinical-navigation lambing-management-selector barns-selector mb-4">
+    <nav class="barns-list lambing-management-buttons" aria-label="Разделы 1С">
+        {% for slug, title, items in sections %}
+        <a class="barn-selector-card lambing-management-card{% if slug == section %} active{% endif %}" href="?section={{ slug }}"{% if slug == section %} aria-current="page"{% endif %}>{{ title }}</a>
+        {% endfor %}
+    </nav>
+</div>
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-end justify-content-between gap-3">
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2 one-c-filters mb-0">
+            <input type="hidden" name="section" value="{{ section }}">
+            <div>
+                <label class="form-label" for="one-c-operation">Вид документа</label>
+                <select id="one-c-operation" class="form-select" name="tab" data-one-c-autosubmit="operation">
+                    {% for title, items in operation_groups %}
+                    <optgroup label="{{ title }}">
+                        {% for item in items %}
+                        <option value="{{ item.key }}"{% if item.key == operation.key %} selected{% endif %}>{{ item.title }}</option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if source_choices %}
+            <div>
+                <label class="form-label" for="one-c-source">Раздел склада</label>
+                <select id="one-c-source" class="form-select" name="source" data-one-c-autosubmit>
+                    <option value="">Все</option>
+                    {% for value, label in source_choices %}<option value="{{ value }}"{% if value == source_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div>
+                <label class="form-label" for="one-c-search">Поиск</label>
+                <input type="search" class="form-control" id="one-c-search" name="q" value="{{ query }}" placeholder="Номер или название">
+            </div>
+            <button class="btn btn-outline-secondary" type="submit">Найти</button>
+        </form>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if operation.manual %}
+            <form class="mb-0" method="post" action="{% url 'one_c:create' operation.key %}">
+                {% csrf_token %}<input type="hidden" name="section" value="{{ section }}">
+                <button class="btn btn-primary" type="submit">Новый документ</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped align-middle mb-0">
+                <thead class="table-light"><tr><th scope="col">Документ</th><th scope="col">Дата</th><th scope="col" class="text-end">Действия</th></tr></thead>
+                <tbody>
+                    {% for row in document_rows %}
+                    <tr>
+                        <td>{{ row.label }}
+                            {% if row.export %}
+                                {% if not row.current %}<span class="ms-2 text-muted small">XML недоступен</span>
+                                {% elif row.export.matched_sale %}<span class="ms-2 text-muted small">Есть в 1С</span>
+                                {% elif row.export.prepared_at and not row.export.pending_edits %}<span class="ms-2 text-muted small">XML готов</span>{% endif %}
+                            {% endif %}
+                        </td>
+                        <td>{{ row.date|date:"d.m.Y"|default:"—" }}</td>
+                        <td class="text-end">
+                            {% if row.export %}
+                            <a class="btn btn-sm btn-outline-secondary" href="{% url 'one_c:document' row.export.pk %}?section={{ section }}">Открыть</a>
+                            {% else %}
+                            <form class="mb-0" method="post" action="{% url 'one_c:create' operation.key %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="section" value="{{ section }}">
+                                <input type="hidden" name="source_type" value="{{ row.source_type }}">
+                                <input type="hidden" name="source_pk" value="{{ row.id }}">
+                                <button class="btn btn-sm btn-outline-secondary" type="submit">Открыть</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}<tr><td class="text-muted text-center" colspan="3">Документы не найдены.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include 'one_c/pager.html' with pager=page_obj %}
+    </div>
+</div>
+{% endblock %}

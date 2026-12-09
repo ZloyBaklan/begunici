@@ -1,8 +1,10 @@
+import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
     apiRequest,
     formatDateToOutput,
     getCheckboxFilterValue,
+    getCSRFToken,
     setCheckboxFilterValue,
 } from "./utils.js";
 
@@ -79,6 +81,14 @@ async function pruneStaleSelectedYoungStock() {
 }
 
 loadSelectedYoungStock();
+const listSelection = createAnimalListSelection({
+    endpoint: '/animals/api/young-stock/',
+    rowSelector: '.select-young-stock',
+    selection: () => selectedYoungStock,
+    save: saveSelectedYoungStock,
+    updateActions: toggleSelectedActions,
+    keyOf: ({animalType, tagNumber}) => getSelectionKey(animalType, tagNumber),
+});
 
 function escapeHtml(value) {
     return String(value ?? "")
@@ -198,7 +208,8 @@ async function fetchYoungStock(page = 1, filters = {}) {
         });
 
         currentPage = page;
-        const response = await apiRequest(`/animals/api/young-stock/?${params.toString()}`);
+        const response = await listSelection.loadPage(params);
+        if (!response) return;
         const animals = Array.isArray(response) ? response : response.results || response;
         if (!animals) {
             alert("Ошибка: не удалось получить список приплода.");
@@ -251,32 +262,11 @@ function renderYoungStock(animals) {
         }
     });
 
-    const visibleCheckboxes = Array.from(document.querySelectorAll(".select-young-stock"));
-    const selectAllCheckbox = document.getElementById("select-all");
-    if (selectAllCheckbox) {
-        selectAllCheckbox.checked = visibleCheckboxes.length > 0 && visibleCheckboxes.every((checkbox) => checkbox.checked);
-    }
-
     toggleSelectedActions();
 }
 
 function toggleSelectAll(checkbox) {
-    document.querySelectorAll(".select-young-stock").forEach((item) => {
-        const animalType = item.dataset.type;
-        const tagNumber = item.dataset.tag;
-        const key = item.dataset.key;
-        item.checked = checkbox.checked;
-
-        if (checkbox.checked) {
-            selectedYoungStock.set(key, { animalType, tagNumber });
-        } else {
-            selectedYoungStock.delete(key);
-        }
-    });
-
-    saveSelectedYoungStock();
-    console.log("Текущее состояние selectedYoungStock после выбора всех:", selectedYoungStock);
-    toggleSelectedActions();
+    return listSelection.toggle(checkbox);
 }
 
 function toggleSelectYoungStock(checkbox) {
@@ -293,16 +283,11 @@ function toggleSelectYoungStock(checkbox) {
     saveSelectedYoungStock();
     console.log("Текущее состояние selectedYoungStock:", selectedYoungStock);
 
-    const visibleCheckboxes = Array.from(document.querySelectorAll(".select-young-stock"));
-    const selectAllCheckbox = document.getElementById("select-all");
-    if (selectAllCheckbox) {
-        selectAllCheckbox.checked = visibleCheckboxes.length > 0 && visibleCheckboxes.every((item) => item.checked);
-    }
-
     toggleSelectedActions();
 }
 
 function toggleSelectedActions() {
+    listSelection.sync();
     const selectedActionsDiv = document.getElementById("selected-actions");
     if (!selectedActionsDiv) return;
     selectedActionsDiv.style.display = selectedYoungStock.size > 0 ? "block" : "none";
@@ -536,22 +521,37 @@ function updatePagination(response) {
     pagination.appendChild(container);
 }
 
-function exportYoungStock() {
+async function exportYoungStock() {
+    if (document.getElementById("select-all")?.getAttribute("aria-busy") === "true") return;
+    const url = "/animals/api/young-stock/export-excel/";
+    const selected = Array.from(selectedYoungStock.keys());
+    if (selected.length) {
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {"Content-Type": "application/json", "X-CSRFToken": getCSRFToken() || ""},
+                body: JSON.stringify({selected}),
+            });
+            if (!response.ok) throw new Error(`Ошибка сервера: ${response.status}`);
+            const objectUrl = URL.createObjectURL(await response.blob());
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] || "young_stock.xlsx";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+        } catch (error) {
+            console.error(error);
+            alert("Не удалось экспортировать выбранный приплод.");
+        }
+        return;
+    }
     const params = new URLSearchParams();
-    const filters = getYoungStockFiltersFromInputs();
-    Object.entries(filters).forEach(([key, value]) => {
+    Object.entries(currentFilters).forEach(([key, value]) => {
         const cleanValue = String(value || "").trim();
         if (cleanValue) params.set(key, cleanValue);
     });
 
-    const selected = Array.from(selectedYoungStock.values())
-        .map((item) => `${item.animalType}:${item.tagNumber}`)
-        .join(",");
-    if (selected) {
-        params.set("selected", selected);
-    }
-
-    window.location.href = `/animals/api/young-stock/export-excel/?${params.toString()}`;
+    window.location.href = `${url}?${params}`;
 }
 
 window.addEventListener("beforeunload", function () {

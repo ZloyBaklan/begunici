@@ -1220,7 +1220,7 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
     def get_weight_records(self, obj):
         # Получаем записи веса через тег
         weight_records = WeightRecord.objects.filter(tag=obj.tag).order_by(
-            "-weight_date"
+            "-weight_date", "-id"
         )
         return WeightRecordSerializer(weight_records, many=True).data
 

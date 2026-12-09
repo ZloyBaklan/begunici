@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "evidence": "BG_buhsh_test, 2026-12-08. 01-warehouses.csv: primary carcass output only, confirmed by FB00-000132 and FB00-000133 dated 2026-09-25.",
+  "references": [
+    {"key":"farm","kind":"org","uid":"dc04fb68-8766-11ee-87bf-000c29a15082","name":"Ферма \"Бегуницы\" ООО"},
+    {"key":"main-warehouse","kind":"warehouse","uid":"614c4d7c-6627-11ee-8167-0242ac120003","name":"Основной склад"}
+  ],
+  "bindings": [
+    {"key":"header:sp55-carcass:org","ref":"farm"},
+    {"key":"header:sp55-carcass:warehouse","ref":"main-warehouse"}
+  ]
+}

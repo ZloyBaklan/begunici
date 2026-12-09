@@ -1,0 +1,48 @@
+<section class="card mb-3">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 class="h5 mb-0">Реквизиты документа</h2>
+        {% if can_edit and not header_layout.details_error %}
+        {% if header_layout.details or header_layout.extra %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-one-c-header-dialog aria-haspopup="dialog">Уточнить реквизиты</button>
+        {% endif %}
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {{ header.non_field_errors }}
+        {% if can_edit %}{% for field in header_layout.hidden %}{{ field.as_hidden }}{% endfor %}{% endif %}
+        {% if price_origin %}<p><a href="{% url 'one_c:document' price_origin %}?section={{ section }}">Открыть исходную установку цен</a></p>{% endif %}
+        <div class="one-c-header-grid">
+            {% for left, right in header_layout.rows %}
+            <div class="one-c-header-row">
+                <div class="one-c-header-half{% if not left %} one-c-header-empty{% endif %}"{% if left %} style="--one-c-header-count: {{ left|length }};"{% endif %}>
+                    {% for control in left %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+                </div>
+                <div class="one-c-header-half{% if not right %} one-c-header-empty{% endif %}"{% if right %} style="--one-c-header-count: {{ right|length }};"{% endif %}>
+                    {% for control in right %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% for group in header_layout.conditional %}
+        <div class="one-c-header-half mt-3" data-one-c-when="{{ group.field }}" data-one-c-equals="{{ group.value }}"{% if not group.visible %} hidden{% endif %}>
+            {% for control in group.controls %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+        </div>
+        {% endfor %}
+        {% if header_layout.details or header_layout.extra %}
+            {% if can_edit and not header_layout.details_error %}
+            <dialog class="one-c-requisites" id="one-c-requisites" aria-labelledby="one-c-requisites-title">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3 class="h5 mb-0" id="one-c-requisites-title">Реквизиты для XML</h3>
+                    <button class="btn-close" type="button" data-one-c-close-requisites aria-label="Закрыть"></button>
+                </div>
+                {% include 'one_c/header_optional.html' %}
+                <div class="d-flex justify-content-end mt-3">
+                    <button class="btn btn-primary" type="button" data-one-c-close-requisites>Готово</button>
+                </div>
+            </dialog>
+            {% else %}
+            <div class="mt-3">{% include 'one_c/header_optional.html' %}</div>
+            {% endif %}
+        {% endif %}
+    </div>
+</section>

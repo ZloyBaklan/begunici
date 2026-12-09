@@ -1,0 +1,37 @@
+<tr data-one-c-line class="{% if row.has_error %}one-c-line-error{% endif %}{% if row.has_captions %} one-c-captioned-row{% endif %}"{% if row.form.DELETE.value %} hidden{% endif %}>
+    <td class="one-c-row-number"><span data-one-c-row-number>{{ number }}</span>{% if can_edit %}<span hidden>{{ row.form.DELETE }}{% for field in row.hidden %}{{ field.as_hidden }}{% endfor %}</span>{% endif %}</td>
+    {% for cell in row.cells %}
+    <td class="one-c-cell one-c-{{ cell.style }}">
+        <div class="one-c-cell-controls">
+            {% for control in cell.controls %}{% include 'one_c/control.html' with caption=cell.caption row_control=True %}{% endfor %}
+        </div>
+        {% if row.source_name and cell.style == 'item' %}<div class="small text-muted mt-1">{{ row.source_name }}</div>{% endif %}
+    </td>
+    {% endfor %}
+    <td class="one-c-row-actions">
+        {% if row.details %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-one-c-details-button
+                aria-controls="one-c-extra-{{ row.form.prefix }}" aria-expanded="{% if row.detail_error %}true{% else %}false{% endif %}">Реквизиты</button>
+        {% endif %}
+        {% if can_edit %}<button class="btn btn-sm btn-outline-secondary" type="button" data-one-c-remove>Удалить</button>{% endif %}
+    </td>
+</tr>
+<tr id="one-c-details-{{ row.form.prefix }}" data-one-c-row-details{% if row.form.DELETE.value or not row.has_error %} hidden{% endif %}>
+    <td colspan="{{ table.colspan }}">
+        <div class="one-c-detail-inner">
+            {% if row.cell_errors or row.form.non_field_errors %}
+            <ul class="one-c-row-errors list-unstyled small text-danger mb-0" data-one-c-row-summary>
+                {% for error in row.cell_errors %}
+                <li id="{{ error.id }}"><strong>{{ error.labels|join:", " }}:</strong> {{ error.message }}</li>
+                {% endfor %}
+                {% for error in row.form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            </ul>
+            {% endif %}
+            {% if row.details %}
+            <div class="one-c-detail-fields" id="one-c-extra-{{ row.form.prefix }}" data-one-c-row-extra{% if not row.detail_error %} hidden{% endif %}>
+                {% for field in row.details %}{% include 'one_c/field.html' with row_detail=True %}{% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </td>
+</tr>

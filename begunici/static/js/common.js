@@ -1,3 +1,4 @@
+import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
     apiRequest,
@@ -90,6 +91,14 @@ async function pruneStaleSelectedAnimals() {
 }
 
 loadSelectedAnimals();
+const listSelection = createAnimalListSelection({
+    endpoint: '/animals/api/common/',
+    rowSelector: '.select-common',
+    selection: () => selectedAnimals,
+    save: saveSelectedAnimals,
+    updateActions: toggleSelectedActions,
+    keyOf: ({animalType, tagNumber}) => getSelectionKey(animalType, tagNumber),
+});
 
 function toggleCommonAdditionalFilters() {
     const filtersBlock = document.getElementById("common-advanced-filters");
@@ -388,7 +397,8 @@ async function fetchCommonAnimals(page = 1, filters = {}) {
         if (currentFilters.is_for_sale) params.set("is_for_sale", currentFilters.is_for_sale);
 
         currentPage = page;
-        const response = await apiRequest(`/animals/api/common/?${params.toString()}`);
+        const response = await listSelection.loadPage(params);
+        if (!response) return;
         const animals = Array.isArray(response) ? response : response.results || response;
 
         if (!animals) {
@@ -467,13 +477,6 @@ function renderCommonAnimals(animals) {
         }
     });
 
-    const visibleCheckboxes = Array.from(document.querySelectorAll(".select-common"));
-    const allVisibleChecked = visibleCheckboxes.length > 0 && visibleCheckboxes.every((cb) => cb.checked);
-    const selectAllCheckbox = document.getElementById("select-all");
-    if (selectAllCheckbox) {
-        selectAllCheckbox.checked = allVisibleChecked;
-    }
-
     toggleSelectedActions();
 }
 
@@ -488,30 +491,7 @@ function formatLastVetTreatment(lastVetDate, lastVetType, lastVetMedication) {
 }
 
 function toggleSelectAll(checkbox) {
-    const checkboxes = document.querySelectorAll(".select-common");
-
-    checkboxes.forEach((cb) => {
-        const animalType = cb.dataset.type;
-        const tagNumber = cb.dataset.tag;
-        const tagId = parseInt(cb.dataset.tagId || "0", 10);
-        const key = cb.dataset.key;
-
-        cb.checked = checkbox.checked;
-
-        if (checkbox.checked) {
-            selectedAnimals.set(key, {
-                animalType,
-                tagNumber,
-                tagId,
-            });
-        } else {
-            selectedAnimals.delete(key);
-        }
-    });
-
-    saveSelectedAnimals();
-    console.log("Текущее состояние selectedAnimals после выбора всех:", selectedAnimals);
-    toggleSelectedActions();
+    return listSelection.toggle(checkbox);
 }
 
 function toggleSelectAnimal(checkbox) {
@@ -533,17 +513,11 @@ function toggleSelectAnimal(checkbox) {
     saveSelectedAnimals();
     console.log("Текущее состояние selectedAnimals:", selectedAnimals);
 
-    const visibleCheckboxes = Array.from(document.querySelectorAll(".select-common"));
-    const allVisibleChecked = visibleCheckboxes.length > 0 && visibleCheckboxes.every((cb) => cb.checked);
-    const selectAllCheckbox = document.getElementById("select-all");
-    if (selectAllCheckbox) {
-        selectAllCheckbox.checked = allVisibleChecked;
-    }
-
     toggleSelectedActions();
 }
 
 function toggleSelectedActions() {
+    listSelection.sync();
     const selectedActionsDiv = document.getElementById("selected-actions");
     if (!selectedActionsDiv) return;
 

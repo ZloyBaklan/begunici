@@ -1,0 +1,43 @@
+{% extends 'one_c/base.html' %}
+{% block one_c_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">Реализация {{ document.data.header.number }}</h1>
+    <a class="btn btn-outline-secondary" href="{% url 'one_c:index' %}?section={{ section }}&amp;tab=sale">К списку</a>
+</div>
+{% if not current_source %}
+<p class="alert alert-warning">Исходная накладная изменилась или отменена.</p>
+{% endif %}
+<div class="card mb-3">
+    <h2 class="card-header h5 mb-0">Документ уже есть в 1С</h2>
+    <div class="card-body">
+        <p class="text-muted">Повторный экспорт недоступен.</p>
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Накладная</dt><dd class="col-sm-9"><a href="{{ document.source.href }}">{{ document.source.label }}</a></dd>
+            <dt class="col-sm-3">Дата реализации</dt><dd class="col-sm-9">{{ document.data.header.date }}</dd>
+            <dt class="col-sm-3">Покупатель в БСХП</dt><dd class="col-sm-9">{{ match.partner_name }}{% if match.partner_code %} ({{ match.partner_code }}){% endif %}</dd>
+            <dt class="col-sm-3">Договор в БСХП</dt><dd class="col-sm-9">{{ match.contract_name }}</dd>
+        </dl>
+        <details class="mt-2">
+            <summary>Идентификаторы 1С</summary>
+            <div class="text-break">Реализация: {{ document.uid }}</div>
+            <div class="text-break">Покупатель: {{ match.partner_id }}</div>
+            <div class="text-break">Договор: {{ match.contract_id }}</div>
+        </details>
+    </div>
+</div>
+<div class="card">
+    <h2 class="card-header h5 mb-0">Товары</h2>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped align-middle mb-0">
+                <thead class="table-light"><tr><th scope="col">№</th><th scope="col">Позиция накладной</th><th scope="col">Номенклатура 1С</th><th scope="col">Код 1С</th><th scope="col" class="text-end">Количество</th></tr></thead>
+                <tbody>
+                    {% for row in match.lines %}
+                    <tr><td>{{ forloop.counter }}</td><td>{{ row.name }}</td><td>{{ row.item_name }}</td><td>{{ row.item_code }}</td><td class="text-end">{{ row.kg }} кг</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

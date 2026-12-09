@@ -1,0 +1,6 @@
+{% load one_c_tags %}
+<div class="{% if row_detail %}one-c-detail-field{% elif field.name == 'comment' %}col-12{% else %}col-md-6 col-xl-4{% endif %}">
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.one_c_required %} *{% endif %}</label>
+    {% if can_edit %}{{ field }}{% else %}{{ field.as_hidden }}<span class="one-c-value">{{ field|field_value }}</span>{% endif %}
+    {% if field.errors or row_detail %}<div class="text-danger small">{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+</div>

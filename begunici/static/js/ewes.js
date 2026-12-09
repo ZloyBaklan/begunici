@@ -1,3 +1,4 @@
+import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
     apiRequest,
@@ -61,6 +62,13 @@ async function pruneStaleSelectedEwes() {
 
 // Загружаем сохраненные выбранные элементы при инициализации
 loadSelectedEwes();
+const listSelection = createAnimalListSelection({
+    endpoint: '/animals/ewe/',
+    rowSelector: '.select-ewe',
+    selection: () => selectedEwes,
+    save: saveSelectedEwes,
+    updateActions: toggleDeleteButton,
+});
 
 let currentPage = 1;
 let currentFilters = {};
@@ -227,7 +235,6 @@ async function fetchEwes(page = 1, filters = {}) {
         window.history.replaceState({}, '', newUrl);
 
         // Формируем параметры запроса
-        let apiUrl = '/animals/ewe/';
         const params = new URLSearchParams();
         
         // Добавляем параметр страницы
@@ -276,12 +283,10 @@ async function fetchEwes(page = 1, filters = {}) {
             params.set('is_for_sale', currentFilters.is_for_sale);
         }
         
-        if (params.toString()) {
-            apiUrl += '?' + params.toString();
-        }
 
         currentPage = page;
-        const response = await apiRequest(apiUrl);
+        const response = await listSelection.loadPage(params);
+        if (!response) return;
         
         // Обрабатываем ответ - может быть массив или объект с results
         const ewes = Array.isArray(response) ? response : (response.results || response);
@@ -469,24 +474,7 @@ function toggleForm() {
 
 // Функция для управления чекбоксами всех записей
 function toggleSelectAll(checkbox) {
-    const checkboxes = document.querySelectorAll('.select-ewe');
-    checkboxes.forEach(cb => {
-        const tagNumber = cb.dataset.tag;
-
-        cb.checked = checkbox.checked;
-        
-        if (checkbox.checked) {
-            selectedEwes.add(tagNumber);
-        } else {
-            selectedEwes.delete(tagNumber);
-        }
-    });
-    
-    // Сохраняем состояние в sessionStorage
-    saveSelectedEwes();
-    
-    console.log('Текущее состояние selectedEwes после выбора всех:', selectedEwes);
-    toggleDeleteButton();
+    return listSelection.toggle(checkbox);
 }
 
 // Функция для управления отдельным чекбоксом
@@ -508,6 +496,7 @@ function toggleSelectEwe(checkbox) {
 
 // Функция для отображения кнопки удаления
 function toggleDeleteButton() {
+    listSelection.sync();
     const selectedActionsDiv = document.getElementById('selected-actions');
     const hasSelection = selectedEwes.size > 0;
 

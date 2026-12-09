@@ -1,0 +1,109 @@
+{% extends 'one_c/base.html' %}
+{% load static %}
+{% block one_c_content %}
+<link rel="stylesheet" href="{% static 'one_c/form.css' %}?v=7">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-0">{{ operation.title }}</h1>
+        {% if document.source.href %}<a class="small link-secondary" href="{{ document.source.href }}">{{ document.source.label }}</a>{% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="{% url 'one_c:index' %}?section={{ section }}&amp;tab={{ operation.key }}">К списку</a>
+        {% if can_edit %}
+        <button class="btn btn-outline-secondary" form="one-c-document-form" name="action" value="save" type="submit">Сохранить</button>
+        <button class="btn btn-success" form="one-c-document-form" name="action" value="export" type="submit">Экспорт XML</button>
+        {% endif %}
+    </div>
+</div>
+{% if not current_source %}
+<div class="alert alert-warning">
+    {{ unavailable }}
+    {% if replacement %}<a href="{% url 'one_c:document' replacement.pk %}?section={{ section }}">Открыть актуальный документ</a>{% endif %}
+    {% if can_revise %}
+    <form class="mt-2 mb-0" method="post" action="{% url 'one_c:revise' document.pk %}">
+        {% csrf_token %}<input type="hidden" name="section" value="{{ section }}">
+        {% if document.prepared_at %}<p class="small mb-2">Если прежний XML уже загружен, новая выгрузка может изменить документ в 1С.</p>{% endif %}
+        <button class="btn btn-sm btn-outline-secondary" name="confirm" value="yes" type="submit">Обновить документ</button>
+    </form>
+    {% endif %}
+    {% if document.prepared_at %}<a class="d-inline-block small mt-2" href="{% url 'one_c:archive-download' document.pk %}">Прежний XML (не для загрузки)</a>{% endif %}
+</div>
+{% elif xml_ready %}
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            {% if document.bshp_xml %}
+                <a class="btn btn-success" href="{% url 'one_c:download' document.pk %}?edition={{ document.revision }}"{% if download_filename %} data-one-c-download download="{{ download_filename }}"{% endif %}>01. Скачать документ</a>
+                <a class="btn btn-outline-secondary" href="{% url 'one_c:download-bshp-fields' document.pk %}?edition={{ document.revision }}">02. Скачать счета и аналитику</a>
+            {% else %}
+                <a class="btn btn-success" href="{% url 'one_c:download' document.pk %}"{% if download_filename %} data-one-c-download download="{{ download_filename }}"{% endif %}>Скачать XML</a>
+            {% endif %}
+        </div>
+        {% if document.bshp_xml %}
+            <span class="text-muted small">Для загрузки нужны оба файла.</span>
+            {% include 'one_c/bshp_steps.html' %}
+        {% elif bshp_pair %}
+            <p class="text-muted small mb-0">Для этой выгрузки есть только основной XML. Перед проведением проверьте счета в 1С.</p>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+<div data-one-c-editor>
+{% if can_edit %}<form method="post" novalidate data-one-c-form id="one-c-document-form"{% if materials_table %} data-one-c-expenses-url="{% url 'one_c:feed-expenses' %}"{% endif %}>
+    {% csrf_token %}<input name="revision" type="hidden" value="{{ document.revision }}">
+    {% for kind, choices in reference_menus.items %}
+    <datalist id="one-c-label-{{ kind }}">
+        {% for card, label in choices %}<option value="{{ label }}" data-uid="{{ card.uid }}" data-name="{{ card.name }}" data-code="{{ card.code }}"></option>{% endfor %}
+    </datalist>
+    {% endfor %}
+    {% if materials_table %}<datalist id="one-c-label-output_item"></datalist>{% endif %}
+{% endif %}
+{% include 'one_c/header.html' %}
+{% if materials_table and can_edit %}
+<div class="alert alert-warning py-2" role="alert" data-one-c-expenses-error hidden>
+    Не удалось загрузить расходы кормов. <button class="btn btn-sm btn-outline-secondary" type="button" data-one-c-expenses-retry>Повторить</button>
+</div>
+{% endif %}
+<section class="card mb-3" data-one-c-tabset>
+    {% if materials_table or operation.key == 'retail-report' %}
+    <div class="card-header pb-0">
+        <div class="nav nav-tabs card-header-tabs one-c-tabs gap-1" role="tablist" aria-label="Разделы документа">
+            <button type="button" class="nav-link" role="tab" id="one-c-tab-rows" aria-controls="one-c-panel-rows"
+                    data-one-c-tab{% if rows_table.has_errors %} data-one-c-tab-error{% endif %}>{{ rows_table.title }}{% if rows_table.has_errors %} <span class="text-danger">· есть ошибки</span>{% endif %}</button>
+            {% if materials_table %}
+            <button type="button" class="nav-link" role="tab" id="one-c-tab-materials" aria-controls="one-c-panel-materials"
+                    data-one-c-tab{% if materials_table.has_errors or header_layout.material_settings_error %} data-one-c-tab-error{% endif %}>Материалы{% if materials_table.has_errors or header_layout.material_settings_error %} <span class="text-danger">· есть ошибки</span>{% endif %}</button>
+            {% else %}
+            <button type="button" class="nav-link" role="tab" id="one-c-tab-payments" aria-controls="one-c-panel-payments"
+                    data-one-c-tab{% if header_layout.payment.has_errors %} data-one-c-tab-error{% endif %}>Безналичные оплаты{% if header_layout.payment.has_errors %} <span class="text-danger">· есть ошибки</span>{% endif %}</button>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <h2 class="card-header h5 mb-0">{{ rows_table.title }}</h2>
+    {% endif %}
+    <div class="card-body" id="one-c-panel-rows"{% if materials_table or operation.key == 'retail-report' %} role="tabpanel" aria-labelledby="one-c-tab-rows"{% endif %}>
+        {% include 'one_c/table.html' with table=rows_table maximum=max_rows %}
+    </div>
+    {% if materials_table %}
+    <div class="card-body" id="one-c-panel-materials" role="tabpanel" aria-labelledby="one-c-tab-materials">
+        {% if header_layout.material_settings %}<div class="one-c-expense-choice mb-3">{% for control in header_layout.material_settings %}{% include 'one_c/control.html' with caption=True %}{% endfor %}</div>{% endif %}
+        {% include 'one_c/table.html' with table=materials_table maximum=max_materials %}
+    </div>
+    {% elif operation.key == 'retail-report' %}
+    <div class="card-body" id="one-c-panel-payments" role="tabpanel" aria-labelledby="one-c-tab-payments">
+        {% include 'one_c/payments.html' %}
+    </div>
+    {% endif %}
+</section>
+{% if operation.key == 'retail-receipt' %}
+<section class="card mb-3">
+    <h2 class="card-header h5 mb-0">Оплата чека</h2>
+    <div class="card-body">{% include 'one_c/payments.html' %}</div>
+</section>
+{% endif %}
+{% if can_edit %}</form>{% endif %}
+</div>
+{% include 'one_c/document_actions.html' %}
+<script src="{% static 'one_c/form.js' %}?v=7" defer></script>
+{% endblock %}

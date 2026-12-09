@@ -1,0 +1,19 @@
+{% with payment=header_layout.payment %}
+{% if operation.key == 'retail-report' %}
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead class="table-light"><tr><th scope="col">№</th><th scope="col">Вид оплаты</th><th scope="col">Сумма</th></tr></thead>
+        <tbody>
+            <tr><td>1</td><td>Оплата картой</td><td class="one-c-pay-amount">{% include 'one_c/control.html' with control=payment.controls.0 caption=False %}</td></tr>
+        </tbody>
+    </table>
+</div>
+<div class="one-c-header-half justify-content-start">
+    {% for control in payment.controls|slice:"1:" %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+</div>
+{% else %}
+<div class="one-c-header-half justify-content-start">
+    {% for control in payment.controls %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+</div>
+{% endif %}
+{% endwith %}

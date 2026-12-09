@@ -1,0 +1,43 @@
+<section data-one-c-group="{{ table.formset.prefix }}" data-max-rows="{{ maximum }}"
+         {% if table.commercial %}data-one-c-commercial{% endif %}{% if table.retail %} data-one-c-retail{% endif %}
+         {% if table.kind == 'writeoff' %}data-one-c-optional-amount{% endif %}>
+    {{ table.formset.non_form_errors }}
+    {% if can_edit %}
+        {{ table.formset.management_form }}
+        <button type="button" class="btn btn-outline-secondary btn-sm mb-2" data-one-c-add>{% if table.kind == 'production-material' %}Добавить материал{% else %}Добавить строку{% endif %}</button>
+    {% endif %}
+    <div class="table-responsive one-c-scroll" role="region" aria-label="{{ table.title }}" tabindex="0">
+        <table class="table table-sm align-middle mb-0 one-c-table">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col" class="one-c-row-number">№</th>
+                    {% for column in table.columns %}<th scope="col" class="one-c-{{ column.style }}">{{ column.label }}</th>{% endfor %}
+                    <th scope="col" class="one-c-row-actions"><span class="visually-hidden">Действия</span></th>
+                </tr>
+            </thead>
+            <tbody data-one-c-lines>
+                {% for row in table.rows %}{% include 'one_c/line.html' with number=forloop.counter %}{% endfor %}
+                <tr data-one-c-no-lines{% if table.rows %} hidden{% endif %}><td colspan="{{ table.colspan }}" class="text-muted">Нет строк.</td></tr>
+            </tbody>
+        </table>
+    </div>
+    {% if can_edit %}<template data-one-c-empty>{% include 'one_c/line.html' with row=table.empty number="" %}</template>{% endif %}
+    {% if table.formset.prefix == 'rows' %}
+        <div class="one-c-table-footer mt-3">
+            <div class="one-c-footer-fields">
+                {% for control in header_layout.footer %}{% include 'one_c/control.html' with caption=True %}{% endfor %}
+            </div>
+            {% if table.show_total %}
+            <dl class="one-c-totals mb-0" aria-label="Итоги по документу" data-one-c-totals>
+                <dt>{% if table.kind == 'counts' %}Сумма факт{% else %}Всего{% endif %}</dt>
+                <dd><output data-one-c-total="gross">{% if totals %}{{ totals.total|floatformat:2 }}{% else %}—{% endif %}</output> ₽</dd>
+                {% if table.commercial %}
+                <dt>В том числе НДС</dt><dd><output data-one-c-total="vat">{% if totals %}{{ totals.vat|floatformat:2 }}{% else %}—{% endif %}</output> ₽</dd>
+                {% elif table.kind == 'counts' %}
+                <dt>Сумма учёт</dt><dd><output data-one-c-total="book">{% if totals %}{{ totals.book|floatformat:2 }}{% else %}—{% endif %}</output> ₽</dd>
+                {% endif %}
+            </dl>
+            {% endif %}
+        </div>
+    {% endif %}
+</section>

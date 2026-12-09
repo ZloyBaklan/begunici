@@ -1,0 +1,45 @@
+{% extends 'one_c/base.html' %}
+{% block one_c_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">Пакетный экспорт XML</h1>
+    <a class="btn btn-outline-secondary" href="{% url 'one_c:index' %}">К списку</a>
+</div>
+{% if invalid_selection %}
+<div class="alert alert-warning">Не все выбранные документы доступны для скачивания.</div>
+{% endif %}
+{% if selection %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-success" href="?{{ selection }}&amp;step=1">01. Скачать документы</a>
+    <a class="btn btn-outline-secondary" href="?{{ selection }}&amp;step=2">02. Скачать счета и аналитику</a>
+    {% include 'one_c/bshp_steps.html' %}
+</div>
+{% endif %}
+<div class="card mb-3">
+    <div class="card-header">
+        <form method="get" class="d-flex flex-wrap align-items-center gap-2" role="search">
+            {% for doc, title in selected %}<input type="hidden" name="doc" value="{{ doc.pk }}">{% endfor %}
+            <input name="q" value="{{ query }}" class="form-control w-auto" aria-label="Номер документа" placeholder="Поиск по номеру">
+            <button type="submit" class="btn btn-outline-primary">Найти</button>
+        </form>
+    </div>
+    <form method="get" class="card-body">
+        <input type="hidden" name="q" value="{{ query }}">
+        {% if groups or selected %}
+        <div class="table-responsive mb-3">
+            <table class="table table-striped align-middle mb-0">
+                <thead class="table-light"><tr><th scope="col"><span class="visually-hidden">Выбрать</span></th><th scope="col">Номер</th><th scope="col">Документ</th><th scope="col">Дата</th></tr></thead>
+                <tbody>
+                    {% for doc, title in selected %}{% include 'one_c/package_row.html' with in_bundle=True %}{% endfor %}
+                    {% for title, docs in groups %}
+                        {% for doc in docs %}{% include 'one_c/package_row.html' with in_bundle=False %}{% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <button type="submit" class="btn btn-primary">Собрать пакет</button>
+        {% else %}
+        <p class="text-muted mb-0">Нет документов для экспорта.</p>
+        {% endif %}
+    </form>
+</div>
+{% endblock %}

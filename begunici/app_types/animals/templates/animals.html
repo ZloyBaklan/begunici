@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load one_c_tags %}
 {% block title %}Управление животными{% endblock %}
 
 {% block content %}
@@ -123,6 +124,10 @@
                     <a href="{% url 'animals:acts' %}" class="btn btn-primary btn-lg">
                         Акты
                     </a>
+                    {% one_c_access as can_view_one_c %}
+                    {% if can_view_one_c %}
+                    <a href="{% url 'one_c:index' %}" class="btn btn-primary btn-lg">1С</a>
+                    {% endif %}
                 </div>
             </div>
         </div>

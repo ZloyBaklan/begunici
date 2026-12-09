@@ -1,0 +1,7 @@
+.one-c-filters, .one-c-filters > div { min-width: 0; max-width: 100%; }
+.one-c-filters select { max-width: min(27rem, 100%); }
+
+@media (max-width: 575.98px) {
+    .one-c-filters > div { flex: 1 1 100%; }
+    .one-c-filters select { max-width: 100%; }
+}

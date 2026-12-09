@@ -1,0 +1,6 @@
+<tr>
+    <td><input class="form-check-input" type="checkbox" name="doc" id="package-doc-{{ doc.pk }}" value="{{ doc.pk }}"{% if in_bundle %} checked{% endif %}></td>
+    <td><label for="package-doc-{{ doc.pk }}">{{ doc.data.header.number }}</label></td>
+    <td>{{ title }}</td>
+    <td>{{ doc.data.header.date }}</td>
+</tr>

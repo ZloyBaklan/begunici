@@ -151,11 +151,11 @@
                                         <div class="row g-2 mt-1">
                                             <div class="col-6">
                                                 <label for="common-weight-min-filter" class="form-label small mb-1">Вес от, кг</label>
-                                                <input type="number" id="common-weight-min-filter" class="form-control form-control-sm" min="0" step="0.1">
+                                                <input type="number" id="common-weight-min-filter" class="form-control form-control-sm" min="0" step="0.01">
                                             </div>
                                             <div class="col-6">
                                                 <label for="common-weight-max-filter" class="form-label small mb-1">Вес до, кг</label>
-                                                <input type="number" id="common-weight-max-filter" class="form-control form-control-sm" min="0" step="0.1">
+                                                <input type="number" id="common-weight-max-filter" class="form-control form-control-sm" min="0" step="0.01">
                                             </div>
                                         </div>
                                     </div>
@@ -180,21 +180,7 @@
                                         </select>
                                     </div>
                                 </div>
-                                <div class="row g-2 mt-1 align-items-end">
-                                    <div class="col-md-3" id="common-has-rshn-tag-filter-slot"></div>
-                                    <div class="col-md-3">
-                                        <div class="form-check mb-1">
-                                            <input type="checkbox" id="common-is-reject-filter" class="form-check-input">
-                                            <label for="common-is-reject-filter" class="form-check-label small">Назначение: Брак</label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <div class="form-check mb-1">
-                                            <input type="checkbox" id="common-is-for-sale-filter" class="form-check-input">
-                                            <label for="common-is-for-sale-filter" class="form-check-label small">Назначение: К продаже</label>
-                                        </div>
-                                    </div>
-                                </div>
+                                {% include "includes/animal_list_filter_flags.html" with prefix="common" only %}
                             </div>
                         </div>
                         <div class="col-md-2">
@@ -210,7 +196,7 @@
                         <table class="table table-striped table-hover mobile-animal-table mobile-animal-table-common">
                             <thead class="table-light">
                                 <tr>
-                                    <th width="3%"><input type="checkbox" id="select-all" onclick="toggleSelectAll(this)"></th>
+                                    <th width="3%"><input type="checkbox" id="select-all" onclick="toggleSelectAll(this)" disabled aria-label="Выбрать всех по текущим фильтрам" title="Выбрать всех по текущим фильтрам"></th>
                                     <th width="5%">№</th>
                                     <th width="10%">Тип животного</th>
                                     <th width="12%">Бирка</th>
@@ -231,7 +217,8 @@
                     </div>
 
                     <div id="selected-actions" class="mt-3" style="display: none;">
-                        <div class="d-flex gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span id="animal-selection-count" class="text-muted small" aria-live="polite" hidden></span>
                             {% if user_permissions.can_delete_animals %}
                             <button id="delete-selected-button" class="btn btn-outline-danger btn-sm" onclick="deleteSelectedAnimals()">Удалить выбранные</button>
                             {% endif %}
@@ -343,8 +330,8 @@
 </style>
 
 <script src="{% static 'js/archive_act_modal.js' %}?v=20261102-clinical"></script>
-<script type="module" src="{% static 'js/common.js' %}?v=20261110-export-selection"></script>
-<script src="{% static 'js/export-common.js' %}?v=20261110-export-selection"></script>
+<script type="module" src="{% static 'js/common.js' %}?v=all-results"></script>
+<script src="{% static 'js/export-common.js' %}?v=all-results"></script>
 <script>
     function performCommonSearch() {
         const query = document.getElementById('common-search').value;

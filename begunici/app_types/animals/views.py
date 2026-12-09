@@ -558,6 +558,12 @@ class AnimalBaseViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = PaginationSetting  # Добавляем пагинацию
 
+    def list(self, request, *args, **kwargs):
+        if request.query_params.get("selection") == "1":
+            queryset = self.filter_queryset(self.get_queryset())
+            return Response({"results": list(queryset.values_list("tag__tag_number", flat=True))})
+        return super().list(request, *args, **kwargs)
+
     def handle_exception(self, exc):
         if isinstance(exc, PermissionDenied):
             return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
@@ -6118,6 +6124,16 @@ def common_animals_api(request):
     else:
         selected_types = list(COMMON_ANIMAL_TYPE_MAP.keys())
 
+    if request.query_params.get("selection") == "1":
+        selected = []
+        for type_key in selected_types:
+            model, _ = COMMON_ANIMAL_TYPE_MAP[type_key]
+            selected.extend(
+                {"animalType": type_key, "tagNumber": tag, "tagId": tag_id}
+                for tag, tag_id in apply_filters(model.objects.all(), type_key).values_list("tag__tag_number", "tag_id")
+            )
+        return Response({"results": selected})
+
     combined_animals = []
     for type_key in selected_types:
         model, type_label = COMMON_ANIMAL_TYPE_MAP[type_key]
@@ -6137,7 +6153,7 @@ def common_animals_api(request):
         if animal_type == "maker" and getattr(animal, "name", None):
             display_name = f"{animal.name}({animal.tag.tag_number})"
 
-        last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by("-weight_date").first()
+        last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by("-weight_date", "-id").first()
         last_vet = (
             Veterinary.objects.filter(tag=animal.tag)
             .select_related("veterinary_care")
@@ -6263,13 +6279,13 @@ def _parse_date_filter(raw_value):
 
 
 def _parse_decimal_filter(raw_value):
-    raw_value = (raw_value or "").strip()
-    if not raw_value:
+    if raw_value is None:
         return None
     try:
-        return Decimal(raw_value.replace(",", "."))
-    except Exception:
+        value = Decimal(str(raw_value).strip().replace(",", "."))
+    except InvalidOperation:
         return None
+    return value if value.is_finite() else None
 
 
 def _get_young_stock_filtered_items(query_params):
@@ -6383,6 +6399,11 @@ def young_stock_api(request):
     page_size = min(max(page_size, 1), 100)
 
     items = _get_young_stock_filtered_items(request.query_params)
+    if request.query_params.get("selection") == "1":
+        return Response({"results": [
+            {"animalType": animal_type, "tagNumber": animal.tag.tag_number}
+            for animal_type, _, animal in items
+        ]})
     paginator = Paginator(items, page_size)
     page_obj = paginator.get_page(page_number)
     results = [
@@ -6407,7 +6428,7 @@ def young_stock_api(request):
 
 
 def _filter_young_stock_selected_items(items, selected_raw):
-    selected_terms = _split_multi_search_terms(selected_raw)
+    selected_terms = selected_raw if isinstance(selected_raw, list) else _split_multi_search_terms(selected_raw)
     if not selected_terms:
         return items
 
@@ -6431,11 +6452,19 @@ def _filter_young_stock_selected_items(items, selected_raw):
     ]
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([AllowAny])
 def young_stock_export_excel(request):
-    items = _get_young_stock_filtered_items(request.query_params)
-    items = _filter_young_stock_selected_items(items, request.GET.get("selected", ""))
+    if request.method == "POST":
+        tags = request.data.get("selected")
+        if not isinstance(tags, list) or not tags or any(
+            not isinstance(tag, str) or not all(part.strip() for part in tag.split(":", 1)) or ":" not in tag
+            for tag in tags
+        ):
+            return Response({"error": "Не удалось прочитать список выбранных животных."}, status=status.HTTP_400_BAD_REQUEST)
+        items = _filter_young_stock_selected_items(_get_young_stock_filtered_items({}), tags)
+    else:
+        items = _filter_young_stock_selected_items(_get_young_stock_filtered_items(request.query_params), request.GET.get("selected", ""))
 
     rows = []
     for idx, (animal_type, type_label, animal) in enumerate(items, start=1):
@@ -8173,7 +8202,7 @@ def export_to_excel(request):
 
             for item in combined_animals:
                 animal = item['animal']
-                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date').first()
+                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date', '-id').first()
                 weight_value = float(last_weight.weight) if last_weight else None
 
                 animals_list.append({
@@ -8232,7 +8261,7 @@ def export_to_excel(request):
                 queryset = queryset[:int(limit)]
 
             for animal in queryset:
-                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date').first()
+                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date', '-id').first()
                 weight_value = float(last_weight.weight) if last_weight else None
 
                 animals_list.append({

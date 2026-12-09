@@ -1,3 +1,4 @@
+import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
     apiRequest,
@@ -61,6 +62,13 @@ async function pruneStaleSelectedMakers() {
 
 // Загружаем сохраненные выбранные элементы при инициализации
 loadSelectedMakers();
+const listSelection = createAnimalListSelection({
+    endpoint: '/animals/maker/',
+    rowSelector: '.select-maker',
+    selection: () => selectedMakers,
+    save: saveSelectedMakers,
+    updateActions: toggleDeleteButton,
+});
 
 let currentPage = 1;
 let currentFilters = {};
@@ -357,7 +365,8 @@ async function fetchMakers(page = 1, filters = {}) {
         }
         
         currentPage = page;
-        const response = await apiRequest(`/animals/maker/?${params.toString()}`);
+        const response = await listSelection.loadPage(params);
+        if (!response) return;
         
         // Обрабатываем ответ - может быть массив или объект с results
         const makers = Array.isArray(response) ? response : (response.results || response);
@@ -487,24 +496,7 @@ function getColorForStatus(status) {
 
 // Функция для управления чекбоксами всех записей
 function toggleSelectAll(checkbox) {
-    const checkboxes = document.querySelectorAll('.select-maker');
-    checkboxes.forEach(cb => {
-        const tagNumber = cb.dataset.tag;
-
-        cb.checked = checkbox.checked;
-        
-        if (checkbox.checked) {
-            selectedMakers.add(tagNumber);
-        } else {
-            selectedMakers.delete(tagNumber);
-        }
-    });
-    
-    // Сохраняем состояние в sessionStorage
-    saveSelectedMakers();
-    
-    console.log('Текущее состояние selectedMakers после выбора всех:', selectedMakers);
-    toggleDeleteButton();
+    return listSelection.toggle(checkbox);
 }
 
 
@@ -528,6 +520,7 @@ function toggleSelectMaker(checkbox) {
 
 // Функция для отображения кнопки удаления
 function toggleDeleteButton() {
+    listSelection.sync();
     const selectedActionsDiv = document.getElementById('selected-actions');
     const hasSelection = selectedMakers.size > 0;
 

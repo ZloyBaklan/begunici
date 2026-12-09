@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "evidence": "BSHP catalog intake, 2026-12-09. Card identities and units are verified; the mapping is selected per document, not globally.",
+  "references": [
+    {"key":"kk60-t","kind":"item","uid":"77df913e-11c7-11ef-8cd8-000c29a15082","name":"Комбикорм КК 60","code":"00-00000243"},
+    {"key":"kk60-kg","kind":"item","uid":"06b85d62-b353-11f1-81c5-000c29a15082","name":"Комбикорм КК 60 (м)","code":"00-00001403"},
+    {"key":"tonne","kind":"unit","uid":"a7057972-b4fe-11ee-85dc-000c29a15082","name":"т","code":"168"},
+    {"key":"kg","kind":"unit","uid":"0fc7a1eb-6627-11ee-8cad-0242ac120003","name":"кг","code":"166"}
+  ],
+  "bindings": [],
+  "local": "Комбикорм КК-60",
+  "choices": [
+    {"item":"kk60-t","unit":"tonne","factor":"0.001","reason":"1 кг = 0,001 т"},
+    {"item":"kk60-kg","unit":"kg","factor":"1","reason":"Единицы совпадают"}
+  ]
+}

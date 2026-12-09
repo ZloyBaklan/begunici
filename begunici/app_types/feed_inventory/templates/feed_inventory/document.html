@@ -1,5 +1,7 @@
 {% extends 'feed_inventory/base.html' %}
+{% load one_c_tags %}
 {% block feed_content %}
+{% one_c_access as can_view_one_c %}
 <div class="iv-title-row"><h1>{{ document }}</h1><span class="badge {% if document.state == 'posted' %}bg-success{% else %}bg-secondary{% endif %}">{{ document.get_state_display }}</span></div>
 <p>{{ document.date|date:'d.m.Y' }} · Создал: {{ document.created_by }}{% if document.number and document.kind != 'writeoff' %} · Номер поставщика: {{ document.number }}{% endif %}{% if document.order_id %} · <a href="{% url 'feed_inventory:order' document.order_id %}">Заявка № {{ document.order_id }}</a>{% endif %}</p>
 {% if document.posted_at %}<p>Подтвердил: {{ document.posted_by }} · {{ document.posted_at|date:'d.m.Y H:i' }}</p>{% endif %}
@@ -10,6 +12,14 @@
 <div class="feed-actions mb-3">
 {% if document.kind == 'writeoff' %}<a class="btn btn-outline-primary" href="{% url 'feed_inventory:writeoff-print' version.pk %}" target="_blank" rel="noopener">Печатная форма акта</a>{% endif %}
 {% if version.filename %}<a class="btn btn-outline-primary" href="{% url 'feed_inventory:download' version.pk %}">{% if document.kind == 'writeoff' %}Скачать подтверждающий акт{% else %}Скачать накладную{% endif %} · версия {{ version.number }}</a>{% endif %}
+{% if document.kind == 'consume' and document.state == 'posted' and can_view_one_c %}
+<form method="post" action="{% url 'one_c:create' 'consume' %}">
+    {% csrf_token %}
+    <input type="hidden" name="source_type" value="feed-consume">
+    <input type="hidden" name="source_pk" value="{{ document.pk }}">
+    <button class="btn btn-outline-primary" type="submit">Подготовить XML для 1С</button>
+</form>
+{% endif %}
 </div>
 {% if document.state == 'draft' and can_finance %}
 {% if document.kind == 'writeoff' and not version.filename %}<div class="alert alert-warning">Чтобы подтвердить списание, прикрепите акт в форме ниже. При необходимости откройте печатную форму, оформите документ и сохраните его в PDF.</div>{% endif %}

@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}1С · Ферма Бегуницы{% endblock %}
+{% block content %}
+<div class="container-fluid mt-4">
+    <link rel="stylesheet" href="{% static 'clinical/navigation.css' %}">
+    <link rel="stylesheet" href="{% static 'one_c/workspace.css' %}">
+    {% for message in messages %}
+    <div class="alert py-2 {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>
+    {% endfor %}
+    {% block one_c_content %}{% endblock %}
+</div>
+<script src="{% static 'one_c/workspace.js' %}" defer></script>
+{% endblock %}

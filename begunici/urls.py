@@ -48,6 +48,7 @@ from begunici.app_types.animals.programmer_bridge import (
 urlpatterns = [
     # CLINICAL BRIDGE: самостоятельный журнал, до общего animals router.
     path("animals/treatment/", include("begunici.app_types.clinical.urls")),
+    path("animals/1c/", include("begunici.app_types.one_c.urls")),
     # CATALOG BRIDGE: общие справочники, доступные из технической информации.
     path("catalog/", include("begunici.app_types.inventory.catalog_urls")),
     # FEED BRIDGE: приход и расход кормов не меняют учёт животных и продукции.

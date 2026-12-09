@@ -1,3 +1,4 @@
+import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
     apiRequest,
@@ -61,6 +62,13 @@ async function pruneStaleSelectedRams() {
 
 // Загружаем сохраненные выбранные элементы при инициализации
 loadSelectedRams();
+const listSelection = createAnimalListSelection({
+    endpoint: '/animals/ram/',
+    rowSelector: '.select-ram',
+    selection: () => selectedRams,
+    save: saveSelectedRams,
+    updateActions: toggleDeleteButton,
+});
 
 let currentPage = 1;
 let currentFilters = {};
@@ -227,7 +235,6 @@ async function fetchRams(page = 1, filters = {}) {
         window.history.replaceState({}, '', newUrl);
 
         // Формируем параметры запроса
-        let apiUrl = '/animals/ram/';
         const params = new URLSearchParams();
         
         // Добавляем параметр страницы
@@ -276,12 +283,10 @@ async function fetchRams(page = 1, filters = {}) {
             params.set('is_for_sale', currentFilters.is_for_sale);
         }
         
-        if (params.toString()) {
-            apiUrl += '?' + params.toString();
-        }
 
         currentPage = page;
-        const response = await apiRequest(apiUrl);
+        const response = await listSelection.loadPage(params);
+        if (!response) return;
         
         // Обрабатываем ответ - может быть массив или объект с results
         const rams = Array.isArray(response) ? response : (response.results || response);
@@ -445,24 +450,7 @@ function toggleForm() {
 
 // Функция для управления чекбоксами всех записей
 function toggleSelectAll(checkbox) {
-    const checkboxes = document.querySelectorAll('.select-ram');
-    checkboxes.forEach(cb => {
-        const tagNumber = cb.dataset.tag;
-
-        cb.checked = checkbox.checked;
-        
-        if (checkbox.checked) {
-            selectedRams.add(tagNumber);
-        } else {
-            selectedRams.delete(tagNumber);
-        }
-    });
-    
-    // Сохраняем состояние в sessionStorage
-    saveSelectedRams();
-    
-    console.log('Текущее состояние selectedRams после выбора всех:', selectedRams);
-    toggleDeleteButton();
+    return listSelection.toggle(checkbox);
 }
 
 // Функция для управления отдельным чекбоксом
@@ -484,6 +472,7 @@ function toggleSelectRam(checkbox) {
 
 // Функция для отображения кнопки удаления
 function toggleDeleteButton() {
+    listSelection.sync();
     const selectedActionsDiv = document.getElementById('selected-actions');
     const hasSelection = selectedRams.size > 0;
 

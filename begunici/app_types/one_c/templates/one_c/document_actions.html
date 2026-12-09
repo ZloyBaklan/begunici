@@ -1,0 +1,45 @@
+{% if can_adjust %}
+<div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+    <form method="post" action="{% url 'one_c:adjust' document.pk 'surplus' %}">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit">Оприходовать излишки</button></form>
+    <form method="post" action="{% url 'one_c:adjust' document.pk 'writeoff' %}">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit">Списать недостачу</button></form>
+</div>
+{% if adjustment_conflicts %}
+<section class="card border-warning mt-3">
+    <h2 class="card-header h5 mb-0">Прежние движения</h2>
+    <div class="card-body">
+        <p>Перед новой выгрузкой проверьте, что прежнее движение не учтено в 1С.</p>
+        {% for conflict in adjustment_conflicts %}
+        <form class="border rounded p-3 mb-2" method="post" action="{% url 'one_c:review-adjustment' document.pk conflict.kind %}">
+            {% csrf_token %}
+            <input type="hidden" name="earlier" value="{{ conflict.earlier.pk }}">
+            <input type="hidden" name="item_uid" value="{{ conflict.item }}">
+            <p><strong>{{ conflict.name }}</strong> · <a href="{% url 'one_c:document' conflict.earlier.pk %}">Документ № {{ conflict.number }}</a></p>
+            <label class="form-label d-block">Прежнее движение
+                <select class="form-select" name="outcome" required>
+                    <option value="">Выберите…</option>
+                    <option value="not_imported">Документ не загружен</option>
+                    <option value="neutralized">Движение отменено в 1С</option>
+                </select>
+            </label>
+            <label class="form-label d-block">Подтверждение или номер исправления
+                <input class="form-control" name="evidence" maxlength="250" required>
+            </label>
+            <button type="submit" name="confirm" value="yes" class="btn btn-outline-secondary">Подтвердить</button>
+        </form>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% if can_confirm_posting %}
+<form class="mt-3" method="post" action="{% url 'one_c:confirm-posting' document.pk %}">
+    {% csrf_token %}
+    <label class="form-label" for="posting-reference">Номер и дата проведённого отчёта в 1С</label>
+    <div class="d-flex flex-wrap gap-2">
+        <input required class="form-control w-auto" name="posting_reference" id="posting-reference" maxlength="160">
+        <button class="btn btn-outline-secondary" name="confirm" value="yes" type="submit">Подтвердить проведение</button>
+    </div>
+</form>
+{% elif document.posting_confirmed_at %}
+<p class="text-muted small mt-3">Отчёт проведён: {{ document.posting_reference }}</p>
+{% endif %}

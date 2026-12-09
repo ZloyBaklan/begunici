@@ -1,0 +1,63 @@
+{% load one_c_tags %}
+{% if control.output %}
+    <output data-one-c-output="{{ control.output }}">—</output>
+{% elif control.ref %}
+    <div class="one-c-control one-c-ref{% if control.key == 'unit' %} one-c-unit{% endif %}">
+        <label class="{% if caption %}form-label{% else %}visually-hidden{% endif %}" for="{{ control.field.id_for_label }}-display">{{ control.label }}{% if control.field.field.one_c_required %} *{% endif %}</label>
+        {% if can_edit %}
+        {% if control.manual_warehouse %}
+        <select class="form-select{% if control.errors %} is-invalid{% endif %}"
+                id="{{ control.field.id_for_label }}-display" data-one-c-ref="{{ control.field.html_name }}" data-one-c-ref-kind="{{ control.ref }}"
+                {% if control.errors %}aria-invalid="true" aria-describedby="{{ control.field.id_for_label }}-errors"{% endif %}>
+            <option value="">Выберите склад</option>
+            {% for card, label in control.warehouse_choices %}
+                <option value="{{ card.uid }}" data-uid="{{ card.uid }}" data-name="{{ card.name }}"
+                        {% if card.uid|stringformat:"s" == control.selected_id %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        {% elif control.manual %}
+        <select class="form-select{% if control.errors %} is-invalid{% endif %}"
+                id="{{ control.field.id_for_label }}-display" data-one-c-ref="{{ control.field.html_name }}" data-one-c-manual-ref="{{ control.key }}"
+                {% if control.key == 'item' %}data-one-c-original-quantity="{{ control.original_quantity }}"{% endif %}
+                {% if control.errors %}aria-invalid="true" aria-describedby="{{ control.error_ids }}"{% endif %}>
+            <option value="">{% if control.key == 'item' %}Выберите карточку 1С{% else %}Ед.{% endif %}</option>
+            {% for choice in control.manual %}
+                {% if control.key == 'item' %}
+                <option value="{{ choice.card.uid }}" data-uid="{{ choice.card.uid }}" data-code="{{ choice.card.code }}"
+                        data-name="{{ choice.card.name }}" data-unit="{{ choice.unit.uid }}" data-quantity="{{ choice.amount_display }}"
+                        {% if choice.card.uid|stringformat:"s" == control.selected_id %}selected{% endif %}>{{ choice.card.name }} · {{ choice.card.code }} · {{ choice.unit.name }}</option>
+                {% else %}
+                <option value="{{ choice.unit.uid }}" data-uid="{{ choice.unit.uid }}" data-code="{{ choice.unit.code }}"
+                        data-name="{{ choice.unit.name }}" {% if choice.unit.uid|stringformat:"s" == control.selected_id %}selected{% endif %}>{{ choice.unit.name }}</option>
+                {% endif %}
+            {% endfor %}
+        </select>
+        {% else %}
+        <input type="text" class="form-control{% if control.errors %} is-invalid{% endif %}"
+               id="{{ control.field.id_for_label }}-display" autocomplete="off" value="{{ control.value }}"
+               placeholder="{% if control.key == 'unit' %}Ед.{% else %}Начните вводить{% endif %}" list="one-c-label-{{ control.ref }}"
+               data-one-c-ref="{{ control.field.html_name }}" data-one-c-ref-kind="{{ control.ref }}"
+               {% if control.errors %}aria-invalid="true" aria-describedby="{% if row_control %}{{ control.error_ids }}{% else %}{{ control.field.id_for_label }}-errors{% endif %}"{% endif %}>
+        {% endif %}
+        {% if control.errors and not row_control %}<div class="text-danger small" id="{{ control.field.id_for_label }}-errors">{% for error in control.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+        {% else %}
+        <span>{{ control.value|default:"—" }}</span>
+        {% endif %}
+    </div>
+{% elif control.field.field.widget.input_type == 'checkbox' %}
+    <div class="one-c-control form-check">
+        {% if can_edit %}
+            {% if row_control %}{{ control.field|row_widget:control.error_ids }}{% else %}{{ control.field }}{% endif %}
+            <label class="form-check-label" for="{{ control.field.id_for_label }}">{{ control.label }}</label>
+        {% elif control.field.value %}<span>{{ control.label }}</span>{% endif %}
+        {% if not row_control and control.field.errors %}<div class="text-danger small">{% for error in control.field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+    </div>
+{% else %}
+    <div class="one-c-control">
+        <label class="{% if caption %}form-label{% else %}visually-hidden{% endif %}" for="{{ control.field.id_for_label }}">{{ control.label }}{% if control.field.field.one_c_required %} *{% endif %}</label>
+        {% if can_edit %}{% if row_control %}{{ control.field|row_widget:control.error_ids }}{% else %}{{ control.field }}{% endif %}{% else %}
+            {{ control.field.as_hidden }}<span class="one-c-value">{{ control.field|field_value }}</span>
+        {% endif %}
+        {% if not row_control and control.field.errors %}<div class="text-danger small">{% for error in control.field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+    </div>
+{% endif %}

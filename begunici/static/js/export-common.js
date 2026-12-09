@@ -106,6 +106,7 @@ function getExportApiErrorMessage(errorData, fallback = 'Не удалось в�
 }
 
 function openExportModal(animalType) {
+    if (document.getElementById('select-all')?.getAttribute('aria-busy') === 'true') return;
     const modal = document.getElementById('export-modal');
     modal.style.display = 'flex';
     modal.dataset.animalType = animalType;
@@ -193,6 +194,7 @@ function getAppliedListFiltersForExport() {
 }
 
 async function performExport(animalType) {
+    if (document.getElementById('select-all')?.getAttribute('aria-busy') === 'true') return;
     const selectedAnimals = getSelectedAnimals();
     const hasSelectedAnimals = selectedAnimals.length > 0;
     const includeDetailsCheckbox = document.getElementById('include-details');

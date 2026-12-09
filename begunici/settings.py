@@ -76,8 +76,12 @@ INSTALLED_APPS = [
     "begunici.app_types.public_site",  # Публичный сайт
     "begunici.app_types.inventory",  # INVENTORY BRIDGE: изолированный складской учёт
     "begunici.app_types.feed_inventory",  # FEED BRIDGE: нормы и отдельный учёт кормов
+    "begunici.app_types.one_c",
     "rest_framework",  # Если используете Django REST Framework
 ]
+
+# The 1C editor accepts a full receipt in one document, including its line requisites.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 3000
 
 MIDDLEWARE = [
     "begunici.app_types.public_site.middleware.PublicModeMiddleware",
