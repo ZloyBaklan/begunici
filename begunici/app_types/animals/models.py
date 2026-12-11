@@ -195,6 +195,17 @@ def append_tag_change_note(existing_note, old_tag_number, new_tag_number):
     return f"{prefix}{existing_note[-available_existing_length:]}{separator}{tag_change_line}"
 
 
+DORPER_EXPORT_LABEL = "Кровность по улучшающей породе"
+DORPER_LABEL = f"{DORPER_EXPORT_LABEL} (Дорпер)"
+IMPROVED_BREED_LABEL = "Кровность по улучшаемой породе"
+
+
+class AnimalBreed(models.TextChoices):
+    DORPER = "dorper", "Дорпер"
+    DORSET = "dorset", "Дорсет"
+    ROMANOV = "romanov", "Романовская"
+
+
 class AnimalBase(models.Model):
     tag = models.OneToOneField(
         Tag, on_delete=models.CASCADE, verbose_name="Бирка"
@@ -221,10 +232,11 @@ class AnimalBase(models.Model):
         blank=True,
         help_text="Дата отбивки животного (необязательно)"
     )
+    breed = models.CharField(max_length=8, choices=AnimalBreed.choices, default=AnimalBreed.DORPER, verbose_name="Порода")
     dorper_percentage = models.DecimalField(
         max_digits=8,
         decimal_places=5,
-        verbose_name="Дорперность (%)",
+        verbose_name=DORPER_LABEL,
         null=True,
         blank=True,
         help_text="Процент дорперности (0-100%)"
@@ -232,7 +244,7 @@ class AnimalBase(models.Model):
     improving_breed_percentage = models.DecimalField(
         max_digits=8, decimal_places=5, null=True, blank=True,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
-        verbose_name="Кровность по улучшающей породе (%)",
+        verbose_name=IMPROVED_BREED_LABEL,
         help_text="Независимое ручное значение от 0 до 100%",
     )
     is_manual_dorper = models.BooleanField(
@@ -873,7 +885,7 @@ class Maker(AnimalBase):
             check=Q(improving_breed_percentage__gte=0, improving_breed_percentage__lte=100)
                   | Q(improving_breed_percentage__isnull=True),
             name="maker_improving_breed_pct_valid",
-        )]
+        ), models.CheckConstraint(check=Q(breed__in=AnimalBreed.values), name="maker_breed_valid")]
 
     def __str__(self):
         if self.name:
@@ -1647,7 +1659,7 @@ class Ram(AnimalBase):
             check=Q(improving_breed_percentage__gte=0, improving_breed_percentage__lte=100)
                   | Q(improving_breed_percentage__isnull=True),
             name="ram_improving_breed_pct_valid",
-        )]
+        ), models.CheckConstraint(check=Q(breed__in=AnimalBreed.values), name="ram_breed_valid")]
 
     def get_animal_type(self):
         return "Ram"
@@ -1697,6 +1709,7 @@ class Ram(AnimalBase):
                 note=self.note,
                 rshn_tag=self.rshn_tag,
                 date_otbivka=self.date_otbivka,
+                breed=self.breed,
                 dorper_percentage=self.dorper_percentage,
                 improving_breed_percentage=self.improving_breed_percentage,
                 is_manual_dorper=self.is_manual_dorper,
@@ -1742,7 +1755,7 @@ class Ewe(AnimalBase):
             check=Q(improving_breed_percentage__gte=0, improving_breed_percentage__lte=100)
                   | Q(improving_breed_percentage__isnull=True),
             name="ewe_improving_breed_pct_valid",
-        )]
+        ), models.CheckConstraint(check=Q(breed__in=AnimalBreed.values), name="ewe_breed_valid")]
 
     def __str__(self):
         return f"Ярка {self.tag.tag_number}"
@@ -1774,6 +1787,7 @@ class Ewe(AnimalBase):
                 note=self.note,
                 rshn_tag=self.rshn_tag,
                 date_otbivka=self.date_otbivka,
+                breed=self.breed,
                 dorper_percentage=self.dorper_percentage,
                 improving_breed_percentage=self.improving_breed_percentage,
                 is_manual_dorper=self.is_manual_dorper,
@@ -1827,7 +1841,7 @@ class Sheep(AnimalBase):
             check=Q(improving_breed_percentage__gte=0, improving_breed_percentage__lte=100)
                   | Q(improving_breed_percentage__isnull=True),
             name="sheep_improving_breed_pct_valid",
-        )]
+        ), models.CheckConstraint(check=Q(breed__in=AnimalBreed.values), name="sheep_breed_valid")]
 
     def __str__(self):
         return f"Овца {self.tag.tag_number}"

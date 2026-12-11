@@ -23,6 +23,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 
 from .models import (
     ARCHIVE_STATUS_NAMES,
+    DORPER_EXPORT_LABEL,
     STATUS_FATTENING,
     STATUS_IN_GROUP,
     STATUS_INSEMINATED,
@@ -343,6 +344,7 @@ def _build_base_animal_kwargs(source_animal, status_obj):
         "note": source_animal.note,
         "rshn_tag": source_animal.rshn_tag,
         "date_otbivka": source_animal.date_otbivka,
+        "breed": source_animal.breed,
         "dorper_percentage": source_animal.dorper_percentage,
         "improving_breed_percentage": source_animal.improving_breed_percentage,
         "is_manual_dorper": source_animal.is_manual_dorper,
@@ -557,6 +559,12 @@ class AnimalBaseViewSet(viewsets.ModelViewSet):
     permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = PaginationSetting  # Добавляем пагинацию
+
+    def get_analytics_children(self):
+        children = self.get_object().get_children()
+        if self.request.query_params.get("hide_archived") == "1":
+            return [child for child in children if not child.is_archived]
+        return children
 
     def list(self, request, *args, **kwargs):
         if request.query_params.get("selection") == "1":
@@ -958,8 +966,7 @@ class MakerViewSet(AnimalBaseViewSet):
     # Дети
     @action(detail=True, methods=["get"], url_path="children")
     def children(self, request, pk=None):
-        maker = self.get_object()
-        children = maker.get_children()
+        children = self.get_analytics_children()
         # Применяем пагинацию
         page = self.paginate_queryset(children)
         if page is not None:
@@ -1367,8 +1374,7 @@ class RamViewSet(AnimalBaseViewSet):
 
     @action(detail=True, methods=["get"], url_path="children")
     def children(self, request, pk=None):
-        ram = self.get_object()
-        children = ram.get_children()
+        children = self.get_analytics_children()
         # Применяем пагинацию
         page = self.paginate_queryset(children)
         if page is not None:
@@ -1746,8 +1752,7 @@ class EweViewSet(AnimalBaseViewSet):
 
     @action(detail=True, methods=["get"], url_path="children")
     def children(self, request, pk=None):
-        ewe = self.get_object()
-        children = ewe.get_children()
+        children = self.get_analytics_children()
         # Применяем пагинацию
         page = self.paginate_queryset(children)
         if page is not None:
@@ -2062,8 +2067,7 @@ class SheepViewSet(AnimalBaseViewSet):
 
     @action(detail=True, methods=["get"], url_path="children")
     def children(self, request, pk=None):
-        sheep = self.get_object()
-        children = sheep.get_children()
+        children = self.get_analytics_children()
         # Применяем пагинацию
         page = self.paginate_queryset(children)
         if page is not None:
@@ -6730,12 +6734,11 @@ ANIMAL_EXPORT_MASS_HEADERS = {
 def _add_animal_breed_export_columns(headers, rows, animals):
     position = headers.index('Тип животного') + 1 if 'Тип животного' in headers else headers.index('№') + 1
     headers = [ANIMAL_EXPORT_MASS_HEADERS.get(header, header) for header in headers]
-    headers[position:position] = ['Порода', 'Кровность по улучшающей породе']
-    result = []
-    for row, animal in zip(rows, animals, strict=True):
-        value = getattr(animal, 'improving_breed_percentage', None)
-        percentage = f'{value.normalize():f}%' if value is not None else '-'
-        result.append([*row[:position], '-', percentage, *row[position:]])
+    headers[position:position] = ['Порода', DORPER_EXPORT_LABEL]
+    result = [
+        [*row[:position], animal.get_breed_display(), _format_dorper_display(animal) or '-', *row[position:]]
+        for row, animal in zip(rows, animals, strict=True)
+    ]
     return headers, result
 
 
@@ -8407,22 +8410,12 @@ def export_to_excel(request):
                 'Статус',
                 'Возраст (мес)',
                 'Овчарня',
-                'Кровность по основной породе',
                 'Назначение',
                 'Дата последнего взвешивания',
                 'Последнее взвешивание',
                 'Дата последней ветобработки',
                 'Последняя ветобработка',
             ]
-            if animal_type == 'common':
-                headers.insert(1, 'Тип животного')
-            elif animal_type == 'ram':
-                headers[2:2] = [
-                    'Дата рождения',
-                    'Тип рождения',
-                    'Вес при рождении',
-                ]
-
             if animal_type in ('maker', 'ram'):
                 assignment_index = headers.index('Назначение') + 1
                 headers[assignment_index:assignment_index] = [
@@ -8430,6 +8423,15 @@ def export_to_excel(request):
                     'Первичное взвешивание',
                     'Дата вторичного взвешивания',
                     'Вторичное взвешивание',
+                ]
+
+            if animal_type == 'common':
+                headers.insert(1, 'Тип животного')
+            elif animal_type == 'ram':
+                headers[2:2] = [
+                    'Дата рождения',
+                    'Тип рождения',
+                    'Вес при рождении',
                 ]
             
             if animal_type == 'maker':
@@ -8454,7 +8456,6 @@ def export_to_excel(request):
                     animal.animal_status.status_type if animal.animal_status else 'Нет статуса',
                     age_months_for_export(animal.birth_date),
                     animal.place.sheepfold if animal.place else 'Нет данных',
-                    _format_dorper_display(animal),
                     animal.get_assignment_display(),
                     _format_date_for_excel(item['last_weight_date']) if item['last_weight_date'] else '-',
                     _format_weight_kg_fixed(item['last_weight']) if item['last_weight'] is not None else '-',
@@ -8471,7 +8472,6 @@ def export_to_excel(request):
                     }
                     row_data.insert(1, type_labels.get(item.get('animal_type'), item.get('animal_type', '-')))
                 elif animal_type in ('maker', 'ram'):
-                    assignment_index = 7
                     primary_date, primary_weight = _get_scheduled_weighing_export_parts(animal, 3)
                     secondary_date, secondary_weight = _get_scheduled_weighing_export_parts(animal, 5)
                     row_data[assignment_index:assignment_index] = [
@@ -8557,7 +8557,7 @@ def export_to_excel(request):
                 cell.fill = header_fill
                 cell.font = header_font
                 cell.alignment = Alignment(horizontal='center', vertical='center')
-                if header in ('Кровность по улучшающей породе', 'Дата осеменения') or header in ANIMAL_EXPORT_MASS_HEADERS.values():
+                if header in (DORPER_EXPORT_LABEL, 'Дата осеменения') or header in ANIMAL_EXPORT_MASS_HEADERS.values():
                     cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
             ws.row_dimensions[1].height = 60
             
@@ -8570,7 +8570,7 @@ def export_to_excel(request):
             for col in range(1, len(headers) + 1):
                 header = headers[col - 1]
                 width = 27 if header in ANIMAL_EXPORT_MASS_HEADERS.values() else 15
-                if header == 'Кровность по улучшающей породе':
+                if header == DORPER_EXPORT_LABEL:
                     width = 26
                 ws.column_dimensions[get_column_letter(col)].width = width
             
@@ -8738,7 +8738,8 @@ def export_animal_detail_excel(request, animal_type, tag_number):
             ('Дата рождения', format_date(animal.birth_date)),
             ('Возраст', animal.get_age_display() or '-'),
             ('Место', animal.place.sheepfold if animal.place else '-'),
-            ('Кровность по основной породе', dorper_value),
+            ('Порода', animal.get_breed_display()),
+            (DORPER_EXPORT_LABEL, dorper_value),
             ('Мать', animal.mother or '-'),
             ('Отец', animal.father or '-'),
             ('Бирка РСХН', animal.rshn_tag or '-'),
@@ -8747,7 +8748,7 @@ def export_animal_detail_excel(request, animal_type, tag_number):
             ('Примечание', animal.note or '-'),
         ]
         if hasattr(animal, 'name'):
-            rows.insert(7, ('Имя', animal.name or '-'))
+            rows.insert(8, ('Имя', animal.name or '-'))
         if hasattr(animal, 'plemstatus'):
             rows.append(('Племенной статус', animal.plemstatus or '-'))
         if hasattr(animal, 'working_condition'):
@@ -12427,6 +12428,7 @@ def otbivka_export_excel(request):
                     'sheet_key': sheet_key,
                     'status': export_status,
                     'tag_number': tag_number,
+                    'breed': animal.get_breed_display(),
                     'birth_date': animal.birth_date,
                     'date_otbivka': animal.date_otbivka,
                     'age_days': _calculate_age_days_number(animal.birth_date, animal.date_otbivka),
@@ -12501,7 +12503,7 @@ def otbivka_export_excel(request):
                 animal['status'],
                 animal['tag_number'],
                 '',
-                '',
+                animal['breed'],
                 '',
                 animal['birth_date'],
                 animal['date_otbivka'],

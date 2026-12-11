@@ -1,6 +1,5 @@
 {% extends 'base.html' %}
 {% load static %}
-{% load one_c_tags %}
 {% block title %}Управление животными{% endblock %}
 
 {% block content %}
@@ -8,7 +7,7 @@
     <h1>Дополнительные элементы управления</h1>
 
 
-    <div class="row">
+    <div class="row animal-directories">
         <div class="col-md-6">
             <div class="card">
                 <div class="card-header">
@@ -124,10 +123,6 @@
                     <a href="{% url 'animals:acts' %}" class="btn btn-primary btn-lg">
                         Акты
                     </a>
-                    {% one_c_access as can_view_one_c %}
-                    {% if can_view_one_c %}
-                    <a href="{% url 'one_c:index' %}" class="btn btn-primary btn-lg">1С</a>
-                    {% endif %}
                 </div>
             </div>
         </div>
@@ -141,7 +136,7 @@
                     <h5 class="mb-0">Календарь</h5>
                     <div class="d-flex flex-wrap gap-2">
                         <a href="{% url 'animals:calendar-notes' %}" class="btn btn-success btn-sm">Открыть заметки</a>
-                        <a id="calendarUpcomingExport" href="{% url 'animals:calendarnote-calendar-upcoming-export-excel' %}" class="btn btn-outline-success btn-sm">Экспорт предстоящих событий</a>
+                        <a id="calendarUpcomingExport" href="{% url 'animals:calendarnote-calendar-upcoming-export-excel' %}" class="btn btn-outline-success btn-sm btn-export">Экспорт предстоящих событий</a>
                     </div>
                 </div>
                 <div class="card-body">
@@ -176,35 +171,35 @@
                     <div class="calendar-legend mt-2">
                         <div class="d-flex flex-wrap align-items-center justify-content-center">
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #dc3545;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-lambing, #dc3545);"></span>
                                 <small>Ожидаемые роды</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #ead8b8;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-ram-removal, #ead8b8);"></span>
                                 <small>Напоминание о снятии барана</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #57ad68;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-notes, #57ad68);"></span>
                                 <small>Заметки</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #007bff;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-weighing, #007bff);"></span>
                                 <small>Взвешивание</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #9b5cf6;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-shearing, #9b5cf6);"></span>
                                 <small>Напоминание о стрижке</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #3b1d6d;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-shearing-treatments, #3b1d6d);"></span>
                                 <small>Стрижка</small>
                             </div>
                             <div class="legend-item me-3">
-                                <span class="legend-color" style="background-color: #d9902f;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-vet-treatments, #d9902f);"></span>
                                 <small>Ветобработка</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: #ffeb3b;"></span>
+                                <span class="legend-color" style="background-color: var(--cal-vet-expiring, #ffeb3b);"></span>
                                 <small>Окончание срока действия ветобработки</small>
                             </div>
                         </div>
@@ -255,55 +250,55 @@
 }
 
 .calendar-table td.has-lambing {
-    background-color: #dc3545 !important;
+    background-color: var(--cal-lambing, #dc3545) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-notes {
-    background-color: #57ad68 !important;
+    background-color: var(--cal-notes, #57ad68) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-vet-treatment {
-    background-color: #d9902f !important;
+    background-color: var(--cal-vet-treatments, #d9902f) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-vet-expiring {
-    background-color: #ffeb3b !important;
+    background-color: var(--cal-vet-expiring, #ffeb3b) !important;
     color: black;
     font-weight: bold;
 }
 
 .calendar-table td.has-weighing {
-    background-color: #007bff !important;
+    background-color: var(--cal-weighing, #007bff) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-weighing-completed {
-    background-color: #003f8c !important;
+    background-color: var(--cal-weighing-completed, #003f8c) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-shearing {
-    background-color: #9b5cf6 !important;
+    background-color: var(--cal-shearing, #9b5cf6) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-shearing-treatment {
-    background-color: #3b1d6d !important;
+    background-color: var(--cal-shearing-treatments, #3b1d6d) !important;
     color: white;
     font-weight: bold;
 }
 
 .calendar-table td.has-ram-removal {
-    background-color: #ead8b8 !important;
+    background-color: var(--cal-ram-removal, #ead8b8) !important;
     color: #3f3529;
     font-weight: bold;
 }
@@ -392,6 +387,6 @@
 }
 </style>
 
-<script src="{% static 'js/calendar.js' %}?v=5"></script>
+<script src="{% static 'js/calendar.js' %}?v=5.1"></script>
 {% endblock %}
 

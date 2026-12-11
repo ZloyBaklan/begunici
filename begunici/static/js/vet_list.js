@@ -336,9 +336,9 @@ async function loadVetList() {
         
         loading.style.display = 'none';
         
+        renderPagination(response);
         if (response.results && response.results.length > 0) {
             renderVetList(response.results);
-            renderPagination(response);
             document.getElementById('total-count').textContent = response.count;
         } else {
             noData.style.display = 'block';
@@ -427,46 +427,10 @@ function renderVetList(vetRecords) {
 
 // Отображение пагинации
 function renderPagination(response) {
-    const paginationContainer = document.getElementById('pagination');
-    paginationContainer.innerHTML = '';
-    
-    if (response.total_pages <= 1) {
-        return;
-    }
-    
-    const pagination = document.createElement('nav');
-    const ul = document.createElement('ul');
-    ul.className = 'pagination justify-content-center';
-    
-    // Кнопка "Предыдущая"
-    if (response.has_previous) {
-        const prevLi = document.createElement('li');
-        prevLi.className = 'page-item';
-        prevLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage - 1})">Предыдущая</a>`;
-        ul.appendChild(prevLi);
-    }
-    
-    // Номера страниц
-    const startPage = Math.max(1, currentPage - 2);
-    const endPage = Math.min(response.total_pages, currentPage + 2);
-    
-    for (let i = startPage; i <= endPage; i++) {
-        const li = document.createElement('li');
-        li.className = `page-item ${i === currentPage ? 'active' : ''}`;
-        li.innerHTML = `<a class="page-link" href="#" onclick="changePage(${i})">${i}</a>`;
-        ul.appendChild(li);
-    }
-    
-    // Кнопка "Следующая"
-    if (response.has_next) {
-        const nextLi = document.createElement('li');
-        nextLi.className = 'page-item';
-        nextLi.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage + 1})">Следующая</a>`;
-        ul.appendChild(nextLi);
-    }
-    
-    pagination.appendChild(ul);
-    paginationContainer.appendChild(pagination);
+    renderServicePager(document.getElementById('pagination'), {
+        page: response.current_page, total: response.count, pageSize,
+        onPage: changePage,
+    });
 }
 
 // ========== Функции для ковровой вакцинации ==========

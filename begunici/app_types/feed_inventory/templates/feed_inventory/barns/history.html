@@ -1,4 +1,5 @@
 {% extends 'feed_inventory/barns/base.html' %}{% load feed_tags %}
+{% load service_paging %}
 {% block barn_content %}
 <h1>История поставок, сверок и исправлений</h1>
 <form method="get" action="{% url 'feed_inventory:barn-history' %}" class="iv-nav align-items-end mb-4">
@@ -38,11 +39,5 @@
 <p class="text-muted">Операций пока нет.</p>
 {% endfor %}
 
-{% if documents.paginator.num_pages > 1 %}
-<nav class="iv-nav" aria-label="Страницы истории">
-    {% if documents.has_previous %}<a class="btn btn-outline-secondary" href="?{% if selected_barn %}barn={{ selected_barn }}&amp;{% endif %}page={{ documents.previous_page_number }}">Предыдущая</a>{% endif %}
-    <span>Страница {{ documents.number }} из {{ documents.paginator.num_pages }}</span>
-    {% if documents.has_next %}<a class="btn btn-outline-secondary" href="?{% if selected_barn %}barn={{ selected_barn }}&amp;{% endif %}page={{ documents.next_page_number }}">Следующая</a>{% endif %}
-</nav>
-{% endif %}
+{% service_pager documents %}
 {% endblock %}

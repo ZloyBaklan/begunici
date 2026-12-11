@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
-{% load inventory_tags clinical_tags %}
+{% load inventory_tags clinical_tags animal_fields %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -115,7 +115,7 @@
                                 <button id="analytics-button" type="button" class="btn btn-info">Аналитика</button>
                                 {# INVENTORY BRIDGE: отдельный сценарий проверки акта и накладных. #}
                                 {% inventory_animal_button animal %}
-                                <button id="export-button" type="button" class="btn btn-outline-success" onclick="openAnimalExportModal()">Экспорт</button>
+                                <button id="export-button" type="button" class="btn btn-outline-success btn-export" onclick="openAnimalExportModal()">Экспорт</button>
                                 {% if animal_type == 'ewe' %}
                                 <button id="convert-to-sheep-button" type="button" onclick="convertEweToSheep()" class="btn btn-warning">Преобразовать в овцематку</button>
                                 {% endif %}
@@ -155,8 +155,9 @@
                                 <tr><th>Рабочее состояние</th><td>{{ animal.working_condition }}</td></tr>
                                 {% endif %}
                                 <tr><th>Место</th><td>{{ animal.place.sheepfold }}</td></tr>
-                                <tr><th>Кровность по основной породе</th><td id="dorper-display">-</td></tr>
-                                <tr><th>Кровность по улучшающей породе</th><td id="improving-breed-display">-</td></tr>
+                                <tr><th>Порода</th><td>{{ animal.get_breed_display }}</td></tr>
+                                <tr><th>Кровность по улучшающей породе (Дорпер)</th><td id="dorper-display">-</td></tr>
+                                <tr><th>Кровность по улучшаемой породе</th><td id="improving-breed-display">-</td></tr>
                                 <tr><th>Назначение</th><td id="reject-display">{{ animal.get_assignment_display }}</td></tr>
                                 <tr>
                                     <th>Мать</th>
@@ -245,6 +246,9 @@
                                 </div>
                                 {% endif %}
                                 <div class="col-12">
+                                    {% animal_breed_field animal.breed %}
+                                </div>
+                                <div class="col-12">
                                     <label for="rshn_tag" class="form-label">Бирка РСХН:</label>
                                     <input type="text" id="rshn_tag" class="form-control" value="{{ animal.rshn_tag|default:'' }}" placeholder="Введите бирку РСХН (необязательно)">
                                 </div>
@@ -277,13 +281,12 @@
                 <div id="blood-percentage-cards">
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h5 class="card-title mb-0">Кровность по основной породе</h5>
+                        <h5 class="card-title mb-0">Кровность по улучшающей породе (Дорпер)</h5>
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-12">
-                                <label for="dorper_percentage" class="form-label">Кровность по основной породе (%):</label>
-                                <input type="number" id="dorper_percentage" class="form-control" min="0" max="100" step="0.01" placeholder="Оставьте пустым для автоматического расчета">
+                                {% include "partials/blood_percentage_field.html" with omit_name=True placeholder="Оставьте пустым для автоматического расчета" only %}
                                 <div class="form-text">Базовое значение кровности - 50%. Если поле пустое - автоматический расчёт</div>
                             </div>
                             <div class="col-12">
@@ -295,13 +298,12 @@
 
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h5 class="card-title mb-0">Кровность по улучшающей породе</h5>
+                        <h5 class="card-title mb-0">Кровность по улучшаемой породе</h5>
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-12">
-                                <label for="improving_breed_percentage" class="form-label">Кровность по улучшающей породе (%):</label>
-                                <input type="number" id="improving_breed_percentage" name="improving_breed_percentage" class="form-control" min="0" max="100" step="0.00001" placeholder="Не указано">
+                                {% include "partials/blood_percentage_field.html" with field="improving_breed_percentage" label="Кровность по улучшаемой породе" step="0.00001" placeholder="Не указано" only %}
                             </div>
                             <div class="col-12">
                                 <button type="button" onclick="saveImprovingBreedPercentage()" class="btn btn-primary">Сохранить кровность</button>
@@ -675,7 +677,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
-                <button type="button" class="btn btn-success" onclick="exportAnimalToExcel()">Экспортировать</button>
+                <button type="button" class="btn btn-success btn-export" onclick="exportAnimalToExcel()">Экспортировать</button>
             </div>
         </div>
     </div>
@@ -999,6 +1001,6 @@
 {% include 'includes/archive_modal.html' %}
 
 <script src="{% static 'js/archive_act_modal.js' %}?v=20261102-clinical"></script>
-<script src="{% static 'js/animal_detail.js' %}?v=20261123-available-vet-cares"></script>
+<script src="{% static 'js/animal_detail.js' %}?v=animal-blood-labels-pager2"></script>
 <script src="{% static 'clinical/card.js' %}?v=20261102"></script>
 {% endblock %}

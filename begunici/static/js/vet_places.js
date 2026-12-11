@@ -103,50 +103,19 @@ function performPlaceSearch() {
 window.performPlaceSearch = performPlaceSearch; // Делаем функцию глобальной
 
 // Функция для загрузки списка овчарен
-async function fetchPlaces(page = 1, searchBarn = '', searchSection = '') {
-    try {
-        console.log('Fetching places...');
-        // Загружаем больше данных для локальной фильтрации
-        let url = `/veterinary/api/place/?page=1&page_size=200`;
-        const response = await apiRequest(url);
-        console.log('Places response:', response);
+let listRequest = 0;
 
-        // Обрабатываем пагинированный ответ
-        let places = Array.isArray(response) ? response : response.results;
-        
-        // Применяем локальную фильтрацию по номерам овчарни и отсека
-        if ((searchBarn && searchBarn.trim()) || (searchSection && searchSection.trim())) {
-            places = places.filter(place => {
-                if (!place.sheepfold) return false;
-                
-                // Парсим название овчарни для извлечения номеров
-                const match = place.sheepfold.match(/Овчарня (\d+) Отсек (\d+)/);
-                if (!match) return false;
-                
-                const barnNum = match[1];
-                const sectionNum = match[2];
-                
-                // Проверяем соответствие поисковым критериям
-                let barnMatch = true;
-                let sectionMatch = true;
-                
-                if (searchBarn && searchBarn.trim()) {
-                    barnMatch = barnNum === searchBarn.trim();
-                }
-                
-                if (searchSection && searchSection.trim()) {
-                    sectionMatch = sectionNum === searchSection.trim();
-                }
-                
-                return barnMatch && sectionMatch;
-            });
-        }
-        
-        // Применяем пагинацию к отфильтрованным данным
+async function fetchPlaces(page = 1, searchBarn = document.getElementById("search-barn")?.value || "", searchSection = document.getElementById("search-section")?.value || "") {
+    const request = ++listRequest;
+    try {
+        const params = new URLSearchParams({page, page_size: pageSize});
+        if (searchBarn.trim()) params.set("barn", searchBarn.trim());
+        if (searchSection.trim()) params.set("section", searchSection.trim());
+        const response = await apiRequest(`/veterinary/api/place/?${params}`);
+        if (request !== listRequest) return;
+        if (page === 'last') page = Math.max(1, Math.ceil(response.count / pageSize));
         const startIndex = (page - 1) * pageSize;
-        const endIndex = startIndex + pageSize;
-        const paginatedPlaces = places.slice(startIndex, endIndex);
-        
+        const paginatedPlaces = response.results;
         currentPage = page;
 
         const placeTable = document.getElementById('place-list');
@@ -193,9 +162,11 @@ async function fetchPlaces(page = 1, searchBarn = '', searchSection = '') {
         }
         
         // Обновляем пагинацию для отфильтрованных данных
-        const searchQuery = (searchBarn || '') + (searchSection || '');
-        updateLocalPlacesPagination(places.length, page, searchQuery);
+        updatePlacesPagination(response.count, page, searchBarn, searchSection);
     } catch (error) {
+        if (request !== listRequest) return;
+        if (error.status === 404 && page > 1) return fetchPlaces('last', searchBarn, searchSection);
+        document.getElementById('pagination').replaceChildren();
         console.error('Ошибка при загрузке овчарен:', error);
         const placeTable = document.getElementById('place-list');
         placeTable.innerHTML = '<tr><td colspan="3" class="text-center text-danger">Ошибка загрузки данных</td></tr>';
@@ -276,111 +247,14 @@ async function updatePlace(placeId) {
 }
 
 // Функция обновления пагинации
-function updatePagination(response) {
-    const pagination = document.getElementById('pagination');
-    if (!pagination) {
-        // Создаем элемент пагинации если его нет
-        const paginationDiv = document.createElement('div');
-        paginationDiv.id = 'pagination';
-        paginationDiv.className = 'mt-3 d-flex justify-content-between align-items-center';
-        document.querySelector('.card-body').appendChild(paginationDiv);
-    }
-    
-    const paginationElement = document.getElementById('pagination');
-    paginationElement.innerHTML = '';
 
-    // Левая часть - кнопка "Предыдущая"
-    const leftContainer = document.createElement('div');
-    if (response.previous) {
-        const prevButton = document.createElement('button');
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.innerText = 'Предыдущая';
-        prevButton.onclick = () => {
-            currentPage--;
-            const barnNumber = document.getElementById('search-barn').value;
-            const sectionNumber = document.getElementById('search-section').value;
-            fetchPlaces(currentPage, barnNumber, sectionNumber);
-        };
-        leftContainer.appendChild(prevButton);
-    }
-
-    // Центральная часть - номер страницы
-    const pageInfo = document.createElement('span');
-    pageInfo.className = 'text-muted';
-    pageInfo.innerText = `Страница ${currentPage}`;
-
-    // Правая часть - кнопка "Следующая"
-    const rightContainer = document.createElement('div');
-    if (response.next) {
-        const nextButton = document.createElement('button');
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.innerText = 'Следующая';
-        nextButton.onclick = () => {
-            currentPage++;
-            const barnNumber = document.getElementById('search-barn').value;
-            const sectionNumber = document.getElementById('search-section').value;
-            fetchPlaces(currentPage, barnNumber, sectionNumber);
-        };
-        rightContainer.appendChild(nextButton);
-    }
-    
-    paginationElement.appendChild(leftContainer);
-    paginationElement.appendChild(pageInfo);
-    paginationElement.appendChild(rightContainer);
-}
 
 // Функция обновления пагинации для локальной фильтрации
-function updateLocalPlacesPagination(totalItems, currentPage, searchQuery = '') {
-    const pagination = document.getElementById('pagination');
-    if (!pagination) {
-        // Создаем элемент пагинации если его нет
-        const paginationDiv = document.createElement('div');
-        paginationDiv.id = 'pagination';
-        paginationDiv.className = 'mt-3 d-flex justify-content-between align-items-center';
-        document.querySelector('.card-body').appendChild(paginationDiv);
-    }
-    
-    const paginationElement = document.getElementById('pagination');
-    paginationElement.innerHTML = '';
-
-    const totalPages = Math.ceil(totalItems / pageSize);
-    
-    // Левая часть - кнопка "Предыдущая"
-    const leftContainer = document.createElement('div');
-    if (currentPage > 1) {
-        const prevButton = document.createElement('button');
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.innerText = 'Предыдущая';
-        prevButton.onclick = () => {
-            const barnNumber = document.getElementById('search-barn').value;
-            const sectionNumber = document.getElementById('search-section').value;
-            fetchPlaces(currentPage - 1, barnNumber, sectionNumber);
-        };
-        leftContainer.appendChild(prevButton);
-    }
-
-    // Центральная часть - номер страницы
-    const pageInfo = document.createElement('span');
-    pageInfo.className = 'text-muted';
-    pageInfo.innerText = `Страница ${currentPage} из ${totalPages} (всего: ${totalItems})`;
-
-    // Правая часть - кнопка "Следующая"
-    const rightContainer = document.createElement('div');
-    if (currentPage < totalPages) {
-        const nextButton = document.createElement('button');
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.innerText = 'Следующая';
-        nextButton.onclick = () => {
-            const barnNumber = document.getElementById('search-barn').value;
-            const sectionNumber = document.getElementById('search-section').value;
-            fetchPlaces(currentPage + 1, barnNumber, sectionNumber);
-        };
-        rightContainer.appendChild(nextButton);
-    }
-    
-    paginationElement.appendChild(leftContainer);
-    paginationElement.appendChild(pageInfo);
-    paginationElement.appendChild(rightContainer);
+function updatePlacesPagination(totalItems, currentPage, searchBarn, searchSection) {
+    renderServicePager(document.getElementById('pagination'), {
+        page: currentPage, total: totalItems, pageSize,
+        onPage: page => fetchPlaces(page, searchBarn, searchSection),
+    });
 }
 
 // Функция для сброса кнопки в режим создания

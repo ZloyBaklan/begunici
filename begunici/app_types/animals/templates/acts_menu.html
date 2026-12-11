@@ -6,7 +6,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <div class="d-flex align-items-center gap-3 flex-wrap mb-4">
+    <div class="acts-toolbar d-flex align-items-center gap-3 flex-wrap mb-4">
         <h1 class="mb-0">Акты</h1>
         <button
             type="button"
@@ -23,7 +23,7 @@
             <h5 class="mb-0">Выберите тип акта</h5>
         </div>
         <div class="card-body">
-            <div class="row g-3">
+            <div class="choice-grid">
                 {# INVENTORY BRIDGE: подготовка СП-55 ветврачом. #}
                 {% inventory_acts_button %}
                 <div class="col-md-6 col-lg-3">
@@ -246,7 +246,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 title.textContent = `${template.title} - ${template.purpose}`;
 
                 const downloadLink = document.createElement("a");
-                downloadLink.className = "btn btn-sm btn-success";
+                downloadLink.className = "btn btn-sm btn-success btn-export";
                 downloadLink.href = `/animals/api/acts/templates/download/?filename=${encodeURIComponent(template.filename)}`;
                 downloadLink.textContent = "Скачать";
 

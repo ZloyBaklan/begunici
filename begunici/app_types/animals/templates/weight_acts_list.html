@@ -16,7 +16,7 @@
             <div class="card">
                 <div class="card-header">
                     <h5 class="card-title mb-3">Ведомости взвешивания</h5>
-                    <div class="row align-items-end g-3">
+                    <div class="row align-items-end g-3 weight-act-filters">
                         <div class="col-md-3">
                             <label for="weight-date-filter" class="form-label">Дата взвешивания:</label>
                             <input type="date" id="weight-date-filter" class="form-control">
@@ -99,13 +99,7 @@
     border-bottom: 1px solid #dee2e6;
 }
 
-#pagination {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
-}
 </style>
 
-<script type="module" src="{% static 'js/weight_acts.js' %}?v=20261026-numbering"></script>
+<script type="module" src="{% static 'js/weight_acts.js' %}?v=20261026-numbering-pager2"></script>
 {% endblock %}

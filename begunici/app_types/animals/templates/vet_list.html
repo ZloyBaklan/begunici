@@ -115,7 +115,7 @@
                     <h5 class="card-title mb-0">Импорт</h5>
                 </div>
                 <div class="card-body">
-                    <a href="/animals/api/import/vet/template/" class="btn btn-outline-success w-100 mb-3">
+                    <a href="/animals/api/import/vet/template/" class="btn btn-outline-success w-100 mb-3 btn-export">
                         Скачать шаблон
                     </a>
                     <div class="mb-3">
@@ -123,10 +123,10 @@
                         <input type="file" class="form-control" id="vet-import-file" accept=".xlsx,.xls">
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="button" class="btn btn-primary" onclick="previewVetImport()">
+                        <button type="button" class="btn btn-primary btn-import" onclick="previewVetImport()">
                             Прочитать файл
                         </button>
-                        <button type="button" class="btn btn-success" id="vet-import-confirm-btn" onclick="confirmVetImport()" disabled>
+                        <button type="button" class="btn btn-success btn-import" id="vet-import-confirm-btn" onclick="confirmVetImport()" disabled>
                             Подтвердить
                         </button>
                     </div>
@@ -141,7 +141,7 @@
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="card-title mb-0">Ветобработки</h5>
                     <div class="d-flex align-items-center gap-2">
-                        <button type="button" class="btn btn-success btn-sm" onclick="exportVetListToExcel()">Экспорт</button>
+                        <button type="button" class="btn btn-success btn-sm btn-export" onclick="exportVetListToExcel()">Экспорт</button>
                         <div class="text-muted">
                             Всего записей: <span id="total-count">0</span>
                         </div>
@@ -190,7 +190,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/vet_list.js' %}"></script>
+<script src="{% static 'js/vet_list.js' %}?v=pager2"></script>
 
 <!-- Модальное окно выбора животных для вакцинации -->
 <div class="modal fade" id="selectAnimalsVaccinationModal" tabindex="-1">

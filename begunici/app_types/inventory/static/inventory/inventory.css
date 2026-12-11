@@ -61,13 +61,20 @@
 /* Read-only flags in the animal snapshot stay legible. */
 .inventory .iv-flag:disabled { opacity: 1; }
 
-.inventory .iv-card-animals { background: #f7f8fa; border-color: #d9dfe5; }
-.inventory .iv-card-products { background: #fff1ef; border-color: #ebc9c5; }
-.inventory .iv-card-feeds { background: #fff9e6; border-color: #e9dba4; }
-.inventory .iv-card-vet { background: #eef8ef; border-color: #c4dfca; }
-.inventory .iv-card-products .card-header { background: #f7dfdb; }
-.inventory .iv-card-feeds .card-header { background: #f6edcc; }
-.inventory .iv-card-vet .card-header { background: #daeddd; }
+.inventory .iv-card-animals { --iv-tone: #6488a9; }
+.inventory .iv-card-products { --iv-tone: #b76d68; }
+.inventory .iv-card-feeds { --iv-tone: #b68b36; }
+.inventory .iv-card-vet { --iv-tone: #588c69; }
+.inventory :is(.iv-card-animals, .iv-card-products, .iv-card-feeds, .iv-card-vet) {
+    --iv-line: color-mix(in srgb, var(--iv-tone) 48%, var(--hair));
+    background: color-mix(in srgb, var(--iv-tone) 4%, var(--paper)) !important;
+    border-color: var(--iv-line) !important;
+}
+.inventory :is(.iv-card-animals, .iv-card-products, .iv-card-feeds, .iv-card-vet) > .card-header {
+    background: color-mix(in srgb, var(--iv-tone) 22%, var(--paper)) !important;
+    border-color: var(--iv-line) !important;
+    box-shadow: inset 3px 0 var(--iv-tone);
+}
 .iv-output-hint { display: block; margin-top: .35rem; font-size: .8rem; color: #6c757d; }
 
 .iv-sp55-table tbody td { vertical-align: top; }

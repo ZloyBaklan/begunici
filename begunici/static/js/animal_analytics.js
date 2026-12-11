@@ -28,6 +28,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     console.log(`Загрузка аналитики для ${animalType} с биркой ${tagNumber}`);
     setupWeightChartToggle();
+    document.getElementById('hide-archived-children')?.addEventListener('change', () => {
+        loadChildren(animalType, tagNumber, 1);
+    });
 
     try {
         await loadWeightHistory(animalType, tagNumber);
@@ -39,13 +42,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         await loadBodyConditionHistory(animalType, tagNumber);
         await initializeMaleFertilityCard(animalType, tagNumber);
         
-        // Обработчик чекбокса для скрытия архивных детей
-        const hideArchivedCheckbox = document.getElementById('hide-archived-children');
-        if (hideArchivedCheckbox) {
-            hideArchivedCheckbox.addEventListener('change', () => {
-                loadChildren(animalType, tagNumber, 1);
-            });
-        }
     } catch (error) {
         console.error('Ошибка загрузки данных аналитики:', error);
     }
@@ -182,27 +178,22 @@ async function loadMaleFertilityStats(animalType, tagNumber, year) {
 
 const analyticsPageSize = 3;
 
+let childrenRequest = 0;
+
 async function loadChildren(animalType, tagNumber, page = 1) {
     try {
+        const request = ++childrenRequest;
         const hideArchived = document.getElementById('hide-archived-children')?.checked || false;
-        const url = `/animals/${animalType}/${tagNumber}/children/?page=${page}&page_size=${analyticsPageSize}`;
+        const url = `/animals/${animalType}/${tagNumber}/children/?page=${page}&page_size=${analyticsPageSize}${hideArchived ? "&hide_archived=1" : ""}`;
         const response = await apiRequest(url);
-        console.log('Дети:', response);
+        if (request !== childrenRequest) return;
 
         const childrenList = document.getElementById('children-list');
-        const prevButton = document.getElementById('children-prev');
-        const nextButton = document.getElementById('children-next');
         const pageNumbers = document.getElementById('children-page-numbers');
 
         childrenList.innerHTML = '';
 
-        // Фильтруем детей если нужно скрыть архивных
-        let filteredChildren = response.results;
-        if (hideArchived) {
-            filteredChildren = response.results.filter(child => !child.is_archived);
-        }
-
-        filteredChildren.forEach((child, index) => {
+        response.results.forEach((child, index) => {
             console.log(`Ребенок ${index}:`, child); // Отладочный вывод
             
             // Форматируем информацию о первом весе
@@ -227,15 +218,8 @@ async function loadChildren(animalType, tagNumber, page = 1) {
             childrenList.appendChild(row);
         });
 
-        // Обновляем пагинацию
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadChildren(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadChildren(animalType, tagNumber, page + 1);
-
-        // Создаём номера страниц
-        const totalPages = Math.ceil(response.count / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadChildren(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count, pageSize: analyticsPageSize,
+            onPage: next => loadChildren(animalType, tagNumber, next)});
 
         document.getElementById('children-count').textContent = response.count;
     } catch (error) {
@@ -248,8 +232,6 @@ async function loadVetCalendar(animalType, tagNumber, page = 1) {
     try {
         const response = await apiRequest(`/animals/${animalType}/${tagNumber}/vet_history/?page=${page}&page_size=${analyticsPageSize}`);
         const Vetcalendar = document.getElementById('vet-calendar');
-        const prevButton = document.getElementById('vet-calendar-prev');
-        const nextButton = document.getElementById('vet-calendar-next');
         const pageNumbers = document.getElementById('vet-calendar-page-numbers');
 
         Vetcalendar.innerHTML = '';
@@ -278,14 +260,10 @@ async function loadVetCalendar(animalType, tagNumber, page = 1) {
             Vetcalendar.innerHTML = '<tr><td colspan="5">Нет записей о ветобработках</td></tr>';
         }
 
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadVetCalendar(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadVetCalendar(animalType, tagNumber, page + 1);
 
         // Создаём номера страниц
-        const totalPages = Math.ceil(response.count / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadVetCalendar(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count, pageSize: analyticsPageSize,
+            onPage: next => loadVetCalendar(animalType, tagNumber, next)});
 
     } catch (error) {
         console.error('Ошибка загрузки календаря ветобработок:', error);
@@ -296,8 +274,6 @@ async function loadStatusHistory(animalType, tagNumber, page = 1) {
     try {
         const response = await apiRequest(`/animals/${animalType}/${tagNumber}/status_history/?page=${page}&page_size=${analyticsPageSize}`);
         const statusHistoryList = document.getElementById('status-history-list');
-        const prevButton = document.getElementById('status-history-prev');
-        const nextButton = document.getElementById('status-history-next');
         const pageNumbers = document.getElementById('status-history-page-numbers');
 
         statusHistoryList.innerHTML = '';
@@ -330,14 +306,10 @@ async function loadStatusHistory(animalType, tagNumber, page = 1) {
             statusHistoryList.innerHTML = '<tr><td colspan="3">Нет истории изменения статусов</td></tr>';
         }
 
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadStatusHistory(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadStatusHistory(animalType, tagNumber, page + 1);
 
         // Создаём номера страниц
-        const totalPages = Math.ceil(response.count / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadStatusHistory(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count, pageSize: analyticsPageSize,
+            onPage: next => loadStatusHistory(animalType, tagNumber, next)});
 
     } catch (error) {
         console.error('Ошибка загрузки истории статусов:', error);
@@ -350,8 +322,6 @@ async function loadPlaceHistory(animalType, tagNumber, page = 1) {
         const response = await apiRequest(`/animals/${animalType}/${tagNumber}/place_history/?page=${page}&page_size=${analyticsPageSize}`);
         console.log('Ответ API:', response);
         const placeHistoryList = document.getElementById('place-history');
-        const prevButton = document.getElementById('place-history-prev');
-        const nextButton = document.getElementById('place-history-next');
         const pageNumbers = document.getElementById('place-history-page-numbers');
 
         placeHistoryList.innerHTML = '';
@@ -381,14 +351,10 @@ async function loadPlaceHistory(animalType, tagNumber, page = 1) {
             placeHistoryList.innerHTML = '<tr><td colspan="3">Нет истории перемещений</td></tr>';
         }
 
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadPlaceHistory(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadPlaceHistory(animalType, tagNumber, page + 1);
 
         // Создаём номера страниц
-        const totalPages = Math.ceil(response.count / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadPlaceHistory(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count, pageSize: analyticsPageSize,
+            onPage: next => loadPlaceHistory(animalType, tagNumber, next)});
 
     } catch (error) {
         console.error('Ошибка загрузки истории перемещений:', error);
@@ -420,11 +386,9 @@ async function loadNoteHistory(animalType, tagNumber, page = 1) {
     try {
         const response = await apiRequest(`/animals/${animalType}/${tagNumber}/note_history/?page=${page}&page_size=${analyticsPageSize}`);
         const noteHistoryList = document.getElementById('note-history');
-        const prevButton = document.getElementById('note-history-prev');
-        const nextButton = document.getElementById('note-history-next');
         const pageNumbers = document.getElementById('note-history-page-numbers');
 
-        if (!noteHistoryList || !prevButton || !nextButton || !pageNumbers) {
+        if (!noteHistoryList || !pageNumbers) {
             return;
         }
 
@@ -454,13 +418,9 @@ async function loadNoteHistory(animalType, tagNumber, page = 1) {
             noteHistoryList.innerHTML = '<tr><td colspan="3">Нет истории примечаний</td></tr>';
         }
 
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadNoteHistory(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadNoteHistory(animalType, tagNumber, page + 1);
 
-        const totalPages = Math.ceil(response.count / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadNoteHistory(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count, pageSize: analyticsPageSize,
+            onPage: next => loadNoteHistory(animalType, tagNumber, next)});
     } catch (error) {
         console.error('Ошибка загрузки истории примечаний:', error);
     }
@@ -470,11 +430,9 @@ async function loadBodyConditionHistory(animalType, tagNumber, page = 1) {
     try {
         const response = await apiRequest(`/animals/${animalType}/${tagNumber}/body_condition_history/?page=${page}&page_size=${analyticsPageSize}`);
         const historyList = document.getElementById('body-condition-history-list');
-        const prevButton = document.getElementById('body-condition-prev');
-        const nextButton = document.getElementById('body-condition-next');
         const pageNumbers = document.getElementById('body-condition-page-numbers');
 
-        if (!historyList || !prevButton || !nextButton || !pageNumbers) {
+        if (!historyList || !pageNumbers) {
             return;
         }
 
@@ -496,13 +454,10 @@ async function loadBodyConditionHistory(animalType, tagNumber, page = 1) {
             historyList.innerHTML = '<tr><td colspan="4">Нет истории упитанности</td></tr>';
         }
 
-        prevButton.disabled = !response.previous;
-        nextButton.disabled = !response.next;
-        prevButton.onclick = () => loadBodyConditionHistory(animalType, tagNumber, page - 1);
-        nextButton.onclick = () => loadBodyConditionHistory(animalType, tagNumber, page + 1);
 
-        const totalPages = Math.ceil((response.count || records.length) / analyticsPageSize);
-        renderPageNumbers(pageNumbers, page, totalPages, (p) => loadBodyConditionHistory(animalType, tagNumber, p));
+        renderServicePager(pageNumbers, {page, total: response.count ?? records.length,
+            pageSize: Array.isArray(response) ? Math.max(1, records.length) : analyticsPageSize,
+            onPage: next => loadBodyConditionHistory(animalType, tagNumber, next)});
     } catch (error) {
         console.error('Ошибка загрузки истории упитанности:', error);
     }
@@ -561,26 +516,5 @@ function showArchiveMessage(status, date) {
 }
 
 // Функция для рендеринга номеров страниц
-function renderPageNumbers(container, currentPage, totalPages, onPageClick) {
-    container.innerHTML = '';
-    
-    if (totalPages <= 1) return;
-    
-    const maxVisiblePages = 5;
-    let startPage = Math.max(1, currentPage - Math.floor(maxVisiblePages / 2));
-    let endPage = Math.min(totalPages, startPage + maxVisiblePages - 1);
-    
-    if (endPage - startPage < maxVisiblePages - 1) {
-        startPage = Math.max(1, endPage - maxVisiblePages + 1);
-    }
-    
-    for (let i = startPage; i <= endPage; i++) {
-        const pageButton = document.createElement('button');
-        pageButton.textContent = i;
-        pageButton.className = i === currentPage ? 'page-number active' : 'page-number';
-        pageButton.disabled = i === currentPage;
-        pageButton.onclick = () => onPageClick(i);
-        container.appendChild(pageButton);
-    }
-}
+
 

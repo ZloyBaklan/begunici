@@ -154,26 +154,18 @@ async function createCare() {
     }
 }
 
-async function fetchCares(page = 1, searchQuery = "") {
+let listRequest = 0;
+
+async function fetchCares(page = 1, searchQuery = document.getElementById("care-search")?.value || "") {
+    const request = ++listRequest;
     try {
-        const response = await apiRequest(`/veterinary/api/care/?page=1&page_size=200`);
-        let cares = Array.isArray(response) ? response : response.results;
-
-        if (searchQuery && searchQuery.trim()) {
-            const searchLower = searchQuery.toLowerCase();
-            cares = cares.filter(
-                (care) =>
-                    (care.care_type && care.care_type.toLowerCase().includes(searchLower)) ||
-                    (care.care_name && care.care_name.toLowerCase().includes(searchLower)) ||
-                    (care.medication && care.medication.toLowerCase().includes(searchLower)) ||
-                    (care.purpose && care.purpose.toLowerCase().includes(searchLower))
-            );
-        }
-
+        const params = new URLSearchParams({page, page_size: pageSize});
+        if (searchQuery.trim()) params.set("text", searchQuery.trim());
+        const response = await apiRequest(`/veterinary/api/care/?${params}`);
+        if (request !== listRequest) return;
+        if (page === 'last') page = Math.max(1, Math.ceil(response.count / pageSize));
         const startIndex = (page - 1) * pageSize;
-        const endIndex = startIndex + pageSize;
-        const paginatedCares = cares.slice(startIndex, endIndex);
-
+        const paginatedCares = response.results;
         currentPage = page;
 
         const careTable = document.getElementById("care-list");
@@ -220,8 +212,11 @@ async function fetchCares(page = 1, searchQuery = "") {
             careTable.innerHTML = '<tr><td colspan="7" class="text-center">Ветобработки не найдены</td></tr>';
         }
 
-        updateLocalCaresPagination(cares.length, page, searchQuery);
+        updateCaresPagination(response.count, page, searchQuery);
     } catch (error) {
+        if (request !== listRequest) return;
+        if (error.status === 404 && page > 1) return fetchCares('last', searchQuery);
+        document.getElementById('pagination').replaceChildren();
         console.error("Ошибка при загрузке ветобработок:", error);
         const careTable = document.getElementById("care-list");
         careTable.innerHTML = '<tr><td colspan="7" class="text-center text-danger">Ошибка загрузки данных</td></tr>';
@@ -360,49 +355,11 @@ function searchCares(query = null) {
 }
 window.searchCares = searchCares;
 
-function updateLocalCaresPagination(totalItems, currentPage, searchQuery = "") {
-    const pagination = document.getElementById("pagination");
-    if (!pagination) {
-        const paginationDiv = document.createElement("div");
-        paginationDiv.id = "pagination";
-        paginationDiv.className = "mt-3 d-flex justify-content-between align-items-center";
-        document.querySelector(".card-body").appendChild(paginationDiv);
-    }
-
-    const paginationElement = document.getElementById("pagination");
-    paginationElement.innerHTML = "";
-
-    const totalPages = Math.ceil(totalItems / pageSize);
-
-    const leftContainer = document.createElement("div");
-    if (currentPage > 1) {
-        const prevButton = document.createElement("button");
-        prevButton.className = "btn btn-outline-primary btn-sm";
-        prevButton.innerText = "Предыдущая";
-        prevButton.onclick = () => {
-            fetchCares(currentPage - 1, searchQuery);
-        };
-        leftContainer.appendChild(prevButton);
-    }
-
-    const pageInfo = document.createElement("span");
-    pageInfo.className = "text-muted";
-    pageInfo.innerText = `Страница ${currentPage} из ${totalPages} (всего: ${totalItems})`;
-
-    const rightContainer = document.createElement("div");
-    if (currentPage < totalPages) {
-        const nextButton = document.createElement("button");
-        nextButton.className = "btn btn-outline-primary btn-sm";
-        nextButton.innerText = "Следующая";
-        nextButton.onclick = () => {
-            fetchCares(currentPage + 1, searchQuery);
-        };
-        rightContainer.appendChild(nextButton);
-    }
-
-    paginationElement.appendChild(leftContainer);
-    paginationElement.appendChild(pageInfo);
-    paginationElement.appendChild(rightContainer);
+function updateCaresPagination(totalItems, currentPage, searchQuery = "") {
+    renderServicePager(document.getElementById('pagination'), {
+        page: currentPage, total: totalItems, pageSize,
+        onPage: page => fetchCares(page, searchQuery),
+    });
 }
 
 function resetButton() {

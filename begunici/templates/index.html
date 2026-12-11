@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% load static %}
 {% load inventory_tags %}
 {% load feed_tags %}
@@ -8,6 +8,30 @@
 {% block content %}
 <div class="container">
     <h2>Добро пожаловать на ферму Бегуницы</h2>
+    
+    <!-- Навигация -->
+    <div class="navigation-section">
+        <h3>Выберите раздел:</h3>
+        <div class="row g-2">
+            <div class="col-md-6">
+                <a href="{% url 'veterinary:veterinary-management' %}" class="btn btn-outline-primary w-100 py-3">
+                    Управление технической информацией
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a href="{% url 'animals:animals' %}" class="btn btn-outline-primary w-100 py-3">
+                    Управление животными
+                </a>
+            </div>
+            {# Inventory entry follows the user's financial or veterinary role. #}
+            {% inventory_home_button %}
+            {% if user.username == "admin" or user.username == "finans" %}
+            <div class="col-md-6 home-one-c">
+                <a href="{% url 'one_c:index' %}" class="btn btn-outline-primary w-100 py-3">1С</a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
     
     {% if user_permissions.can_view_statistics or user_permissions.can_view_plans %}
     <!-- Статистика -->
@@ -84,7 +108,7 @@
                         <option value="11">Ноябрь</option>
                         <option value="12">Декабрь</option>
                     </select>
-                    <button type="button" class="btn btn-outline-success btn-sm" id="export-plan-btn" onclick="exportPlanParameters()" style="display: none;">Экспорт Excel</button>
+                    <button type="button" class="btn btn-outline-success btn-sm btn-export" id="export-plan-btn" onclick="exportPlanParameters()" style="display: none;">Экспорт Excel</button>
                     <button type="button" class="btn btn-outline-primary btn-sm" id="toggle-plan-parameters-btn" onclick="togglePlanParameters()">
                         Развернуть
                     </button>
@@ -145,25 +169,6 @@
         {% endif %}
     </div>
     {% endif %}
-    
-    <!-- Навигация -->
-    <div class="navigation-section">
-        <h3>Выберите раздел:</h3>
-        <div class="row g-2">
-            <div class="col-md-6">
-                <a href="{% url 'veterinary:veterinary-management' %}" class="btn btn-outline-primary w-100 py-3">
-                    Управление технической информацией
-                </a>
-            </div>
-            <div class="col-md-6">
-                <a href="{% url 'animals:animals' %}" class="btn btn-outline-primary w-100 py-3">
-                    Управление животными
-                </a>
-            </div>
-            {# Inventory entry follows the user's financial or veterinary role. #}
-            {% inventory_home_button %}
-        </div>
-    </div>
     
     <!-- Кнопка бэкапа внизу страницы -->
     <div class="backup-section text-end mt-4">
@@ -1021,17 +1026,6 @@ function toggleExpand(containerId, trigger) {
     padding-bottom: 2rem;
 }
 
-/* Исправление для навигационных ссылок */
-.navigation-section a {
-    color: white !important;
-    text-decoration: none;
-}
-
-.navigation-section a:hover {
-    color: white !important;
-    text-decoration: none;
-}
-
 /* Стили для разворачиваемых секций */
 .expand-section {
     margin-top: 4px;
@@ -1104,8 +1098,8 @@ function toggleExpand(containerId, trigger) {
 }
 
 .statistics-table-card {
-    background: #fff;
-    border: 1px solid #dee2e6;
+    background: var(--paper);
+    border: 1px solid var(--hair);
     border-radius: 6px;
     overflow: hidden;
 }
@@ -1120,15 +1114,15 @@ function toggleExpand(containerId, trigger) {
     justify-content: space-between;
     gap: 10px;
     padding: 8px 10px;
-    background: #fff;
-    border-bottom: 1px solid #dee2e6;
+    background: var(--paper);
+    border-bottom: 1px solid var(--hair);
 }
 
 .statistics-table-header h5 {
     margin: 0;
     font-size: 15px;
     font-weight: 400;
-    color: #212529;
+    color: var(--fg);
 }
 
 .statistics-table-wrapper {
@@ -1140,8 +1134,8 @@ function toggleExpand(containerId, trigger) {
     flex-wrap: wrap;
     gap: 10px;
     padding: 8px 10px;
-    border-bottom: 1px solid #dee2e6;
-    background: #fff;
+    border-bottom: 1px solid var(--hair);
+    background: var(--paper);
 }
 
 .statistics-table-controls label {
@@ -1149,7 +1143,7 @@ function toggleExpand(containerId, trigger) {
     align-items: center;
     gap: 6px;
     margin: 0;
-    color: #495057;
+    color: var(--secondary);
     font-size: 14px;
     font-weight: 400;
 }
@@ -1157,31 +1151,31 @@ function toggleExpand(containerId, trigger) {
 .statistics-table-controls select {
     min-width: 120px;
     padding: 4px 8px;
-    border: 1px solid #ced4da;
+    border: 1px solid var(--button-line);
     border-radius: 4px;
-    background: #fff;
-    color: #212529;
+    background: var(--paper);
+    color: var(--fg);
     font-size: 14px;
 }
 
 .statistics-data-table {
     width: 100%;
     border-collapse: collapse;
-    background: #fff;
+    background: var(--paper);
     font-size: 14px;
     font-weight: 400;
 }
 
 .statistics-data-table th,
 .statistics-data-table td {
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--hair);
     padding: 5px 8px;
     vertical-align: middle;
 }
 
 .statistics-data-table th {
-    background: #f8f9fa;
-    color: #212529;
+    background: var(--quiet);
+    color: var(--fg);
     font-weight: 400;
 }
 
@@ -1196,11 +1190,11 @@ function toggleExpand(containerId, trigger) {
 .statistics-error {
     padding: 16px;
     text-align: center;
-    color: #6c757d;
+    color: var(--secondary);
 }
 
 .statistics-error {
-    color: #dc3545;
+    color: var(--metric-danger-fg);
 }
 
 .plan-parameters-table {
@@ -1208,19 +1202,19 @@ function toggleExpand(containerId, trigger) {
     min-width: 510px;
     table-layout: fixed;
     border-collapse: collapse;
-    background: #fff;
+    background: var(--paper);
 }
 
 .plan-parameters-table th,
 .plan-parameters-table td {
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--hair);
     padding: 8px 10px;
     vertical-align: middle;
 }
 
 .plan-parameters-table th {
-    background: #eef2f6;
-    color: #495057;
+    background: var(--quiet);
+    color: var(--secondary);
     font-weight: 600;
 }
 
@@ -1231,20 +1225,20 @@ function toggleExpand(containerId, trigger) {
 .plan-parameters-table th small { display: block; font-size: .8em; font-weight: 400; }
 .plan-trend { font-size: .85em; font-weight: 700; }
 .plan-parameters-table td.plan-actual-good {
-    background-color: #dff3e6;
-    color: #0f5132;
+    background-color: var(--metric-good-bg);
+    color: var(--metric-good-fg);
     font-weight: 600;
 }
 
 .plan-parameters-table td.plan-actual-warning {
-    background-color: #fff1d6;
-    color: #7a4d00;
+    background-color: var(--metric-warning-bg);
+    color: var(--metric-warning-fg);
     font-weight: 600;
 }
 
 .plan-parameters-table td.plan-actual-danger {
-    background-color: #fde2e2;
-    color: #842029;
+    background-color: var(--metric-danger-bg);
+    color: var(--metric-danger-fg);
     font-weight: 600;
 }
 
@@ -1267,11 +1261,11 @@ function toggleExpand(containerId, trigger) {
 }
 
 .plan-message-success {
-    color: #198754;
+    color: var(--metric-good-fg);
 }
 
 .plan-message-error {
-    color: #dc3545;
+    color: var(--metric-danger-fg);
 }
 
 @media (max-width: 768px) {
@@ -1414,4 +1408,3 @@ function getCookie(name) {
 </script>
 
 {% endblock %}
-

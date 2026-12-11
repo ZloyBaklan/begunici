@@ -48,18 +48,7 @@
                     </div>
 
                     <!-- Пагинация -->
-                    <nav aria-label="Навигация по страницам">
-                        <ul class="pagination justify-content-center" id="pagination">
-                            <!-- Пагинация загружается через JavaScript -->
-                        </ul>
-                    </nav>
-
-                    <!-- Информация о количестве записей -->
-                    <div class="text-center mt-3">
-                        <small class="text-muted" id="recordsInfo">
-                            <!-- Информация загружается через JavaScript -->
-                        </small>
-                    </div>
+                    <div id="pagination"></div>
                 </div>
             </div>
         </div>
@@ -112,7 +101,7 @@ async function loadLogs(page = 1) {
         if (response.ok) {
             displayLogs(data.logs);
             updatePagination(data);
-            updateRecordsInfo(data);
+
             currentPage = page;
         } else {
             console.error('Ошибка загрузки логов:', data.error);
@@ -232,40 +221,12 @@ function toggleLogDetails(logId) {
 }
 
 function updatePagination(data) {
-    const pagination = document.getElementById('pagination');
-    pagination.innerHTML = '';
-    
-    // Кнопка "Предыдущая"
-    if (data.has_previous) {
-        const prevLi = document.createElement('li');
-        prevLi.className = 'page-item';
-        prevLi.innerHTML = `<a class="page-link" href="#" onclick="loadLogs(${data.current_page - 1})">Предыдущая</a>`;
-        pagination.appendChild(prevLi);
-    }
-    
-    // Номера страниц
-    const startPage = Math.max(1, data.current_page - 2);
-    const endPage = Math.min(data.total_pages, data.current_page + 2);
-    
-    for (let i = startPage; i <= endPage; i++) {
-        const li = document.createElement('li');
-        li.className = `page-item ${i === data.current_page ? 'active' : ''}`;
-        li.innerHTML = `<a class="page-link" href="#" onclick="loadLogs(${i})">${i}</a>`;
-        pagination.appendChild(li);
-    }
-    
-    // Кнопка "Следующая"
-    if (data.has_next) {
-        const nextLi = document.createElement('li');
-        nextLi.className = 'page-item';
-        nextLi.innerHTML = `<a class="page-link" href="#" onclick="loadLogs(${data.current_page + 1})">Следующая</a>`;
-        pagination.appendChild(nextLi);
-    }
+    renderServicePager(document.getElementById('pagination'), {
+        page: data.current_page, total: data.total_count, pageSize: 50,
+        onPage: loadLogs,
+    });
 }
 
-function updateRecordsInfo(data) {
-    const info = document.getElementById('recordsInfo');
-    info.textContent = `Показано записей: ${data.logs.length} из ${data.total_count} (страница ${data.current_page} из ${data.total_pages})`;
-}
+
 </script>
 {% endblock %}

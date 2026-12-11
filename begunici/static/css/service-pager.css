@@ -1,0 +1,54 @@
+:is(.internal-page, #changelist-form) .service-pager {
+    display: grid;
+    width: 100%;
+    justify-items: center;
+    gap: 6px;
+    margin-block: 12px;
+}
+:is(.internal-page, #changelist-form) .service-pager .pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+}
+:is(.internal-page, #changelist-form) .service-pager .page-item {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+:is(.internal-page, #changelist-form) .service-pager .page-item .page-link {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    min-width: 36px;
+    min-height: 36px;
+    margin: 0;
+    padding: 4px 9px;
+    border: 1px solid var(--hair);
+    border-radius: 6px;
+    font: 550 14px/1.2 'Segoe UI', sans-serif;
+}
+:is(.internal-page, #changelist-form) .service-pager .pager-gap,
+:is(.internal-page, #changelist-form) .service-pager .pager-count { color: var(--secondary); }
+:is(.internal-page, #changelist-form) .service-pager .pager-count { font-size: 13px; font-variant-numeric: tabular-nums; }
+:is(.internal-page, #changelist-form) .service-pager .pager-compact { display: none; }
+@media (max-width: 650px) {
+    :is(.internal-page, #changelist-form) .service-pager .pager-wide,
+    :is(.internal-page, #changelist-form) .service-pager .pager-word { display: none; }
+    :is(.internal-page, #changelist-form) .service-pager .pager-compact { display: block; }
+    :is(.internal-page, #changelist-form) .service-pager .page-item .page-link { min-width: 36px; min-height: 44px; padding-inline: 6px; }
+}
+
+#changelist-form .service-pager {
+    --hair: var(--border-color);
+    --secondary: var(--body-quiet-color);
+}
+#changelist-form .service-pager li {list-style: none;}
+#changelist-form .service-pager .page-link {box-sizing: border-box; background: var(--body-bg); color: var(--link-fg);}
+#changelist-form .service-pager a.page-link:hover {background: var(--selected-bg);}
+#changelist-form .service-pager [aria-current] {background: var(--button-bg); color: var(--button-fg);}

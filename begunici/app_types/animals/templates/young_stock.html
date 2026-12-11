@@ -89,7 +89,7 @@
                             </div>
                         </div>
                         <div class="col-lg-2">
-                            <button class="btn btn-outline-success w-100" type="button" onclick="exportYoungStock()">Экспорт</button>
+                            <button class="btn btn-outline-success w-100 btn-export" type="button" onclick="exportYoungStock()">Экспорт</button>
                         </div>
                     </div>
                 </div>
@@ -172,7 +172,7 @@
 </style>
 
 <script src="{% static 'js/archive_act_modal.js' %}?v=20261102-clinical"></script>
-<script type="module" src="{% static 'js/young_stock.js' %}?v=all-results"></script>
+<script type="module" src="{% static 'js/young_stock.js' %}?v=all-results-pager2"></script>
 <script>
     function performYoungStockSearch() {
         if (window.fetchYoungStock) {

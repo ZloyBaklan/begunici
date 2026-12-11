@@ -1,0 +1,9 @@
+{% with field_id=field|default:"dorper_percentage" %}
+<label for="{{ field_id }}" class="form-label">{{ label|default:"Кровность по улучшающей породе (Дорпер)" }}:</label>
+<div class="blood-percentage-input">
+    <input type="number" id="{{ field_id }}"{% if not omit_name %} name="{{ field_id }}"{% endif %}
+           class="form-control" min="0" max="100" step="{{ step|default:'0.01' }}"
+           aria-describedby="{{ field_id }}-unit"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}>
+    <span id="{{ field_id }}-unit">%</span>
+</div>
+{% endwith %}

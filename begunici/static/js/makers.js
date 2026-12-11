@@ -251,6 +251,7 @@ async function saveMaker() {
         plemstatus: document.getElementById('plemstatus').value,
         working_condition: document.getElementById('working_condition').value,
         rshn_tag: document.getElementById('rshn_tag').value,
+        breed: document.getElementById('breed').value,
         dorper_percentage: document.getElementById('dorper_percentage').value || null,
         is_manual_dorper: document.getElementById('dorper_percentage').value ? true : false,
         is_reject: Boolean(document.getElementById('is_reject')?.checked),
@@ -374,12 +375,10 @@ async function fetchMakers(page = 1, filters = {}) {
         if (makers) {
             renderMakers(makers);
             // Проверяем, есть ли пагинация в ответе
-            if (response.results && (response.next || response.previous)) {
-                // Используем полную пагинацию если есть next/previous
-                updatePagination(response);
+            if (Array.isArray(response)) {
+                renderServicePager(document.getElementById('pagination'), {page: 1, total: response.length, pageSize: Math.max(1, response.length)});
             } else {
-                // Для неограниченного списка создаем простую пагинацию
-                updateSimpleMakersPagination(makers.length, currentFilters.search);
+                updatePagination(response);
             }
         } else {
             console.error('Некорректный ответ от API:', response);
@@ -410,7 +409,7 @@ function renderMakers(makers, startIndex = null) {
             </td>
             <td>${recordNumber}</td>
             <td><a href="/animals/maker/${maker.tag.tag_number}/info/">${maker.display_name || maker.tag.tag_number}</a></td>
-            <td style="background-color:${maker.animal_status ? maker.animal_status.color : '#FFFFFF'}">
+            <td class="animal-status-cell" style="--animal-status-color:${maker.animal_status ? maker.animal_status.color : '#FFFFFF'}">
                 ${maker.animal_status ? maker.animal_status.status_type : 'Нет статуса'}
             </td>
             <td>${maker.age || 'Нет данных'}</td>
@@ -613,18 +612,7 @@ function resetButton() {
 }
 
 // Функция обновления пагинации для локальной фильтрации
-function updateSimpleMakersPagination(totalItems, searchQuery = '') {
-    const paginationContainer = document.getElementById('pagination');
-    if (!paginationContainer) return;
 
-    // Для неограниченного списка показываем только информацию о количестве
-    paginationContainer.innerHTML = `
-        <div class="pagination-info">
-            <span>Показано: ${totalItems} ${getAnimalWord(totalItems, 'баран-производитель', 'барана-производителя', 'баранов-производителей')}</span>
-            ${searchQuery ? `<span class="search-info">Поиск: "${searchQuery}"</span>` : ''}
-        </div>
-    `;
-}
 
 function getAnimalWord(count, one, few, many) {
     const lastDigit = count % 10;
@@ -643,114 +631,13 @@ function getAnimalWord(count, one, few, many) {
     }
 }
 
-function updateLocalMakersPagination(totalItems, currentPage, searchQuery = '') {
-    const pagination = document.getElementById('pagination');
-    pagination.innerHTML = ''; // Очищаем старую навигацию
-    
-    const totalPages = Math.ceil(totalItems / pageSize);
-    
-    // Создаем контейнер для пагинации с центрированием
-    const paginationContainer = document.createElement('div');
-    paginationContainer.style.display = 'flex';
-    paginationContainer.style.alignItems = 'center';
-    paginationContainer.style.justifyContent = 'center';
-    paginationContainer.style.gap = '15px';
 
-    // Кнопка "Предыдущая" (слева)
-    if (currentPage > 1) {
-        const prevButton = document.createElement('button');
-        prevButton.innerText = 'Предыдущая';
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.onclick = () => {
-            fetchMakers(currentPage - 1, { ...currentFilters, search: searchQuery });
-        };
-        paginationContainer.appendChild(prevButton);
-    } else {
-        // Пустой элемент для сохранения симметрии
-        const emptyDiv = document.createElement('div');
-        emptyDiv.style.width = '80px';
-        paginationContainer.appendChild(emptyDiv);
-    }
-
-    // Информация о странице (по центру)
-    const pageInfo = document.createElement('span');
-    pageInfo.innerText = `Страница ${currentPage} из ${totalPages} (всего: ${totalItems})`;
-    pageInfo.style.fontWeight = '500';
-    pageInfo.style.minWidth = '200px';
-    pageInfo.style.textAlign = 'center';
-    paginationContainer.appendChild(pageInfo);
-
-    // Кнопка "Следующая" (справа)
-    if (currentPage < totalPages) {
-        const nextButton = document.createElement('button');
-        nextButton.innerText = 'Следующая';
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.onclick = () => {
-            fetchMakers(currentPage + 1, { ...currentFilters, search: searchQuery });
-        };
-        paginationContainer.appendChild(nextButton);
-    } else {
-        // Пустой элемент для сохранения симметрии
-        const emptyDiv = document.createElement('div');
-        emptyDiv.style.width = '80px';
-        paginationContainer.appendChild(emptyDiv);
-    }
-
-    pagination.appendChild(paginationContainer);
-}
 
 function updatePagination(response) {
-    const pagination = document.getElementById('pagination');
-    pagination.innerHTML = ''; // Очищаем старую навигацию
-    
-    // Создаем контейнер для пагинации с центрированием
-    const paginationContainer = document.createElement('div');
-    paginationContainer.style.display = 'flex';
-    paginationContainer.style.alignItems = 'center';
-    paginationContainer.style.justifyContent = 'center';
-    paginationContainer.style.gap = '15px';
-
-    // Кнопка "Предыдущая" (слева)
-    if (response.previous) {
-        const prevButton = document.createElement('button');
-        prevButton.innerText = 'Предыдущая';
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.onclick = () => {
-            fetchMakers(currentPage - 1, currentFilters);
-        };
-        paginationContainer.appendChild(prevButton);
-    } else {
-        // Пустой элемент для сохранения симметрии
-        const emptyDiv = document.createElement('div');
-        emptyDiv.style.width = '80px'; // Примерная ширина кнопки
-        paginationContainer.appendChild(emptyDiv);
-    }
-
-    // Информация о странице (по центру)
-    const pageInfo = document.createElement('span');
-    pageInfo.innerText = `Страница ${currentPage}`;
-    pageInfo.style.fontWeight = '500';
-    pageInfo.style.minWidth = '100px';
-    pageInfo.style.textAlign = 'center';
-    paginationContainer.appendChild(pageInfo);
-
-    // Кнопка "Следующая" (справа)
-    if (response.next) {
-        const nextButton = document.createElement('button');
-        nextButton.innerText = 'Следующая';
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.onclick = () => {
-            fetchMakers(currentPage + 1, currentFilters);
-        };
-        paginationContainer.appendChild(nextButton);
-    } else {
-        // Пустой элемент для сохранения симметрии
-        const emptyDiv = document.createElement('div');
-        emptyDiv.style.width = '80px'; // Примерная ширина кнопки
-        paginationContainer.appendChild(emptyDiv);
-    }
-
-    pagination.appendChild(paginationContainer);
+    renderServicePager(document.getElementById('pagination'), {
+        page: currentPage, total: response.count, pageSize,
+        onPage: page => fetchMakers(page, currentFilters),
+    });
 }
 
 async function openArchiveModal() {

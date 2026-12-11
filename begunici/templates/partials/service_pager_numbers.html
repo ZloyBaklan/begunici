@@ -1,0 +1,9 @@
+{% for number in numbers %}
+    {% if number == page.number %}
+        <li class="page-item active {{ size }}"><span class="page-link" aria-current="page">{{ number }}</span></li>
+    {% elif number %}
+        <li class="page-item {{ size }}"><a class="page-link" aria-label="Страница {{ number }}" href="?{% if query %}{{ query }}&amp;{% endif %}{{ page_key }}={{ number }}">{{ number }}</a></li>
+    {% else %}
+        <li class="page-item pager-gap {{ size }}" aria-hidden="true">…</li>
+    {% endif %}
+{% endfor %}

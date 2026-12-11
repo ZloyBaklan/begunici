@@ -1,0 +1,11 @@
+<div class="service-pager">
+    {% if page.has_other_pages %}
+        <nav aria-label="Страницы списка"><ul class="pagination">
+            {% if page.has_previous %}<li class="page-item"><a class="page-link pager-prev" aria-label="Предыдущая" href="?{% if query %}{{ query }}&amp;{% endif %}{{ page_key }}={{ page.previous_page_number }}"><span aria-hidden="true">‹</span><span class="pager-word">Предыдущая</span></a></li>{% endif %}
+            {% include "partials/service_pager_numbers.html" with numbers=wide size="pager-wide" %}
+            {% include "partials/service_pager_numbers.html" with numbers=compact size="pager-compact" %}
+            {% if page.has_next %}<li class="page-item"><a class="page-link pager-next" aria-label="Следующая" href="?{% if query %}{{ query }}&amp;{% endif %}{{ page_key }}={{ page.next_page_number }}"><span class="pager-word">Следующая</span><span aria-hidden="true">›</span></a></li>{% endif %}
+        </ul></nav>
+    {% endif %}
+    <small class="pager-count">Показано {% if page.paginator.count %}{{ page.start_index }}–{{ page.end_index }}{% else %}0{% endif %} из {{ page.paginator.count }}</small>
+</div>

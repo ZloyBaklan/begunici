@@ -20,6 +20,9 @@ from .models import (
     Lambing,
     LambingGroup,
     AnimalBase,
+    AnimalBreed,
+    DORPER_LABEL,
+    IMPROVED_BREED_LABEL,
     AnimalNoteHistory,
     AnimalRejectionHistory,
     SheepBodyConditionRecord,
@@ -403,7 +406,7 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
         list_serializer_class = ArchiveAgeListSerializer
     
     def get_dorper_display(self, obj):
-        """Возвращает отформатированную кровность по основной породе с процентом и звездочкой для ручных значений"""
+        """Форматирует долю дорпера со звездочкой для ручных значений."""
         if obj.dorper_percentage is None:
             return None
         
@@ -631,7 +634,7 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
         """Валидация кровности по основной породе (0-100%)"""
         if value is not None:
             if value < 0 or value > 100:
-                raise serializers.ValidationError("Кровность по основной породе должна быть в диапазоне от 0 до 100%.")
+                raise serializers.ValidationError(f"{DORPER_LABEL} должна быть в диапазоне от 0 до 100%.")
         return value
 
     def validate_date_otbivka(self, value):
@@ -922,6 +925,9 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
             new_place_name = validated_data['place'].sheepfold
             changes.append(f"Место: {old_place_name} → {new_place_name}")
 
+        if "breed" in validated_data and validated_data["breed"] != instance.breed:
+            changes.append(f"Порода: {instance.get_breed_display()} → {AnimalBreed(validated_data['breed']).label}")
+
         if (
             "dorper_percentage" in validated_data
             or "is_manual_dorper" in validated_data
@@ -933,7 +939,7 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
 
             if old_dorper != new_dorper or old_is_manual != new_is_manual:
                 changes.append(
-                    "Кровность по основной породе: "
+                    f"{DORPER_LABEL}: "
                     f"{self._format_dorper_log_value(old_dorper, old_is_manual)} → "
                     f"{self._format_dorper_log_value(new_dorper, new_is_manual)}"
                 )
@@ -944,7 +950,7 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
             if old_value != new_value:
                 old_display = self._format_improving_breed_percentage(old_value) or "Не указано"
                 new_display = self._format_improving_breed_percentage(new_value) or "Не указано"
-                changes.append(f"Кровность по улучшающей породе: {old_display} → {new_display}")
+                changes.append(f"{IMPROVED_BREED_LABEL}: {old_display} → {new_display}")
 
         # Проверяем изменение бирки
         new_tag = validated_data.get("tag", None)

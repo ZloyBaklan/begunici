@@ -1,0 +1,183 @@
+/* Imported service styles contain unlayered !important hover declarations.
+   The paired foreground and background here win together, including on touch. */
+:root {
+  --button-line: #8997a2;
+  --button-line-hover: #647684;
+  --primary-fill: #354957;
+  --primary-ink: #fff;
+  --primary-hover: #2b3d49;
+  --primary-down: #21313c;
+  --export-ink: #21573d;
+  --export-fill: #e8f3ec;
+  --export-line: #76a086;
+  --export-hover: #d7eadd;
+  --export-down: #c6dfcf;
+  --import-ink: #534675;
+  --import-fill: #f0edf7;
+  --import-line: #9688ae;
+  --import-hover: #e6e0f0;
+  --import-down: #dbd3e8;
+  --focus-ring: #2257a1;
+  --button-danger: #962e38;
+  --button-danger-ink: #fff;
+  --button-danger-hover: #77232d;
+}
+:root[data-mode="dark"] {
+  --button-line: #687077;
+  --button-line-hover: #939ca4;
+  --primary-fill: #bac6ce;
+  --primary-ink: #172028;
+  --primary-hover: #cdd7de;
+  --primary-down: #a7b6c1;
+  --export-ink: #c5e3ce;
+  --export-fill: #24352c;
+  --export-line: #62846e;
+  --export-hover: #304337;
+  --export-down: #394e41;
+  --import-ink: #e0d6ed;
+  --import-fill: #322e3d;
+  --import-line: #827392;
+  --import-hover: #40394c;
+  --import-down: #4b4358;
+  --focus-ring: #b0c4e3;
+  --button-danger: #494949;
+  --button-danger-ink: #fff;
+  --button-danger-hover: #555;
+}
+@layer control-states {
+  :where(a,button,summary,[role=button],input[type=button],input[type=submit],input[type=reset]){transition:none!important}
+  :where(main a[href]:not(.btn,.nav-link,.page-link,.barn-selector-card,.order-link):hover){color:var(--accent)!important}
+  .feed-calendar-grid a{color:var(--accent)!important;background-color:var(--paper)!important;border-color:var(--hair)!important}
+  .feed-calendar-grid a[aria-current]{background-color:var(--accent)!important;color:var(--on)!important}
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"], .btn,
+         .page-link, .nav-link, .order-link, .barn-selector-card, [role="button"], summary) {
+    --control-fg: var(--fg);
+    --control-bg: var(--paper);
+    --control-line: var(--button-line);
+    --control-hover-fg: var(--fg);
+    --control-hover-bg: var(--quiet);
+    --control-down-fg: var(--fg);
+    --control-down-bg: var(--tint);
+    color: var(--control-fg) !important;
+    background-color: var(--control-bg) !important;
+    border-color: var(--control-line) !important;
+    filter: none !important;
+  }
+  :where(.btn-outline-primary,.btn-outline-success,.btn-link,.page-link,.nav-link) {--control-fg: var(--accent)}
+  :where(.btn-primary,.btn-success,.btn-info,.btn-dark,.order-link:not(.order-link-secondary),
+         .mobile-list-column .input-group > .btn:first-of-type, .page-item.active > .page-link){
+    --control-bg: var(--primary-fill);
+    --control-line: var(--primary-fill);
+    --control-fg: var(--primary-ink);
+    --control-hover-fg: var(--primary-ink);
+    --control-hover-bg: var(--primary-hover);
+    --control-down-fg: var(--primary-ink);
+    --control-down-bg: var(--primary-down);
+  }
+  :where(.btn-danger){--control-fg:var(--button-danger-ink);--control-bg:var(--button-danger);--control-hover-fg:var(--button-danger-ink);--control-hover-bg:var(--button-danger-hover);--control-down-fg:var(--button-danger-ink);--control-down-bg:var(--button-danger-hover)}
+  :where(.btn-warning,.btn-outline-warning){--control-fg:var(--warn);--control-bg:var(--wash)}
+  :where(.active.barn-selector-card,.active.nav-link,.toggle-btn.active,.btn[aria-pressed=true]){
+    --control-line:var(--accent);--control-fg:var(--accent);--control-bg:var(--tint);
+  }
+  :where(.theme-picker button,.internal-header-nav a,.public-nav a,summary:not(.btn)){
+    --control-bg:transparent;--control-fg:var(--secondary);
+    --control-hover-fg:var(--accent);--control-hover-bg:transparent;
+    --control-down-fg:var(--accent);--control-down-bg:var(--tint);
+  }
+  :where(.internal-header-nav a,.public-nav a,.internal-header-nav a:visited,.public-nav a:visited){
+    color:var(--control-fg)!important;background-color:var(--control-bg)!important;
+  }
+  :where(.theme-picker [aria-pressed=true]){
+    --control-bg:var(--paper);--control-fg:var(--fg);--control-line:var(--hair);
+    --control-hover-bg:var(--paper);
+  }
+  :where(.theme-picker [aria-pressed=false]){--control-line:transparent}
+  :where(.navigation-section .btn, .choice-grid .btn, .animal-directories .btn, #animal-management-links .btn) {
+    --control-bg: var(--choice-bg);
+    --control-fg: var(--fg);
+    --control-line: var(--button-line);
+    --control-hover-bg: var(--choice-hover);
+    --control-hover-fg: var(--fg);
+    --control-down-bg: var(--tint);
+    --control-down-fg: var(--fg);
+  }
+  #animal-management-links .btn {
+    --control-bg: #eaf3fa;
+    --control-fg: #294d6a;
+    --control-line: #9ab5c9;
+    --control-hover-bg: #dcebf6;
+    --control-hover-fg: #203f57;
+    --control-hover-line: #658ba6;
+    --control-down-bg: #cddfeb;
+    --control-down-fg: #203f57;
+  }
+  :root[data-mode=dark] #animal-management-links .btn {
+    --control-bg: #25323c;
+    --control-fg: #c9dfee;
+    --control-line: #526d80;
+    --control-hover-bg: #304351;
+    --control-hover-fg: #edf5fa;
+    --control-hover-line: #819eaf;
+    --control-down-bg: #384f60;
+    --control-down-fg: #edf5fa;
+  }
+  .btn-export {
+    --control-fg: var(--export-ink);
+    --control-bg: var(--export-fill);
+    --control-line: var(--export-line);
+    --control-hover-fg: var(--export-ink);
+    --control-hover-bg: var(--export-hover);
+    --control-down-fg: var(--export-ink);
+    --control-down-bg: var(--export-down);
+    --control-hover-line: var(--export-ink);
+  }
+  .btn-import {
+    --control-fg: var(--import-ink);
+    --control-bg: var(--import-fill);
+    --control-line: var(--import-line);
+    --control-hover-fg: var(--import-ink);
+    --control-hover-bg: var(--import-hover);
+    --control-down-fg: var(--import-ink);
+    --control-down-bg: var(--import-down);
+    --control-hover-line: var(--import-ink);
+  }
+  .internal-header-nav a {
+    --control-down-bg: transparent;
+    --control-down-fg: var(--fg);
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(.internal-header-nav,.public-nav) a[aria-current=page]{--control-fg:var(--accent)}
+  :where(.btn,.nav-link,.page-link,.order-link,.barn-selector-card,button,[role=button]) :where(span,i,svg,small,strong) {
+    color:inherit!important;
+  }
+  .btn-close {
+    color:var(--fg)!important;
+    background-color:transparent!important;
+    background-image:none!important;
+    opacity:1!important;
+  }
+  .barn-selector-card :where(h3,.barn-stats){color:inherit!important}
+  .barn-selector-card:hover{box-shadow:var(--shadow)!important;transform:none!important}
+  .btn-close::before {content:'×';display:grid;place-items:center;font:22px/1 'Segoe UI',sans-serif;color:currentColor}
+  @media (hover:hover) and (pointer:fine) {
+    :where(:root:not([data-pointer=touch])) .feed-calendar-grid a:not([aria-current]):hover{background-color:var(--tint)!important}
+    :where(:root:not([data-pointer=touch])) :where(button,input[type="button"],input[type="submit"],input[type="reset"],.btn,.nav-link,.page-link,
+           .order-link,.barn-selector-card,[role="button"],summary,.internal-header-nav a,.public-nav a):hover {
+      color:var(--control-hover-fg)!important;
+      background-color:var(--control-hover-bg)!important;
+      border-color:var(--control-hover-line,var(--button-line-hover))!important;
+    }
+    :where(:root:not([data-pointer=touch])) .internal-header-nav a:hover::after { opacity:1; }
+  }
+  :where(button,input[type="button"],input[type="submit"],input[type="reset"],.btn,.nav-link,.page-link,
+         .order-link,.barn-selector-card,[role="button"],summary,.internal-header-nav a,.public-nav a):active {
+    color:var(--control-down-fg)!important;background-color:var(--control-down-bg)!important;border-color:var(--control-hover-line,var(--button-line-hover))!important;
+  }
+  :where(button,input[type="button"],input[type="submit"],input[type="reset"],.btn,.nav-link,.page-link,.barn-selector-card):is(:disabled,.disabled,[aria-disabled=true],[aria-busy=true]),
+  .page-item.disabled .page-link {
+    color:var(--secondary)!important;background-color:var(--quiet)!important;border-color:var(--hair)!important;opacity:1!important;
+  }
+  :where(a,button,input,textarea,select,summary,[tabindex]):focus-visible{
+    outline:2px solid var(--focus-ring)!important;outline-offset:2px!important;
+  }
+}

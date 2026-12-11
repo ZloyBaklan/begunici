@@ -1,4 +1,4 @@
-﻿import { apiRequest, formatDateToOutput } from "./utils.js";
+import { apiRequest, formatDateToOutput } from "./utils.js";
 
 const pageSize = 10;
 let currentPage = 1;
@@ -133,7 +133,7 @@ function displayArchive(data) {
             <td>${recordNumber}</td>
             <td>${animalInfo.label}</td>
             <td><a href="${animalInfo.detailUrl}">${animal.display_name || tagNumber}</a></td>
-            <td style="background-color:${statusColor}">${status}</td>
+            <td class="animal-status-cell" style="--animal-status-color:${statusColor}">${status}</td>
             ${buildMotherCell(animal)}
             <td>${archivedDate}</td>
             <td>${age}</td>
@@ -157,51 +157,10 @@ function getAnimalNameByType(animalType) {
 }
 
 function updateArchivePagination(response) {
-    const pagination = document.getElementById("pagination");
-    if (!pagination) return;
-
-    pagination.innerHTML = "";
-
-    const paginationContainer = document.createElement("div");
-    paginationContainer.style.display = "flex";
-    paginationContainer.style.alignItems = "center";
-    paginationContainer.style.justifyContent = "center";
-    paginationContainer.style.gap = "15px";
-
-    if (response.previous) {
-        const prevButton = document.createElement("button");
-        prevButton.innerText = "Предыдущая";
-        prevButton.className = "btn btn-outline-primary btn-sm";
-        prevButton.onclick = () => fetchArchive(currentPage - 1);
-        paginationContainer.appendChild(prevButton);
-    } else {
-        const emptyLeft = document.createElement("div");
-        emptyLeft.style.width = "100px";
-        paginationContainer.appendChild(emptyLeft);
-    }
-
-    const urlParams = getUrlParams();
-    const animalType = urlParams.get("type") || "";
-    const pageInfo = document.createElement("span");
-    pageInfo.innerText = `Страница ${currentPage} (всего: ${response.count} ${getAnimalNameByType(animalType)})`;
-    pageInfo.style.fontWeight = "500";
-    pageInfo.style.minWidth = "260px";
-    pageInfo.style.textAlign = "center";
-    paginationContainer.appendChild(pageInfo);
-
-    if (response.next) {
-        const nextButton = document.createElement("button");
-        nextButton.innerText = "Следующая";
-        nextButton.className = "btn btn-outline-primary btn-sm";
-        nextButton.onclick = () => fetchArchive(currentPage + 1);
-        paginationContainer.appendChild(nextButton);
-    } else {
-        const emptyRight = document.createElement("div");
-        emptyRight.style.width = "100px";
-        paginationContainer.appendChild(emptyRight);
-    }
-
-    pagination.appendChild(paginationContainer);
+    renderServicePager(document.getElementById('pagination'), {
+        page: response.page ?? currentPage, total: response.count, pageSize,
+        onPage: fetchArchive,
+    });
 }
 
 async function loadArchiveStatuses() {

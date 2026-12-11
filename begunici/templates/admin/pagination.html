@@ -1,0 +1,9 @@
+{% load i18n service_paging static %}
+{% if cl.show_all and cl.can_show_all %}
+    <div class="service-pager"><small class="pager-count">Показано {% if cl.result_count %}1–{{ cl.result_count }}{% else %}0{% endif %} из {{ cl.result_count }}</small></div>
+{% else %}
+    {% admin_service_pager cl %}
+{% endif %}
+{% if show_all_url %}<a href="{{ show_all_url }}" class="showall">{% translate 'Show all' %}</a>{% endif %}
+{% if cl.formset and cl.result_count %}<input type="submit" name="_save" class="default" value="{% translate 'Save' %}">{% endif %}
+<script defer src="{% static 'js/admin-pager-selection.js' %}"></script>

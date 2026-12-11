@@ -36,15 +36,7 @@ document.addEventListener("DOMContentLoaded", () => {
         cell.textContent = message;
     }
 
-    function pageButton(label, page) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn btn-outline-primary btn-sm";
-        button.textContent = label;
-        button.disabled = page == null;
-        button.addEventListener("click", () => loadActs(page));
-        return button;
-    }
+
 
     async function loadActs(page = 1) {
         const currentRequest = ++requestId;
@@ -78,12 +70,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 link.textContent = "Скачать акт";
                 row.insertCell().appendChild(link);
             });
-            if (response.count) {
-                const info = document.createElement("span");
-                info.textContent = `Страница ${response.page} (всего: ${response.count})`;
-                pagination.append(pageButton("Предыдущая", response.previous), info,
-                    pageButton("Следующая", response.next));
-            }
+            renderServicePager(pagination, {page: response.page, total: response.count, pageSize: 10, onPage: loadActs});
             if (response.unknown_date_count) {
                 warning.textContent = `Есть записи брака без известной даты: ${response.unknown_date_count}. В акты они пока не включены.`;
                 warning.hidden = false;

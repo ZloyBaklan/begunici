@@ -4,12 +4,6 @@
 
 {% block content %}
 <style>
-    .lambing-treatment-missing > td {
-        --bs-table-bg: #fff1f1;
-        --bs-table-striped-bg: #fff1f1;
-        --bs-table-accent-bg: transparent;
-        background-color: #fff1f1 !important;
-    }
     #completeLambingModal .early-failure-check,
     #completeLambingModal .unsuccessful-insemination-check {
         text-align: left;
@@ -144,7 +138,7 @@
                         <button type="button" class="btn btn-warning w-100" onclick="checkKinship()" id="check-kinship-btn" disabled>
                             Проверить родство
                         </button>
-                        <button type="button" class="btn btn-success w-100 mt-2" onclick="exportKinshipPairsToExcel()" id="export-kinship-btn" disabled>
+                        <button type="button" class="btn btn-success w-100 mt-2 btn-export" onclick="exportKinshipPairsToExcel()" id="export-kinship-btn" disabled>
                             Экспорт в Excel
                         </button>
                         
@@ -175,7 +169,7 @@
                     <h5>Импорт</h5>
                 </div>
                 <div class="card-body">
-                    <a href="/animals/api/import/group/template/" class="btn btn-outline-success w-100 mb-3">
+                    <a href="/animals/api/import/group/template/" class="btn btn-outline-success w-100 mb-3 btn-export">
                         Скачать шаблон
                     </a>
                     <div class="mb-3">
@@ -183,10 +177,10 @@
                         <input type="file" class="form-control" id="group-import-file" accept=".xlsx,.xls">
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="button" class="btn btn-primary" onclick="previewGroupImport()">
+                        <button type="button" class="btn btn-primary btn-import" onclick="previewGroupImport()">
                             Прочитать файл
                         </button>
-                        <button type="button" class="btn btn-success" id="group-import-confirm-btn" onclick="confirmGroupImport()" disabled>
+                        <button type="button" class="btn btn-success btn-import" id="group-import-confirm-btn" onclick="confirmGroupImport()" disabled>
                             Подтвердить
                         </button>
                     </div>
@@ -212,7 +206,7 @@
                         <div class="col-md-4 d-flex align-items-end lambing-filter-actions">
                             <button type="button" class="btn btn-primary" onclick="applyGroupFilter()">Применить</button>
                             <button type="button" class="btn btn-secondary" onclick="clearGroupFilter()">Сбросить</button>
-                            <button type="button" class="btn btn-success" onclick="exportGroupsToExcel()">Экспорт</button>
+                            <button type="button" class="btn btn-success btn-export" onclick="exportGroupsToExcel()">Экспорт</button>
                         </div>
                     </div>
                     <div class="row mt-3">
@@ -249,12 +243,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div id="groups-pagination" class="mt-3">
-                        <nav aria-label="Пагинация групп">
-                            <ul class="pagination pagination-sm justify-content-center" id="groups-pagination-list"></ul>
-                        </nav>
-                        <div class="text-center text-muted small" id="groups-pagination-info"></div>
-                    </div>
+                    <div id="groups-pagination" class="mt-3"></div>
                 </div>
             </div>
         </div>
@@ -278,7 +267,7 @@
                         <div class="col-md-4 d-flex align-items-end lambing-filter-actions">
                             <button type="button" class="btn btn-primary" onclick="applyDateFilter()">Применить</button>
                             <button type="button" class="btn btn-secondary" onclick="clearDateFilter()">Сбросить</button>
-                            <button type="button" class="btn btn-success" onclick="exportLambingsToExcel()">Экспорт</button>
+                            <button type="button" class="btn btn-success btn-export" onclick="exportLambingsToExcel()">Экспорт</button>
                         </div>
                     </div>
                     <div class="row mt-3">
@@ -333,16 +322,7 @@
                     </div>
                     
                     <!-- Пагинация -->
-                    <div id="pagination" class="mt-3">
-                        <nav aria-label="Пагинация окотов">
-                            <ul class="pagination pagination-sm justify-content-center" id="pagination-list">
-                                <!-- Пагинация будет добавлена через JavaScript -->
-                            </ul>
-                        </nav>
-                        <div class="text-center text-muted small" id="pagination-info">
-                            <!-- Информация о странице будет добавлена через JavaScript -->
-                        </div>
-                    </div>
+                    <div id="pagination" class="mt-3"></div>
                 </div>
             </div>
     </div>
@@ -905,7 +885,7 @@
 }
 </style>
 
-<script type="module" src="{% static 'js/lambings_management.js' %}?v=20261101-ram-date"></script>
+<script type="module" src="{% static 'js/lambings_management.js' %}?v=20261210-group-colors-pager2"></script>
 <script src="{% static 'js/genealogy_export.js' %}?v=2"></script>
 {% endblock %}
 

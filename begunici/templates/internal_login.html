@@ -42,8 +42,10 @@
         }
     </style>
     <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=1">
+    {% include "partials/appearance_head.html" %}
 </head>
 <body class="login-page">
+    {% include "partials/theme_picker.html" %}
     <div class="login-card">
         <img class="logo" src="{% static 'img/logo.png' %}" alt="Logo">
         <h1 class="h4 title">Вход во внутреннюю часть</h1>

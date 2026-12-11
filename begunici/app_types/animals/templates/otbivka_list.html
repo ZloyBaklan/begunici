@@ -53,7 +53,7 @@
                     <h5 class="card-title mb-0">Импорт</h5>
                 </div>
                 <div class="card-body">
-                    <a href="/animals/api/import/otbivka/template/" class="btn btn-outline-success w-100 mb-3">
+                    <a href="/animals/api/import/otbivka/template/" class="btn btn-outline-success w-100 mb-3 btn-export">
                         Скачать шаблон
                     </a>
                     <div class="mb-3">
@@ -61,10 +61,10 @@
                         <input type="file" class="form-control" id="otbivka-import-file" accept=".xlsx,.xls">
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="button" class="btn btn-primary" onclick="previewOtbivkaImport()">
+                        <button type="button" class="btn btn-primary btn-import" onclick="previewOtbivkaImport()">
                             Прочитать файл
                         </button>
-                        <button type="button" class="btn btn-success" id="otbivka-import-confirm-btn" onclick="confirmOtbivkaImport()" disabled>
+                        <button type="button" class="btn btn-success btn-import" id="otbivka-import-confirm-btn" onclick="confirmOtbivkaImport()" disabled>
                             Подтвердить
                         </button>
                     </div>
@@ -99,7 +99,7 @@
                             </button>
                         </div>
                         <div class="col-xl-2 col-lg-3 d-flex align-items-end">
-                            <button type="button" class="btn btn-success w-100" onclick="exportOtbivkaToExcel()">
+                            <button type="button" class="btn btn-success w-100 btn-export" onclick="exportOtbivkaToExcel()">
                                 Экспорт
                             </button>
                         </div>
@@ -203,6 +203,6 @@
 </style>
 
 <!-- Подключение скриптов -->
-<script type="module" src="{% static 'js/otbivka.js' %}"></script>
+<script type="module" src="{% static 'js/otbivka.js' %}?v=pager2"></script>
 
 {% endblock %}

@@ -697,73 +697,10 @@ async function confirmGroupFather() {
 }
 
 function updateGroupsPagination(response) {
-    const paginationList = document.getElementById('groups-pagination-list');
-    const paginationInfo = document.getElementById('groups-pagination-info');
-
-    paginationList.innerHTML = '';
-    paginationInfo.innerHTML = '';
-
-    if (!response.count) {
-        return;
-    }
-
-    const totalPages = Math.ceil(response.count / pageSize);
-    const currentPageNum = groupsCurrentPage;
-
-    if (response.previous) {
-        const prevItem = document.createElement('li');
-        prevItem.className = 'page-item';
-        prevItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changeGroupsPage(${currentPageNum - 1})">‹</a>`;
-        paginationList.appendChild(prevItem);
-    }
-
-    const startPage = Math.max(1, currentPageNum - 2);
-    const endPage = Math.min(totalPages, currentPageNum + 2);
-
-    if (startPage > 1) {
-        const firstItem = document.createElement('li');
-        firstItem.className = 'page-item';
-        firstItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changeGroupsPage(1)">1</a>`;
-        paginationList.appendChild(firstItem);
-        if (startPage > 2) {
-            const dotsItem = document.createElement('li');
-            dotsItem.className = 'page-item disabled';
-            dotsItem.innerHTML = `<span class="page-link">...</span>`;
-            paginationList.appendChild(dotsItem);
-        }
-    }
-
-    for (let i = startPage; i <= endPage; i++) {
-        const pageItem = document.createElement('li');
-        pageItem.className = `page-item ${i === currentPageNum ? 'active' : ''}`;
-        pageItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changeGroupsPage(${i})">${i}</a>`;
-        paginationList.appendChild(pageItem);
-    }
-
-    if (endPage < totalPages) {
-        if (endPage < totalPages - 1) {
-            const dotsItem = document.createElement('li');
-            dotsItem.className = 'page-item disabled';
-            dotsItem.innerHTML = `<span class="page-link">...</span>`;
-            paginationList.appendChild(dotsItem);
-        }
-
-        const lastItem = document.createElement('li');
-        lastItem.className = 'page-item';
-        lastItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changeGroupsPage(${totalPages})">${totalPages}</a>`;
-        paginationList.appendChild(lastItem);
-    }
-
-    if (response.next) {
-        const nextItem = document.createElement('li');
-        nextItem.className = 'page-item';
-        nextItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changeGroupsPage(${currentPageNum + 1})">›</a>`;
-        paginationList.appendChild(nextItem);
-    }
-
-    const startItem = (currentPageNum - 1) * pageSize + 1;
-    const endItem = Math.min(currentPageNum * pageSize, response.count);
-    paginationInfo.innerHTML = `Показано ${startItem}-${endItem} из ${response.count} групп`;
+    renderServicePager(document.getElementById('groups-pagination'), {
+        page: groupsCurrentPage, total: response.count, pageSize,
+        onPage: changeGroupsPage,
+    });
 }
 
 function changeGroupsPage(page) {
@@ -1263,85 +1200,15 @@ function createAnimalLink(tagNumber, animalType, isFound = true, displayName = n
     // Используем displayName если передан, иначе tagNumber
     const linkText = displayName || tagNumber;
     
-    return `<a href="${url}" style="color: #007bff; text-decoration: underline; font-weight: bold;">${linkText}</a> (${displayType})`;
+    return `<a href="${url}" class="lambing-animal-link">${linkText}</a> (${displayType})`;
 }
 
 // Обновление пагинации
 function updatePagination(response) {
-    const paginationList = document.getElementById('pagination-list');
-    const paginationInfo = document.getElementById('pagination-info');
-    
-    paginationList.innerHTML = '';
-    paginationInfo.innerHTML = '';
-
-    if (!response.count) {
-        return;
-    }
-
-    const totalPages = Math.ceil(response.count / pageSize);
-    const currentPageNum = currentPage;
-
-    // Кнопка "Предыдущая"
-    if (response.previous) {
-        const prevItem = document.createElement('li');
-        prevItem.className = 'page-item';
-        prevItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changePage(${currentPageNum - 1})">‹</a>`;
-        paginationList.appendChild(prevItem);
-    }
-
-    // Номера страниц
-    const startPage = Math.max(1, currentPageNum - 2);
-    const endPage = Math.min(totalPages, currentPageNum + 2);
-
-    // Показываем первую страницу и многоточие, если нужно
-    if (startPage > 1) {
-        const firstItem = document.createElement('li');
-        firstItem.className = 'page-item';
-        firstItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changePage(1)">1</a>`;
-        paginationList.appendChild(firstItem);
-        
-        if (startPage > 2) {
-            const dotsItem = document.createElement('li');
-            dotsItem.className = 'page-item disabled';
-            dotsItem.innerHTML = `<span class="page-link">...</span>`;
-            paginationList.appendChild(dotsItem);
-        }
-    }
-
-    for (let i = startPage; i <= endPage; i++) {
-        const pageItem = document.createElement('li');
-        pageItem.className = `page-item ${i === currentPageNum ? 'active' : ''}`;
-        pageItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changePage(${i})">${i}</a>`;
-        paginationList.appendChild(pageItem);
-    }
-
-    // Показываем многоточие и последнюю страницу, если нужно
-    if (endPage < totalPages) {
-        if (endPage < totalPages - 1) {
-            const dotsItem = document.createElement('li');
-            dotsItem.className = 'page-item disabled';
-            dotsItem.innerHTML = `<span class="page-link">...</span>`;
-            paginationList.appendChild(dotsItem);
-        }
-        
-        const lastItem = document.createElement('li');
-        lastItem.className = 'page-item';
-        lastItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changePage(${totalPages})">${totalPages}</a>`;
-        paginationList.appendChild(lastItem);
-    }
-
-    // Кнопка "Следующая"
-    if (response.next) {
-        const nextItem = document.createElement('li');
-        nextItem.className = 'page-item';
-        nextItem.innerHTML = `<a class="page-link" href="javascript:void(0)" onclick="changePage(${currentPageNum + 1})">›</a>`;
-        paginationList.appendChild(nextItem);
-    }
-
-    // Информация о странице
-    const startItem = (currentPageNum - 1) * pageSize + 1;
-    const endItem = Math.min(currentPageNum * pageSize, response.count);
-    paginationInfo.innerHTML = `Показано ${startItem}-${endItem} из ${response.count} случек`;
+    renderServicePager(document.getElementById('pagination'), {
+        page: currentPage, total: response.count, pageSize,
+        onPage: changePage,
+    });
 }
 
 // Смена страницы

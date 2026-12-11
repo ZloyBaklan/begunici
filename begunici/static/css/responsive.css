@@ -49,16 +49,6 @@
         min-height: 44px;
     }
 
-    .internal-page .internal-header-divider {
-        display: none;
-    }
-
-    .internal-page .internal-header-user {
-        flex: 1 0 100%;
-        order: -1;
-        overflow-wrap: anywhere;
-    }
-
     .public-page .hero-content {
         padding: 24px 20px 132px;
     }
@@ -178,31 +168,6 @@
     .internal-page .mobile-animal-table-common thead th:nth-child(4) {
         z-index: 2;
         background-color: #f8f9fa;
-    }
-
-    /* У пагинации нет пустых фиксированных отступов на телефоне. */
-    .internal-page #pagination,
-    .internal-page #pagination > div {
-        flex-wrap: wrap;
-        width: 100%;
-        gap: 8px !important;
-    }
-
-    .internal-page #pagination > div > div:empty {
-        display: none;
-    }
-
-    .internal-page #pagination > div > span {
-        flex: 1 0 100%;
-        min-width: 0 !important;
-        margin: 0 !important;
-        padding: 0 4px;
-        overflow-wrap: anywhere;
-        text-align: center;
-    }
-
-    .internal-page #pagination > div > button {
-        max-width: 100%;
     }
 
     .internal-page .pagination-container {

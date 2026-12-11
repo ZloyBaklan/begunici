@@ -42,7 +42,7 @@ from .vet_serializers import (
     PlaceSerializer,
     PlaceMovementSerializer,
 )
-from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES
+from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES, DORPER_EXPORT_LABEL
 from begunici.app_types.animals.age_utils import age_months_for_export
 from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.animals.status_logic import get_allowed_active_status_names_for_animal_type
@@ -268,7 +268,7 @@ def export_place_map_excel(request):
         "Статус",
         "Возраст (мес)",
         "Овчарня",
-        "Кровность по основной породе",
+        DORPER_EXPORT_LABEL,
         "Назначение",
         "Живой вес (кг)",
         "Дата взвешивания",
@@ -687,6 +687,13 @@ class PlaceViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get("search", "").strip()
         if search:
             queryset = queryset.filter(_build_text_case_variants_filter("sheepfold", search))
+        barn = self.request.query_params.get("barn", "").strip()
+        section = self.request.query_params.get("section", "").strip()
+        if barn or section:
+            if any(value and not value.isdecimal() for value in (barn, section)):
+                return queryset.none()
+            pattern = rf"Овчарня {barn or '[0-9]+'} Отсек {section or '[0-9]+'}([^0-9]|$)"
+            queryset = queryset.filter(sheepfold__regex=pattern)
         return queryset
 
     def list(self, request, *args, **kwargs):
@@ -718,6 +725,16 @@ class VeterinaryCareViewSet(viewsets.ModelViewSet):
     pagination_class = StandardResultsSetPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     search_fields = ["care_type", "care_name", "medication", "purpose"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        text = self.request.query_params.get("text", "").strip()
+        if text:
+            condition = Q()
+            for field in self.search_fields:
+                condition |= _build_text_case_variants_filter(field, text)
+            queryset = queryset.filter(condition)
+        return queryset
 
 
 class VeterinaryViewSet(viewsets.ModelViewSet):

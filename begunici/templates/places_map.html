@@ -18,7 +18,7 @@
             >
                 Нормы содержания
             </button>
-            <button type="button" class="btn btn-outline-primary" onclick="openPlaceImportModal()">
+            <button type="button" class="btn btn-outline-primary btn-import" onclick="openPlaceImportModal()">
                 Импорт
             </button>
             <button
@@ -227,7 +227,7 @@
                 <input type="checkbox" id="show-empty-sections-checkbox">
                 Показать пустые отсеки
             </label>
-            <button type="button" class="btn btn-outline-success barn-export-button" onclick="openPlaceMapExportModal()">
+            <button type="button" class="btn btn-outline-success barn-export-button btn-export" onclick="openPlaceMapExportModal()">
                 Экспорт
             </button>
         </div>
@@ -347,7 +347,7 @@
             <h2>Импорт перемещений</h2>
 
             <div class="import-card">
-                <a href="/animals/api/import/place/template/" class="btn btn-outline-success w-100 mb-3">
+                <a href="/animals/api/import/place/template/" class="btn btn-outline-success w-100 mb-3 btn-export">
                     Скачать шаблон
                 </a>
 
@@ -357,10 +357,10 @@
                 </div>
 
                 <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary" onclick="previewPlaceImport()">
+                    <button type="button" class="btn btn-primary btn-import" onclick="previewPlaceImport()">
                         Проверить
                     </button>
-                    <button type="button" class="btn btn-success" id="place-import-confirm-btn" onclick="confirmPlaceImport()" disabled>
+                    <button type="button" class="btn btn-success btn-import" id="place-import-confirm-btn" onclick="confirmPlaceImport()" disabled>
                         Подтвердить
                     </button>
                 </div>
@@ -419,7 +419,7 @@
             </div>
 
             <div class="modal-actions">
-                <button type="button" id="place-map-export-submit" class="btn btn-success" onclick="performPlaceMapExport()">
+                <button type="button" id="place-map-export-submit" class="btn btn-success btn-export" onclick="performPlaceMapExport()">
                     Экспортировать
                 </button>
                 <button type="button" class="btn btn-secondary" onclick="closePlaceMapExportModal()">

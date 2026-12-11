@@ -312,6 +312,7 @@ async function saveCommonAnimal() {
         birth_date: document.getElementById("birth_date")?.value || null,
         place_id: parseInt(placeIdRaw, 10),
         rshn_tag: document.getElementById("rshn_tag")?.value || null,
+        breed: document.getElementById("breed").value,
         dorper_percentage: document.getElementById("dorper_percentage")?.value || null,
         is_manual_dorper: !!document.getElementById("dorper_percentage")?.value,
         is_reject: Boolean(document.getElementById("is_reject")?.checked),
@@ -452,7 +453,7 @@ function renderCommonAnimals(animals) {
                 <td>${recordNumber}</td>
                 <td>${animal.animal_type_label || typeDisplayMap[animal.animal_type] || "-"}</td>
                 <td><a href="/animals/${animal.animal_type}/${tagNumber}/info/">${displayName}</a></td>
-                <td style="background-color:${statusColor}">${statusText}</td>
+                <td class="animal-status-cell" style="--animal-status-color:${statusColor}">${statusText}</td>
                 <td>${animal.age || "-"}</td>
                 <td>${animal.place ? animal.place.sheepfold : "Нет данных"}</td>
                 <td>${animal.dorper_display || "-"}</td>
@@ -717,49 +718,10 @@ async function applyArchiveStatus() {
 }
 
 function updatePagination(response) {
-    const pagination = document.getElementById("pagination");
-    if (!pagination) return;
-
-    pagination.innerHTML = "";
-
-    const container = document.createElement("div");
-    container.style.display = "flex";
-    container.style.alignItems = "center";
-    container.style.justifyContent = "center";
-    container.style.gap = "15px";
-
-    if (response.previous) {
-        const prevButton = document.createElement("button");
-        prevButton.innerText = "Предыдущая";
-        prevButton.className = "btn btn-outline-primary btn-sm";
-        prevButton.onclick = () => fetchCommonAnimals(currentPage - 1, currentFilters);
-        container.appendChild(prevButton);
-    } else {
-        const emptyDiv = document.createElement("div");
-        emptyDiv.style.width = "90px";
-        container.appendChild(emptyDiv);
-    }
-
-    const pageInfo = document.createElement("span");
-    pageInfo.innerText = `Страница ${currentPage}`;
-    pageInfo.style.fontWeight = "500";
-    pageInfo.style.minWidth = "120px";
-    pageInfo.style.textAlign = "center";
-    container.appendChild(pageInfo);
-
-    if (response.next) {
-        const nextButton = document.createElement("button");
-        nextButton.innerText = "Следующая";
-        nextButton.className = "btn btn-outline-primary btn-sm";
-        nextButton.onclick = () => fetchCommonAnimals(currentPage + 1, currentFilters);
-        container.appendChild(nextButton);
-    } else {
-        const emptyDiv = document.createElement("div");
-        emptyDiv.style.width = "90px";
-        container.appendChild(emptyDiv);
-    }
-
-    pagination.appendChild(container);
+    renderServicePager(document.getElementById('pagination'), {
+        page: response.page ?? currentPage, total: response.count, pageSize: 10,
+        onPage: page => fetchCommonAnimals(page, currentFilters),
+    });
 }
 
 window.addEventListener("beforeunload", function () {

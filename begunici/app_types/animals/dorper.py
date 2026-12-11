@@ -89,7 +89,7 @@ def make_parent_lookup(records):
 
 
 def recalculate_dorper_values(animal_models, *, using="default", dry_run=False,
-                             parent_tag_number=None):
+                             parent_tag_number=None, parent_tag_numbers=None):
     """Also accepts historical migration models; only writes the two calculated fields."""
     records = {}
     for model in animal_models:
@@ -105,9 +105,17 @@ def recalculate_dorper_values(animal_models, *, using="default", dry_run=False,
 
     find_parent = make_parent_lookup(records.values())
     selected = set(records)
-    if parent_tag_number is not None:
-        root = find_parent(parent_tag_number)
-        if root is None:
+    if parent_tag_number is not None or parent_tag_numbers is not None:
+        numbers = parent_tag_numbers if parent_tag_numbers is not None else (parent_tag_number,)
+        roots, missing = set(), []
+        for number in numbers:
+            if root := find_parent(number):
+                roots.add(root["tag_id"])
+            else:
+                missing.append(number)
+        if missing and parent_tag_numbers is not None:
+            raise ValueError(f"Не найдены животные по биркам: {', '.join(missing)}.")
+        if not roots:
             return []
         children = defaultdict(set)
         for row in records.values():
@@ -117,13 +125,13 @@ def recalculate_dorper_values(animal_models, *, using="default", dry_run=False,
                 parent = find_parent(row[field])
                 if parent is not None:
                     children[parent["tag_id"]].add(row["tag_id"])
-        selected = {root["tag_id"]}
+        selected = roots.copy()
         queue = deque(selected)
         while queue:
             for key in children[queue.popleft()] - selected:
                 selected.add(key)
                 queue.append(key)
-        selected.discard(root["tag_id"])
+        selected.difference_update(roots)
 
     calculator = DorperCalculator(find_parent)
     changes = []

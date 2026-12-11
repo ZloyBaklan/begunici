@@ -103,7 +103,7 @@ function displayArchiveActs(data) {
         row.innerHTML = `
             <td>${escapeHtml(animal.act_number || "-")}</td>
             <td>${buildAnimalLinksCell(animal)}</td>
-            <td style="background-color:${escapeHtml(statusColor)}">${escapeHtml(status)}</td>
+            <td class="animal-status-cell" style="--animal-status-color:${escapeHtml(statusColor)}">${escapeHtml(status)}</td>
             <td>${escapeHtml(archivedDate)}</td>
             <td>${buildActionsCell(animal)}</td>
         `;
@@ -112,46 +112,10 @@ function displayArchiveActs(data) {
 }
 
 function updatePagination(response) {
-    const pagination = document.getElementById("pagination");
-    if (!pagination) return;
-
-    pagination.innerHTML = "";
-
-    const container = document.createElement("div");
-    container.className = "d-flex align-items-center justify-content-center gap-3";
-
-    if (response.previous) {
-        const prevButton = document.createElement("button");
-        prevButton.innerText = "Предыдущая";
-        prevButton.className = "btn btn-outline-primary btn-sm";
-        prevButton.onclick = () => fetchArchiveActs(currentPage - 1);
-        container.appendChild(prevButton);
-    } else {
-        const emptyLeft = document.createElement("div");
-        emptyLeft.style.width = "100px";
-        container.appendChild(emptyLeft);
-    }
-
-    const pageInfo = document.createElement("span");
-    pageInfo.innerText = `Страница ${currentPage} (всего: ${response.count})`;
-    pageInfo.style.fontWeight = "500";
-    pageInfo.style.minWidth = "220px";
-    pageInfo.style.textAlign = "center";
-    container.appendChild(pageInfo);
-
-    if (response.next) {
-        const nextButton = document.createElement("button");
-        nextButton.innerText = "Следующая";
-        nextButton.className = "btn btn-outline-primary btn-sm";
-        nextButton.onclick = () => fetchArchiveActs(currentPage + 1);
-        container.appendChild(nextButton);
-    } else {
-        const emptyRight = document.createElement("div");
-        emptyRight.style.width = "100px";
-        container.appendChild(emptyRight);
-    }
-
-    pagination.appendChild(container);
+    renderServicePager(document.getElementById('pagination'), {
+        page: response.page ?? currentPage, total: response.count, pageSize,
+        onPage: fetchArchiveActs,
+    });
 }
 
 async function fetchArchiveActs(page = 1) {

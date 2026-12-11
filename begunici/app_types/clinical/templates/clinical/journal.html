@@ -1,4 +1,5 @@
 {% extends 'clinical/base.html' %}
+{% load service_paging %}
 {% block clinical_heading %}<h1 class="mb-0">Журнал регистрации больных животных</h1>{% endblock %}
 {% block clinical_content %}
 <div class="card">
@@ -10,7 +11,7 @@
                 <a class="btn btn-sm {% if not archive %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% url 'clinical:journal' %}?q={{ q|urlencode }}">На лечении</a>
                 <a class="btn btn-sm {% if archive %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?archive=1&amp;q={{ q|urlencode }}">Лечебный архив</a>
             </div>
-            <a class="btn btn-outline-success btn-sm" href="{{ export_url }}">Экспорт</a>
+            <a class="btn btn-outline-success btn-sm btn-export" href="{{ export_url }}">Экспорт</a>
         </div>
     </div>
     <div class="card-body">
@@ -73,16 +74,7 @@
                 </tbody>
             </table>
         </div>
-        {% if episodes.paginator.num_pages > 1 %}
-        <nav aria-label="Страницы журнала" class="mt-3"><ul class="pagination justify-content-center flex-wrap">
-            {% if previous_url %}<li class="page-item"><a class="page-link" href="{{ previous_url }}">Предыдущая</a></li>{% endif %}
-            {% for item in page_links %}
-                {% if item.url %}<li class="page-item {% if item.number == episodes.number %}active{% endif %}"><a class="page-link" href="{{ item.url }}" {% if item.number == episodes.number %}aria-current="page"{% endif %}>{{ item.number }}</a></li>
-                {% else %}<li class="page-item disabled"><span class="page-link">{{ item.number }}</span></li>{% endif %}
-            {% endfor %}
-            {% if next_url %}<li class="page-item"><a class="page-link" href="{{ next_url }}">Следующая</a></li>{% endif %}
-        </ul></nav>
-        {% endif %}
+        {% service_pager episodes %}
     </div>
 </div>
 {% endblock %}

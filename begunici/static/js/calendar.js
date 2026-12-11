@@ -188,7 +188,8 @@ class LambingCalendar {
     }
 
     getEventColor(eventType) {
-        return this.eventColors[eventType] || this.eventColors.notes;
+        const type = this.eventColors[eventType] ? eventType : 'notes';
+        return `var(--cal-${type.replaceAll('_', '-')}, ${this.eventColors[type]})`;
     }
     
     renderCalendar() {
@@ -632,7 +633,7 @@ class LambingCalendar {
             const exportUrl = `/animals/notes/calendar-export-excel/?date=${encodeURIComponent(dateStr)}`;
             content = `
                 <div class="d-flex justify-content-end mb-3">
-                    <a href="${exportUrl}" class="btn btn-outline-success btn-sm">
+                    <a href="${exportUrl}" class="btn btn-outline-success btn-sm btn-export">
                         Экспорт
                     </a>
                 </div>

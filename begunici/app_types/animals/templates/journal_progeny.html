@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load service_paging %}
 
 {% block title %}Журнал: Приплод{% endblock %}
 
@@ -21,7 +22,7 @@
         <div class="card-body">
             <form method="get" class="row g-3 align-items-end">
                 <div class="col-12 d-flex justify-content-end">
-                    <a href="{% url 'animals:journal-progeny' %}?{% if base_query %}{{ base_query }}&{% endif %}export=1" class="btn btn-success">
+                    <a href="{% url 'animals:journal-progeny' %}?{% if base_query %}{{ base_query }}&{% endif %}export=1" class="btn btn-success btn-export">
                         Экспорт
                     </a>
                 </div>
@@ -187,37 +188,7 @@
                 </table>
             </div>
 
-            {% if page_obj.paginator.num_pages > 1 %}
-                <nav aria-label="Пагинация журнала приплода">
-                    <ul class="pagination pagination-sm justify-content-center mb-0">
-                        {% if page_obj.has_previous %}
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if base_query %}{{ base_query }}&{% endif %}page={{ page_obj.previous_page_number }}">‹</a>
-                            </li>
-                        {% endif %}
-
-                        {% for page_number in pagination_items %}
-                            {% if page_number %}
-                                {% if page_number == page_obj.number %}
-                                    <li class="page-item active"><span class="page-link">{{ page_number }}</span></li>
-                                {% else %}
-                                    <li class="page-item">
-                                        <a class="page-link" href="?{% if base_query %}{{ base_query }}&{% endif %}page={{ page_number }}">{{ page_number }}</a>
-                                    </li>
-                                {% endif %}
-                            {% else %}
-                                <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
-                            {% endif %}
-                        {% endfor %}
-
-                        {% if page_obj.has_next %}
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if base_query %}{{ base_query }}&{% endif %}page={{ page_obj.next_page_number }}">›</a>
-                            </li>
-                        {% endif %}
-                    </ul>
-                </nav>
-            {% endif %}
+            {% service_pager page_obj %}
         </div>
     </div>
 </div>

@@ -1,11 +1,11 @@
 {% load static feed_tags %}
-<link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=12">
+<link rel="stylesheet" href="{% static 'feed_inventory/feeds.css' %}?v=13">
 <section class="plan-parameters-card feed-plan" id="feed-plan">
     <div class="plan-parameters-header feed-actions">
         <div><h4>Кормовой план</h4>{% if historical_month %}<small>История · {{ period_caption }}</small>{% else %}<small data-feed-period-label data-month-caption="{{ plan.month|capfirst }} {{ plan.year }} · по текущему поголовью на {{ plan.date_label }} · {{ plan.days }} дн." data-year-caption="С {{ plan.date_label }} по {{ plan.year_end_label }} включительно · {{ plan.year_days }} дн.">{{ plan.month|capfirst }} {{ plan.year }} · по текущему поголовью на {{ plan.date_label }} · {{ plan.days }} дн.</small>{% endif %}</div>
         <div class="feed-actions">
             <button type="button" class="btn btn-outline-primary btn-sm" data-feed-toggle aria-expanded="{% if historical_month or editing or calendar_day %}true{% else %}false{% endif %}" aria-controls="feed-plan-content">Развернуть</button>
-            <a class="btn btn-outline-success btn-sm" href="{% url 'feed_inventory:export' %}{% if historical_month %}?month={{ historical_month|date:'Y-m' }}{% endif %}"
+            <a class="btn btn-outline-success btn-sm btn-export" href="{% url 'feed_inventory:export' %}{% if historical_month %}?month={{ historical_month|date:'Y-m' }}{% endif %}"
                {% if not historical_month %}data-feed-export data-month-url="{% url 'feed_inventory:export' %}" data-year-url="{% url 'feed_inventory:export' %}?period=yearly"{% endif %}>Скачать Excel за месяц</a>
         </div>
     </div>

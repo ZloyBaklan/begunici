@@ -1,11 +1,2 @@
-{% if pager.paginator.num_pages > 1 %}
-<div class="d-flex flex-wrap align-items-center justify-content-center gap-3 mt-4">
-    {% if pager.has_previous %}
-    <a class="btn btn-outline-primary" href="?section={{ section }}&amp;tab={{ operation.key }}{% if source_type %}&amp;source={{ source_type }}{% endif %}&amp;q={{ query|urlencode }}&amp;page={{ pager.previous_page_number }}">Предыдущая</a>
-    {% endif %}
-    <span class="text-muted">Страница {{ pager.number }} из {{ pager.paginator.num_pages }}</span>
-    {% if pager.has_next %}
-    <a class="btn btn-outline-primary" href="?section={{ section }}&amp;tab={{ operation.key }}{% if source_type %}&amp;source={{ source_type }}{% endif %}&amp;q={{ query|urlencode }}&amp;page={{ pager.next_page_number }}">Следующая</a>
-    {% endif %}
-</div>
-{% endif %}
+{% load service_paging %}
+{% service_pager pager %}

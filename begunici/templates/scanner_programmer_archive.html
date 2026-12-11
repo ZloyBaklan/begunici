@@ -1,3 +1,4 @@
+{% load service_paging %}
 <section aria-labelledby="programmer-archive-title">
     <h2 class="h4 mb-3" id="programmer-archive-title">Архив перезаписей</h2>
 
@@ -71,15 +72,5 @@
         </div>
     </div>
 
-    {% if history_page.has_other_pages %}
-    <nav class="mt-3 d-flex align-items-center gap-2" aria-label="Страницы архива">
-        {% if history_page.has_previous %}
-        <a class="btn btn-sm btn-outline-secondary" href="?page={{ history_page.previous_page_number }}{% if archive_query %}&amp;{{ archive_query }}{% endif %}">Назад</a>
-        {% endif %}
-        <span>{{ history_page.number }} из {{ history_page.paginator.num_pages }}</span>
-        {% if history_page.has_next %}
-        <a class="btn btn-sm btn-outline-secondary" href="?page={{ history_page.next_page_number }}{% if archive_query %}&amp;{{ archive_query }}{% endif %}">Вперёд</a>
-        {% endif %}
-    </nav>
-    {% endif %}
+    {% service_pager history_page %}
 </section>

@@ -43,9 +43,9 @@
 .feed-totals-table th small { color: #526173; font-weight: 400; white-space: nowrap; }
 .feed-totals-table tbody td { text-align: right; }
 .feed-totals-table tbody .feed-totals-fact { font-weight: 650; }
-.feed-totals-table tbody .feed-totals-fact[data-status="met"] { color: #175b49; background-color: #dff3e7; }
-.feed-totals-table tbody .feed-totals-fact[data-status="near"] { color: #684c00; background-color: #fff2cc; }
-.feed-totals-table tbody .feed-totals-fact[data-status="below"] { color: #842029; background-color: #f9dfe0; }
+.feed-totals-table tbody .feed-totals-fact[data-status="met"] { color: var(--feed-good-fg, #175b49); background-color: var(--feed-good-bg, #dff3e7); }
+.feed-totals-table tbody .feed-totals-fact[data-status="near"] { color: var(--feed-warning-fg, #684c00); background-color: var(--feed-warning-bg, #fff2cc); }
+.feed-totals-table tbody .feed-totals-fact[data-status="below"] { color: var(--feed-low-fg, #842029); background-color: var(--feed-low-bg, #f9dfe0); }
 .feed-plan-table { --bs-table-bg: transparent; --feed-group-width: 215px; --feed-heads-width: 58px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .feed-plan-table th, .feed-plan-table td { padding: 12px 10px; border-right: 1px solid #e1e7ee; text-align: right; }
 .feed-plan-table thead th { background: #eaf0f7; color: #283e55; font-size: .85rem; text-align: center; vertical-align: bottom; }
@@ -86,8 +86,9 @@
 .feed-calendar-barn small { display: block; font-weight: 400; }
 .feed-calendar-table { font-size: .8rem; font-variant-numeric: tabular-nums; min-width: 16rem; }
 .feed-calendar-table td { text-align: right; white-space: nowrap; }
-.feed-calendar-table [data-feed-coverage="short"] { --bs-table-bg: #f9e4e6; --bs-table-color: #842029; }
-.feed-calendar-table [data-feed-coverage="covered"] { --bs-table-bg: #e7f4ec; --bs-table-color: #175b49; }
+.feed-calendar-table [data-feed-coverage="short"] { --bs-table-bg: var(--feed-low-bg, #f9e4e6); --bs-table-color: var(--feed-low-fg, #842029); }
+.feed-calendar-table [data-feed-coverage="covered"] { --bs-table-bg: var(--feed-good-bg, #e7f4ec); --bs-table-color: var(--feed-good-fg, #175b49); }
+.feed-calendar-table [data-feed-coverage] > * { background-color: var(--bs-table-bg); color: var(--bs-table-color); }
 .feed-plan-scroll:focus { outline: 2px solid #1766b0; outline-offset: 2px; }
 @media (max-width: 600px) {
     .feeds h1 { font-size: 1.65rem; }

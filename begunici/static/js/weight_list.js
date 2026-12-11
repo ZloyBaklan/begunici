@@ -74,32 +74,10 @@
         }
 
         function renderPagination(data) {
-            pagination.replaceChildren();
-            if (data.total_pages <= 1) return;
-            const list = document.createElement('ul');
-            list.className = 'pagination justify-content-center flex-wrap';
-            function addPage(label, page, active = false) {
-                const item = document.createElement('li');
-                item.className = `page-item${active ? ' active' : ''}`;
-                const link = document.createElement('a');
-                link.href = '#';
-                link.className = 'page-link';
-                link.textContent = label;
-                if (active) link.setAttribute('aria-current', 'page');
-                link.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    loadPage(page);
-                });
-                item.appendChild(link);
-                list.appendChild(item);
-            }
-            if (data.has_previous) addPage('Предыдущая', data.current_page - 1);
-            for (let page = Math.max(1, data.current_page - 2);
-                page <= Math.min(data.total_pages, data.current_page + 2); page++) {
-                addPage(String(page), page, page === data.current_page);
-            }
-            if (data.has_next) addPage('Следующая', data.current_page + 1);
-            pagination.appendChild(list);
+            renderServicePager(pagination, {
+                page: data.current_page, total: data.count, pageSize: 10,
+                onPage: loadPage,
+            });
         }
 
         function errorMessage(data) {

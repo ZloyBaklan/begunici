@@ -246,105 +246,14 @@ window.searchStatuses = searchStatuses; // Делаем функцию глоб�
 
 // Функция обновления пагинации для локальной фильтрации
 function updateLocalPagination(totalItems, currentPage, searchQuery = '') {
-    const pagination = document.getElementById('pagination');
-    if (!pagination) {
-        // Создаем элемент пагинации если его нет
-        const paginationDiv = document.createElement('div');
-        paginationDiv.id = 'pagination';
-        paginationDiv.className = 'mt-3 d-flex justify-content-between align-items-center';
-        document.querySelector('.card-body').appendChild(paginationDiv);
-    }
-    
-    const paginationElement = document.getElementById('pagination');
-    paginationElement.innerHTML = '';
-
-    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    
-    // Левая часть - кнопка "Предыдущая"
-    const leftContainer = document.createElement('div');
-    if (currentPage > 1) {
-        const prevButton = document.createElement('button');
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.innerText = 'Предыдущая';
-        prevButton.onclick = () => {
-            fetchStatuses(currentPage - 1, searchQuery);
-        };
-        leftContainer.appendChild(prevButton);
-    }
-
-    // Центральная часть - номер страницы
-    const pageInfo = document.createElement('span');
-    pageInfo.className = 'text-muted';
-    pageInfo.innerText = `Страница ${currentPage} из ${totalPages} (всего: ${totalItems})`;
-
-    // Правая часть - кнопка "Следующая"
-    const rightContainer = document.createElement('div');
-    if (currentPage < totalPages) {
-        const nextButton = document.createElement('button');
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.innerText = 'Следующая';
-        nextButton.onclick = () => {
-            fetchStatuses(currentPage + 1, searchQuery);
-        };
-        rightContainer.appendChild(nextButton);
-    }
-    
-    paginationElement.appendChild(leftContainer);
-    paginationElement.appendChild(pageInfo);
-    paginationElement.appendChild(rightContainer);
+    renderServicePager(document.getElementById('pagination'), {
+        page: currentPage, total: totalItems, pageSize,
+        onPage: page => fetchStatuses(page, searchQuery),
+    });
 }
 
 // Функция обновления пагинации
-function updatePagination(response) {
-    const pagination = document.getElementById('pagination');
-    if (!pagination) {
-        // Создаем элемент пагинации если его нет
-        const paginationDiv = document.createElement('div');
-        paginationDiv.id = 'pagination';
-        paginationDiv.className = 'mt-3 d-flex justify-content-between align-items-center';
-        document.querySelector('.card-body').appendChild(paginationDiv);
-    }
-    
-    const paginationElement = document.getElementById('pagination');
-    paginationElement.innerHTML = '';
 
-    // Левая часть - кнопка "Предыдущая"
-    const leftContainer = document.createElement('div');
-    if (response.previous) {
-        const prevButton = document.createElement('button');
-        prevButton.className = 'btn btn-outline-primary btn-sm';
-        prevButton.innerText = 'Предыдущая';
-        prevButton.onclick = () => {
-            currentPage--;
-            const searchQuery = document.getElementById('status-search').value;
-            fetchStatuses(currentPage, searchQuery);
-        };
-        leftContainer.appendChild(prevButton);
-    }
-
-    // Центральная часть - номер страницы
-    const pageInfo = document.createElement('span');
-    pageInfo.className = 'text-muted';
-    pageInfo.innerText = `Страница ${currentPage}`;
-
-    // Правая часть - кнопка "Следующая"
-    const rightContainer = document.createElement('div');
-    if (response.next) {
-        const nextButton = document.createElement('button');
-        nextButton.className = 'btn btn-outline-primary btn-sm';
-        nextButton.innerText = 'Следующая';
-        nextButton.onclick = () => {
-            currentPage++;
-            const searchQuery = document.getElementById('status-search').value;
-            fetchStatuses(currentPage, searchQuery);
-        };
-        rightContainer.appendChild(nextButton);
-    }
-    
-    paginationElement.appendChild(leftContainer);
-    paginationElement.appendChild(pageInfo);
-    paginationElement.appendChild(rightContainer);
-}
 
 // Функция для сброса кнопки в режим создания
 function resetButton() {

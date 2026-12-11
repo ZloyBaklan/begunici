@@ -1,0 +1,6 @@
+<label for="breed" class="form-label">Порода:</label>
+<select id="breed" name="breed" class="form-select">
+    {% for code, label in choices %}
+    <option value="{{ code }}"{% if code == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+</select>

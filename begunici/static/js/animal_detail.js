@@ -22,13 +22,14 @@ const API_ERROR_FIELD_LABELS = {
     carcass_weight: 'Вес туши',
     condition_index: 'Индекс упитанности',
     dead_lambs_count: 'Мертвые ягнята',
-    dorper_percentage: 'Кровность по основной породе',
-    improving_breed_percentage: 'Кровность по улучшающей породе',
+    dorper_percentage: 'Кровность по улучшающей породе (Дорпер)',
+    improving_breed_percentage: 'Кровность по улучшаемой породе',
     father: 'Отец',
     measurement_date: 'Дата измерения',
     mother: 'Мать',
     non_field_errors: 'Общая ошибка',
     note: 'Примечание',
+    breed: 'Порода',
     place_id: 'Овчарня',
     plemstatus: 'Племенной статус',
     rshn_tag: 'Бирка РСХН',
@@ -771,6 +772,7 @@ async function saveAnimalDetails() {
         birth_date: document.getElementById('birth_date').value,
         note: document.getElementById('note').value,
         place_id: placeValue ? parseInt(placeValue) : null,
+        breed: document.getElementById('breed').value,
         rshn_tag: document.getElementById('rshn_tag').value || null,
         date_otbivka: document.getElementById('date_otbivka').value || null,
         is_reject: Boolean(document.getElementById('is_reject')?.checked),
@@ -1005,7 +1007,7 @@ async function saveImprovingBreedPercentage() {
     const rawValue = input.value.trim();
     const value = rawValue === '' ? null : Number(rawValue);
     if (!input.checkValidity() || (rawValue !== '' && (!Number.isFinite(value) || value < 0 || value > 100))) {
-        alert('Кровность по улучшающей породе должна быть числом от 0 до 100.');
+        alert('Кровность по улучшаемой породе должна быть числом от 0 до 100.');
         return;
     }
     try {
@@ -1013,9 +1015,9 @@ async function saveImprovingBreedPercentage() {
             `/animals/${detail.dataset.animalType}/${encodeURIComponent(detail.dataset.tagNumber)}/`,
             'PATCH', {improving_breed_percentage: value});
         renderImprovingBreedPercentage(updatedAnimal);
-        alert('Кровность по улучшающей породе сохранена');
+        alert('Кровность по улучшаемой породе сохранена');
     } catch (error) {
-        console.error('Ошибка сохранения кровности по улучшающей породе:', error);
+        console.error('Ошибка сохранения кровности по улучшаемой породе:', error);
         alert('Ошибка при сохранении кровности: ' + (error.message || 'Неизвестная ошибка'));
     }
 }
@@ -1031,7 +1033,7 @@ async function saveDorperPercentage() {
     if (dorperValue) {
         const parsedDorper = parseFloat(dorperValue);
         if (Number.isNaN(parsedDorper) || parsedDorper < 0 || parsedDorper > 100) {
-            alert('Кровность по основной породе должна быть числом от 0 до 100.');
+            alert('Кровность по улучшающей породе (Дорпер) должна быть числом от 0 до 100.');
             return;
         }
 
@@ -1917,9 +1919,7 @@ function initializeFemaleLambingsYearStats(lambings) {
 
 function initializeLambingHistoryPagination(lambings) {
     const itemsPerPage = 5;
-    let currentPage = 1;
     let filteredLambings = lambings; // Для фильтрации
-    const totalPages = Math.ceil(filteredLambings.length / itemsPerPage);
 
     function displayPage(page) {
         const startIndex = (page - 1) * itemsPerPage;
@@ -1961,59 +1961,16 @@ function initializeLambingHistoryPagination(lambings) {
         lambingHistoryList.innerHTML = filterHtml + pageItems.map(lambing => createLambingCard(lambing, false)).join('');
 
         // Обновляем пагинацию
-        updateLambingHistoryPagination(page, Math.ceil(filteredLambings.length / itemsPerPage));
+        updateLambingHistoryPagination(page);
     }
 
-    function updateLambingHistoryPagination(page, total) {
-        let paginationHtml = '<div class="pagination-container mt-3">';
-
-        if (total > 1) {
-            paginationHtml += '<nav><ul class="pagination pagination-sm justify-content-center">';
-
-            // Кнопка "Предыдущая"
-            if (page > 1) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeLambingHistoryPage(${page - 1})">‹</a></li>`;
-            }
-
-            // Определяем диапазон страниц для отображения (текущая + 2 слева + 2 справа)
-            const startPage = Math.max(1, page - 2);
-            const endPage = Math.min(total, page + 2);
-
-            // Показываем первую страницу и многоточие, если нужно
-            if (startPage > 1) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeLambingHistoryPage(1)">1</a></li>`;
-                if (startPage > 2) {
-                    paginationHtml += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
-                }
-            }
-
-            // Номера страниц в диапазоне
-            for (let i = startPage; i <= endPage; i++) {
-                const activeClass = i === page ? 'active' : '';
-                paginationHtml += `<li class="page-item ${activeClass}"><a class="page-link" href="javascript:void(0)" onclick="changeLambingHistoryPage(${i})">${i}</a></li>`;
-            }
-
-            // Показываем многоточие и последнюю страницу, если нужно
-            if (endPage < total) {
-                if (endPage < total - 1) {
-                    paginationHtml += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
-                }
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeLambingHistoryPage(${total})">${total}</a></li>`;
-            }
-
-            // Кнопка "Следующая"
-            if (page < total) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeLambingHistoryPage(${page + 1})">›</a></li>`;
-            }
-
-            paginationHtml += '</ul></nav>';
-        }
-
-        paginationHtml += `<div class="text-center text-muted small">Показано ${Math.min(itemsPerPage, filteredLambings.length - (page - 1) * itemsPerPage)} из ${filteredLambings.length} окотов</div>`;
-        paginationHtml += '</div>';
-
-        const lambingHistoryList = document.getElementById('lambing-history-list');
-        lambingHistoryList.innerHTML += paginationHtml;
+    function updateLambingHistoryPagination(page) {
+        const container = document.createElement('div');
+        document.getElementById('lambing-history-list').append(container);
+        renderServicePager(container, {
+            page, total: filteredLambings.length, pageSize: itemsPerPage,
+            onPage: displayPage,
+        });
     }
 
     // Глобальные функции для фильтрации
@@ -2051,7 +2008,6 @@ function initializeLambingHistoryPagination(lambings) {
 
         // Обновляем завершенные окоты
         filteredLambings = filteredCompletedLambings;
-        currentPage = 1;
         displayPage(1);
     };
 
@@ -2078,14 +2034,7 @@ function initializeLambingHistoryPagination(lambings) {
 
         // Обновляем завершенные окоты
         filteredLambings = completedLambings;
-        currentPage = 1;
         displayPage(1);
-    };
-
-    // Глобальная функция для смены страницы
-    window.changeLambingHistoryPage = function(page) {
-        currentPage = page;
-        displayPage(page);
     };
 
     // Показываем первую страницу
@@ -2115,9 +2064,7 @@ function displayFatherLambings(lambings) {
 // Инициализация пагинации для истории окотов отцов
 function initializeFatherLambingsPagination(lambings) {
     const itemsPerPage = 5;
-    let currentPage = 1;
     let filteredLambings = sortFatherLambings(lambings); // Для фильтрации
-    const totalPages = Math.ceil(filteredLambings.length / itemsPerPage);
 
     function displayPage(page) {
         const startIndex = (page - 1) * itemsPerPage;
@@ -2169,59 +2116,16 @@ function initializeFatherLambingsPagination(lambings) {
         fatherLambingHistoryList.innerHTML = filterHtml + pageItems.map(lambing => createFatherLambingCard(lambing)).join('');
 
         // Обновляем пагинацию
-        updateFatherLambingsPagination(page, Math.ceil(filteredLambings.length / itemsPerPage));
+        updateFatherLambingsPagination(page);
     }
 
-    function updateFatherLambingsPagination(page, total) {
-        let paginationHtml = '<div class="pagination-container mt-3">';
-
-        if (total > 1) {
-            paginationHtml += '<nav><ul class="pagination pagination-sm justify-content-center">';
-
-            // Кнопка "Предыдущая"
-            if (page > 1) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeFatherLambingsPage(${page - 1})">‹</a></li>`;
-            }
-
-            // Определяем диапазон страниц для отображения (текущая + 2 слева + 2 справа)
-            const startPage = Math.max(1, page - 2);
-            const endPage = Math.min(total, page + 2);
-
-            // Показываем первую страницу и многоточие, если нужно
-            if (startPage > 1) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeFatherLambingsPage(1)">1</a></li>`;
-                if (startPage > 2) {
-                    paginationHtml += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
-                }
-            }
-
-            // Номера страниц в диапазоне
-            for (let i = startPage; i <= endPage; i++) {
-                const activeClass = i === page ? 'active' : '';
-                paginationHtml += `<li class="page-item ${activeClass}"><a class="page-link" href="javascript:void(0)" onclick="changeFatherLambingsPage(${i})">${i}</a></li>`;
-            }
-
-            // Показываем многоточие и последнюю страницу, если нужно
-            if (endPage < total) {
-                if (endPage < total - 1) {
-                    paginationHtml += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
-                }
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeFatherLambingsPage(${total})">${total}</a></li>`;
-            }
-
-            // Кнопка "Следующая"
-            if (page < total) {
-                paginationHtml += `<li class="page-item"><a class="page-link" href="javascript:void(0)" onclick="changeFatherLambingsPage(${page + 1})">›</a></li>`;
-            }
-
-            paginationHtml += '</ul></nav>';
-        }
-
-        paginationHtml += `<div class="text-center text-muted small">Показано ${Math.min(itemsPerPage, filteredLambings.length - (page - 1) * itemsPerPage)} из ${filteredLambings.length} окотов</div>`;
-        paginationHtml += '</div>';
-
-        const fatherLambingHistoryList = document.getElementById('father-lambing-history-list');
-        fatherLambingHistoryList.innerHTML += paginationHtml;
+    function updateFatherLambingsPagination(page) {
+        const container = document.createElement('div');
+        document.getElementById('father-lambing-history-list').append(container);
+        renderServicePager(container, {
+            page, total: filteredLambings.length, pageSize: itemsPerPage,
+            onPage: displayPage,
+        });
     }
 
     // Глобальные функции для фильтрации
@@ -2249,7 +2153,6 @@ function initializeFatherLambingsPagination(lambings) {
             return true;
         }));
 
-        currentPage = 1;
         displayPage(1);
     };
 
@@ -2265,14 +2168,7 @@ function initializeFatherLambingsPagination(lambings) {
 
         // Восстанавливаем все окоты отца
         filteredLambings = sortFatherLambings(window.allFatherLambings || lambings);
-        currentPage = 1;
         displayPage(1);
-    };
-
-    // Глобальная функция для смены страницы
-    window.changeFatherLambingsPage = function(page) {
-        currentPage = page;
-        displayPage(page);
     };
 
     // Показываем первую страницу
