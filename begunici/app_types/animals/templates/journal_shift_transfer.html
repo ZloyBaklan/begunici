@@ -86,7 +86,7 @@
                                     <tr>
                                         <td>{{ page_obj.start_index|add:forloop.counter0 }}</td>
                                         <td>{{ note.date|date:"d.m.Y" }}</td>
-                                        <td class="note-cell">{{ note.get_formatted_text|safe }}</td>
+                                        <td class="note-cell">{{ note.get_formatted_text }}</td>
                                         <td>
                                             <button
                                                 type="button"

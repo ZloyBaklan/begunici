@@ -1997,10 +1997,22 @@ class CalendarNoteSerializer(serializers.ModelSerializer):
     Сериализатор для заметок календаря
     """
     formatted_text = serializers.SerializerMethodField()
+    segments = serializers.SerializerMethodField()
+
+    def get_segments(self, obj):
+        from .note_format import parts
+        return parts(obj)
+
+    def validate_text(self, value):
+        from .note_format import LIMIT
+        if len(value) > LIMIT:
+            raise serializers.ValidationError(f"Допустимо не более {LIMIT} символов.")
+        return value
+
     
     class Meta:
         model = CalendarNote
-        fields = ['id', 'date', 'text', 'formatted_text', 'created_at', 'updated_at']
+        fields = ['id', 'date', 'text', 'formatted_text', 'segments', 'created_at', 'updated_at']
         read_only_fields = ['created_at', 'updated_at']
     
     def get_formatted_text(self, obj):
@@ -2009,6 +2021,8 @@ class CalendarNoteSerializer(serializers.ModelSerializer):
         """
         return obj.get_formatted_text()
 
+    @transaction.atomic
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем заметку
         note = CalendarNote.objects.create(**validated_data)
@@ -2038,6 +2052,8 @@ class CalendarNoteSerializer(serializers.ModelSerializer):
         
         return note
 
+    @transaction.atomic
+    @transaction.atomic
     def update(self, instance, validated_data):
         # Создаем список изменений для лога
         changes = []

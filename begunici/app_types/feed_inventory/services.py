@@ -1,5 +1,4 @@
 """Only explicit, authorized commands can change feed stock; no signals or timers."""
-import hashlib
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -10,7 +9,7 @@ from django.db.models import Sum, Q
 from django.utils import timezone
 
 from begunici.app_types.animals.feed_plan import FEED_GROUP_LABELS
-from begunici.app_types.inventory.documents import read_upload
+from begunici.app_types.inventory.version_files import attachment_fields, checked_content
 from begunici.app_types.inventory.permissions import require_inventory
 from begunici.app_types.inventory.validation import amount
 from begunici.app_types.inventory.models import write_stock_audit_log
@@ -278,13 +277,7 @@ def create_order(user, supplier, note, lines, request_token):
 
 
 def add_version(document, user, payload, upload=None, previous=None):
-    data = {"filename": "", "content": b"", "content_type": "", "sha256": ""}
-    if previous:
-        data = {key: getattr(previous, key) for key in data}
-    if upload:
-        content, filename, content_type = read_upload(upload)
-        data = {"filename": filename, "content": content, "content_type": content_type,
-                "sha256": hashlib.sha256(content).hexdigest()}
+    data = attachment_fields(FeedVersion, document, upload, previous)
     return FeedVersion.objects.create(document=document, number=document.revision,
                                       created_by=user, payload=payload, **data)
 
@@ -368,7 +361,7 @@ def confirm_document(user, pk, revision):
     if document.kind == "writeoff":
         writeoff_reason(version.payload.get("reason"))
         text(version.payload.get("note"), "Обоснование списания", 4000)
-        if not version.filename or not version.content:
+        if not version.filename or not checked_content(version):
             raise ValidationError("Для списания прикрепите подтверждающий акт (PDF или XLSX).")
     sign = 1 if document.kind == "receipt" else -1
     apply_movements(document, version.payload["lines"], sign)

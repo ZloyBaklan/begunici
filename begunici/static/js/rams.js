@@ -1,3 +1,4 @@
+import {animalRow} from "./animal-table.js";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -320,38 +321,26 @@ function renderRams(rams, startIndex = null) {
         // Если startIndex не передан, используем стандартную пагинацию
         const recordNumber = startIndex !== null ? startIndex + index + 1 : (currentPage - 1) * pageSize + index + 1;
         
-        const row = `<tr class="${getAnimalPurposeRowClass(ram)}">
-            <td>
-                <input type="checkbox" 
-                class="select-ram"  
-                data-tag="${ram.tag.tag_number}"
-                data-animal-id="${ram.id}">
-            </td>
-            <td>${recordNumber}</td>
-            <td><a href="/animals/ram/${ram.tag.tag_number}/info/">${ram.tag.tag_number}</a></td>
-            <td>${formatDateToOutput(ram.birth_date) || '-'}</td>
-            <td>${ram.birth_type_display || '-'}</td>
-            <td>${ram.birth_weight_display || '-'}</td>
-            <td class="animal-status-cell" style="--animal-status-color:${ram.animal_status ? ram.animal_status.color : '#FFFFFF'}">
-                ${ram.animal_status ? ram.animal_status.status_type : 'Не указан'}
-            </td>
-            <td>${ram.age || 'Не указан'}</td>
-            <td>${ram.place ? ram.place.sheepfold : 'Не указано'}</td>
-            <td>${ram.dorper_display || '-'}</td>
-            <td>${getAnimalPurposeText(ram)}</td>
-            <td>${ram.primary_weighing_display || '-'}</td>
-            <td>${ram.secondary_weighing_display || '-'}</td>
-            <td>${ram.weight_records && ram.weight_records.length > 0 
-                ? `${formatDateToOutput(ram.weight_records[0].weight_date)}: ${ram.weight_records[0].weight} кг`
-                : 'Нет записей'}</td>
-            <td>${formatLastVetTreatment(ram.veterinary_history)}</td>
-            <td>${ram.rshn_tag || '-'}</td>
-            <td>${ram.note || ''}</td>
-        </tr>`;
+        const {row, cell, status} = animalRow(ram, 'ram', recordNumber);
+        cell(formatDateToOutput(ram.birth_date) || '-');
+        cell(ram.birth_type_display || '-');
+        cell(ram.birth_weight_display || '-');
+        status('Не указан');
+        cell(ram.age || 'Не указан');
+        cell(ram.place?.sheepfold ?? 'Не указано');
+        cell(ram.dorper_display || '-');
+        cell(getAnimalPurposeText(ram));
+        cell(ram.primary_weighing_display || '-');
+        cell(ram.secondary_weighing_display || '-');
+        const latest = ram.weight_records?.[0];
+        cell(latest ? formatDateToOutput(latest.weight_date) + ': ' + latest.weight + ' кг' : 'Нет записей');
+        cell(formatLastVetTreatment(ram.veterinary_history));
+        cell(ram.rshn_tag || '-');
+        cell(ram.note || '');
         rows.push(row);
     });
     
-    ramTable.innerHTML = rows.join('');
+    ramTable.replaceChildren(...rows);
     
     // Добавляем обработчики событий для чекбоксов
     document.querySelectorAll('.select-ram').forEach(cb => {

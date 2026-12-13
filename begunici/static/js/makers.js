@@ -400,37 +400,44 @@ function renderMakers(makers, startIndex = null) {
         // Если startIndex не передан, используем стандартную пагинацию
         const recordNumber = startIndex !== null ? startIndex + index + 1 : (currentPage - 1) * pageSize + index + 1;
         
-        const row = `<tr class="${getAnimalPurposeRowClass(maker)}">
-            <td>
-                <input type="checkbox" 
-                class="select-maker"  
-                data-tag="${maker.tag.tag_number}"
-                data-animal-id="${maker.id}">
-            </td>
-            <td>${recordNumber}</td>
-            <td><a href="/animals/maker/${maker.tag.tag_number}/info/">${maker.display_name || maker.tag.tag_number}</a></td>
-            <td class="animal-status-cell" style="--animal-status-color:${maker.animal_status ? maker.animal_status.color : '#FFFFFF'}">
-                ${maker.animal_status ? maker.animal_status.status_type : 'Нет статуса'}
-            </td>
-            <td>${maker.age || 'Нет данных'}</td>
-            <td>${maker.place ? maker.place.sheepfold : 'Нет данных'}</td>
-            <td>${maker.dorper_display || '-'}</td>
-            <td>${getAnimalPurposeText(maker)}</td>
-            <td>${maker.primary_weighing_display || '-'}</td>
-            <td>${maker.secondary_weighing_display || '-'}</td>
-            <td>${maker.weight_records && maker.weight_records.length > 0 
-                ? `${formatDateToOutput(maker.weight_records[0].weight_date)}: ${maker.weight_records[0].weight} кг`
-                : 'Нет записей'}</td>
-            <td>${formatLastVetTreatment(maker.veterinary_history)}</td>
-            <td>${maker.working_condition || 'Нет данных'}</td>
-            <td>${maker.rshn_tag || '-'}</td>
-            <td>${maker.note}</td>
-        </tr>`;
+        const row = document.createElement('tr');
+        row.className = getAnimalPurposeRowClass(maker);
+        const cell = value => {
+            const td = row.insertCell();
+            td.textContent = value ?? '';
+            return td;
+        };
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'select-maker';
+        box.dataset.tag = maker.tag.tag_number;
+        box.dataset.animalId = maker.id;
+        cell().appendChild(box);
+        cell(recordNumber);
+        const link = document.createElement('a');
+        link.href = `/animals/maker/${encodeURIComponent(maker.tag.tag_number)}/info/`;
+        link.textContent = maker.display_name || maker.tag.tag_number;
+        cell().appendChild(link);
+        const status = cell(maker.animal_status?.status_type ?? 'Нет статуса');
+        status.className = 'animal-status-cell';
+        const color = maker.animal_status?.color;
+        status.style.setProperty('--animal-status-color', /^#[0-9a-f]{6}$/i.test(color) ? color : '#FFFFFF');
+        cell(maker.age || 'Нет данных');
+        cell(maker.place?.sheepfold ?? 'Нет данных');
+        cell(maker.dorper_display || '-');
+        cell(getAnimalPurposeText(maker));
+        cell(maker.primary_weighing_display || '-');
+        cell(maker.secondary_weighing_display || '-');
+        const latest = maker.weight_records?.[0];
+        cell(latest ? `${formatDateToOutput(latest.weight_date)}: ${latest.weight} кг` : 'Нет записей');
+        cell(formatLastVetTreatment(maker.veterinary_history));
+        cell(maker.working_condition || 'Нет данных');
+        cell(maker.rshn_tag || '-');
+        cell(maker.note);
         rows.push(row);
     });
-    
-    makerList.innerHTML = rows.join('');
-    
+    makerList.replaceChildren(...rows);
+
     // Добавляем обработчики событий для чекбоксов
     document.querySelectorAll('.select-maker').forEach(cb => {
         cb.addEventListener('click', e => toggleSelectMaker(e.target));

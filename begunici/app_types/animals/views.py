@@ -96,6 +96,7 @@ from .status_logic import (
     close_active_lambings_on_archive,
 )
 from .backup_utils import backup_manager
+from .operation_errors import PublicInputError, internal_error, row_error, validation_message
 from .animal_certificates import find_animal_certificate
 from .archive_acts import (
     archive_act_response,
@@ -465,7 +466,32 @@ def _log_conversion(request, tag_number, source_label, target_label, description
     )
 
 
+def _internal_error(exc):
+    return internal_error(exc, __name__)
+
+
+def _audit_failure_response(exc):
+    # These handlers are wrapped in _atomic_animal_action, including their business logs.
+    detail = _internal_error(exc)
+    detail["error"] = "Изменения не сохранены. Журнал действий временно недоступен."
+    return Response(detail, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def _operation_error_response(exc, *, prefix="", invalid_value=None):
+    """Retain the legacy error string for expected input and business failures."""
+    message = validation_message(exc)
+    if message is None and invalid_value and isinstance(exc, (ValueError, TypeError, OverflowError)):
+        message = invalid_value
+    if message is not None:
+        return Response({"error": prefix + message}, status=status.HTTP_400_BAD_REQUEST)
+    if isinstance(exc, PermissionDenied):
+        return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+    return Response(_internal_error(exc), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 def _normalize_exception_response_data(exc):
+    if isinstance(exc, PublicInputError):
+        return {"error": str(exc)}
     if isinstance(exc, DRFValidationError):
         return exc.detail
 
@@ -475,11 +501,10 @@ def _normalize_exception_response_data(exc):
         if hasattr(exc, "messages"):
             return {"error": "; ".join(exc.messages)}
 
-    detail = getattr(exc, "detail", None)
-    if detail is not None:
-        return detail
-
-    return {"error": str(exc)}
+    from rest_framework.exceptions import APIException
+    if isinstance(exc, APIException):
+        return exc.detail
+    return _internal_error(exc)
 
 
 from begunici.app_types.veterinary.vet_models import (
@@ -574,14 +599,18 @@ class AnimalBaseViewSet(viewsets.ModelViewSet):
     def list(self, request, *args, **kwargs):
         if request.query_params.get("selection") == "1":
             queryset = self.filter_queryset(self.get_queryset())
-            return Response({"results": list(queryset.values_list("tag__tag_number", flat=True))})
+            tags = list(queryset.values_list("tag__tag_number", flat=True)[:MAX_SELECTED+1])
+            _check_selection_count(len(tags))
+            return Response({"results": tags})
         return super().list(request, *args, **kwargs)
 
     def handle_exception(self, exc):
         if isinstance(exc, PermissionDenied):
             return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
-        return Response(_normalize_exception_response_data(exc), status=status.HTTP_400_BAD_REQUEST)
+        data = _normalize_exception_response_data(exc)
+        return Response(data, status=500 if isinstance(data, dict) and "event_id" in data else 400)
 
+    @_atomic_animal_action
     def destroy(self, request, *args, **kwargs):
         """Переопределяем метод удаления для логирования"""
         instance = self.get_object()
@@ -712,6 +741,7 @@ class AnimalBaseViewSet(viewsets.ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="body_condition")
+    @_atomic_animal_action
     def add_body_condition(self, request, pk=None):
         animal = self.get_object()
         serializer = SheepBodyConditionRecordSerializer(data=request.data)
@@ -923,10 +953,7 @@ class MakerViewSet(AnimalBaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["get"], url_path="place_history")
     def place_history(self, request, pk=None):
@@ -1020,6 +1047,7 @@ class MakerViewSet(AnimalBaseViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["patch"], url_path="update_parents")
+    @_atomic_animal_action
     def update_parents(self, request, pk=None):
         maker = self.get_object()
         
@@ -1096,6 +1124,7 @@ class MakerViewSet(AnimalBaseViewSet):
         )
 
     @action(detail=True, methods=["post"], url_path="restore")
+    @_atomic_animal_action
     def restore(self, request, pk=None):
         """Восстановление барана-производителя из архива"""
         maker = self.get_object()
@@ -1156,7 +1185,7 @@ class MakerViewSet(AnimalBaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
 
 class RamViewSet(AnimalBaseViewSet):
@@ -1199,6 +1228,7 @@ class RamViewSet(AnimalBaseViewSet):
         return Ram.objects.get(tag__tag_number=tag_number)
 
     @action(detail=True, methods=["post"], url_path="to_maker")
+    @_atomic_animal_action
     def to_maker(self, request, pk=None):
         try:
             ram = self.get_object()
@@ -1251,6 +1281,7 @@ class RamViewSet(AnimalBaseViewSet):
         return _conversion_preview_response(self.get_object(), source_type="ram", target_type="ewe")
 
     @action(detail=True, methods=["post"], url_path="to_ewe")
+    @_atomic_animal_action
     def to_ewe(self, request, pk=None):
         access_response = _require_ewe_ram_conversion_access(request)
         if access_response is not None:
@@ -1306,6 +1337,7 @@ class RamViewSet(AnimalBaseViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["patch"], url_path="update_parents")
+    @_atomic_animal_action
     def update_parents(self, request, pk=None):
         ram = self.get_object()
         
@@ -1485,12 +1517,10 @@ class RamViewSet(AnimalBaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["post"], url_path="restore")
+    @_atomic_animal_action
     def restore(self, request, pk=None):
         """Восстановление баранчика из архива"""
         ram = self.get_object()
@@ -1551,7 +1581,7 @@ class RamViewSet(AnimalBaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["get"], url_path="api")
     def retrieve_api(self, request, pk=None):
@@ -1600,6 +1630,7 @@ class EweViewSet(AnimalBaseViewSet):
         return Ewe.objects.get(tag__tag_number=tag_number)
 
     @action(detail=True, methods=["post"], url_path="to_sheep")
+    @_atomic_animal_action
     def to_sheep(self, request, pk=None):
         try:
             ewe = self.get_object()
@@ -1629,6 +1660,7 @@ class EweViewSet(AnimalBaseViewSet):
         return _conversion_preview_response(self.get_object(), source_type="ewe", target_type="ram")
 
     @action(detail=True, methods=["post"], url_path="to_ram")
+    @_atomic_animal_action
     def to_ram(self, request, pk=None):
         access_response = _require_ewe_ram_conversion_access(request)
         if access_response is not None:
@@ -1684,6 +1716,7 @@ class EweViewSet(AnimalBaseViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["patch"], url_path="update_parents")
+    @_atomic_animal_action
     def update_parents(self, request, pk=None):
         ewe = self.get_object()
         
@@ -1863,12 +1896,10 @@ class EweViewSet(AnimalBaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["post"], url_path="restore")
+    @_atomic_animal_action
     def restore(self, request, pk=None):
         """Восстановление ярки из архива"""
         ewe = self.get_object()
@@ -1929,7 +1960,7 @@ class EweViewSet(AnimalBaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["get"], url_path="api")
     def retrieve_api(self, request, pk=None):
@@ -1999,6 +2030,7 @@ class SheepViewSet(AnimalBaseViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["patch"], url_path="update_parents")
+    @_atomic_animal_action
     def update_parents(self, request, pk=None):
         sheep = self.get_object()
         
@@ -2178,12 +2210,10 @@ class SheepViewSet(AnimalBaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["post"], url_path="restore")
+    @_atomic_animal_action
     def restore(self, request, pk=None):
         """Восстановление овцематки из архива"""
         sheep = self.get_object()
@@ -2244,7 +2274,7 @@ class SheepViewSet(AnimalBaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=True, methods=["get"], url_path="api")
     def retrieve_api(self, request, pk=None):
@@ -2648,7 +2678,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                         ),
                     )
             except Exception as log_error:
-                print(f"Ошибка логирования постановки в группу: {log_error}")
+                return _audit_failure_response(log_error)
 
             return Response(
                 {
@@ -2663,7 +2693,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(exc)
 
     def _get_mother_tag_numbers_from_request(self, request):
         mother_tag_numbers = request.data.get("mother_tag_numbers") or []
@@ -2731,7 +2761,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                 description=description,
             )
         except Exception as log_error:
-            print(f"Ошибка логирования изменения состава группы: {log_error}")
+            return _audit_failure_response(log_error)
 
     @action(detail=True, methods=["post"], url_path="add-mothers")
     @_atomic_animal_action
@@ -2792,13 +2822,15 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                     _set_animal_status(mother, get_required_status(STATUS_NOT_INSEMINATED) if group.is_draft else statuses["mother_in_group"])
 
             mother_tags = [mother.tag.tag_number for mother, _ in mothers if mother.tag]
-            self._log_group_mothers_change(
+            audit_error = self._log_group_mothers_change(
                 request,
                 "Добавление матерей в группу",
                 group,
                 mother_tags,
                 "дата постановки для добавленных матерей совпадает с датой группы",
             )
+            if audit_error is not None:
+                return audit_error
 
             return Response(
                 {
@@ -2809,7 +2841,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_200_OK,
             )
         except Exception as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(exc)
 
     @action(detail=True, methods=["post"], url_path="remove-mothers")
     @_atomic_animal_action
@@ -2853,13 +2885,15 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                         group.ewes.remove(mother)
 
             mother_tags = [mother.tag.tag_number for mother, _ in mothers if mother.tag]
-            self._log_group_mothers_change(
+            audit_error = self._log_group_mothers_change(
                 request,
                 "Удаление матерей из группы",
                 group,
                 mother_tags,
                 "записи случек не создавались",
             )
+            if audit_error is not None:
+                return audit_error
 
             return Response(
                 {
@@ -2870,7 +2904,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_200_OK,
             )
         except Exception as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(exc)
 
     @action(detail=True, methods=["post"], url_path="set-father")
     @_atomic_animal_action
@@ -2947,13 +2981,15 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                 _set_animal_status(mother, statuses["mother_in_group"])
             _record_group_father(group, request.user)
             group._prefetched_objects_cache = {}
-            self._log_group_mothers_change(
+            audit_error = self._log_group_mothers_change(
                 request, "Смена производителя в группе" if old_father else "Добавление производителя в группу",
                 group, [a.tag.tag_number for a in mothers],
                 f"производитель: {old_tag or 'черновик'} → {father.tag.tag_number}; "
                 f"дата постановки барана: {old_date or '-'} → {placed}; "
                 f"прежний производитель переведён: {destination or '-'}",
             )
+            if audit_error is not None:
+                return audit_error
             return Response({"success": "Производитель сохранён", "group": self.get_serializer(group).data})
         except (ValueError, DjangoValidationError) as exc:
             return Response({"error": str(exc)}, status=400)
@@ -3074,7 +3110,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                         ),
                     )
             except Exception as log_error:
-                print(f"Ошибка логирования снятия барана из группы: {log_error}")
+                return _audit_failure_response(log_error)
 
             return Response(
                 {
@@ -3087,7 +3123,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(exc)
 
     @action(detail=False, methods=["get"], url_path="by-animal")
     def by_animal(self, request):
@@ -3276,18 +3312,14 @@ class LambingViewSet(viewsets.ModelViewSet):
                             description=f"Завершен окот: Дата начала: {start_date_str}"
                         )
             except Exception as log_error:
-                # Если логирование не удалось, не прерываем основную операцию
-                print(f"Ошибка логирования завершения окота: {log_error}")
+                return _audit_failure_response(log_error)
             
             return Response(
                 {"success": "Окот завершен"}, 
                 status=status.HTTP_200_OK
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=['post'], url_path='complete-with-children')
     @_atomic_animal_action
@@ -3639,8 +3671,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                             description=f"Завершен окот: Дата окота: {actual_date_str_formatted}; {children_info}"
                         )
             except Exception as log_error:
-                # Если логирование не удалось, не прерываем основную операцию
-                print(f"Ошибка логирования завершения окота: {log_error}")
+                return _audit_failure_response(log_error)
             
             return Response({
                 "success": "Окот завершен",
@@ -3651,10 +3682,7 @@ class LambingViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_200_OK)
             
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=True, methods=['post'], url_path='complete-early-failure')
     @_atomic_animal_action
@@ -3716,7 +3744,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                             ),
                         )
             except Exception as log_error:
-                print(f"Ошибка логирования досрочного завершения окота: {log_error}")
+                return _audit_failure_response(log_error)
 
             return Response(
                 {
@@ -3728,7 +3756,7 @@ class LambingViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=True, methods=['get'], url_path='unsuccessful-insemination-warning')
     def unsuccessful_insemination_warning(self, request, pk=None):
@@ -3744,7 +3772,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_200_OK,
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=True, methods=['post'], url_path='complete-unsuccessful-insemination')
     @_atomic_animal_action
@@ -3798,7 +3826,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                             ),
                         )
             except Exception as log_error:
-                print(f"Ошибка логирования неудачного осеменения: {log_error}")
+                return _audit_failure_response(log_error)
 
             return Response(
                 {
@@ -3810,7 +3838,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_200_OK,
             )
         except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _operation_error_response(e)
 
     @action(detail=False, methods=['get'], url_path='calendar')
     def calendar_data(self, request):
@@ -3871,10 +3899,7 @@ class LambingViewSet(viewsets.ModelViewSet):
             
             return Response(calendar_data, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=False, methods=['get'], url_path='by-animal')
     def by_animal(self, request):
@@ -3917,10 +3942,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=False, methods=['get'], url_path='by-father')
     def by_father(self, request):
@@ -3965,10 +3987,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=False, methods=['get'], url_path='father-analytics')
     def father_analytics(self, request):
@@ -4106,10 +4125,7 @@ class LambingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return _operation_error_response(e)
 
 
 class CalendarNoteViewSet(viewsets.ModelViewSet):
@@ -4124,6 +4140,13 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
     ordering_fields = ['date', 'created_at']
     pagination_class = PaginationSetting
     RAM_REMOVAL_REMINDER_DAYS = RAM_GROUP_DAYS
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        if page is not None:
+            from .note_format import prepare
+            prepare(page)
+        return page
 
     CALENDAR_EXPORT_HEADERS = [
         '№',
@@ -4984,6 +5007,8 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
                 date__lte=end_of_week
             ).order_by('date')
             
+            from .note_format import prepare
+            prepare(notes)
             serializer = CalendarNoteSerializer(notes, many=True)
             return Response({
                 'start_date': start_of_week,
@@ -4997,10 +5022,7 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
     @action(detail=False, methods=['get'], url_path='calendar-data')
     def calendar_data(self, request):
@@ -5009,14 +5031,11 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
             year = request.query_params.get('year')
             month = request.query_params.get('month')
             
-            queryset = CalendarNote.objects.all()
-            
-            if year:
-                queryset = queryset.filter(date__year=int(year))
-            if month:
-                queryset = queryset.filter(date__month=int(month))
-            
-            # Группируем заметки по датам
+            from .note_format import prepare, parts
+            if not year or not month or not (1 <= int(month) <= 12 and 1 <= int(year) <= 9999):
+                return Response({"error": "Укажите год и месяц."}, status=400)
+            queryset = CalendarNote.objects.filter(date__year=int(year), date__month=int(month))
+            prepare(queryset)
             calendar_data = {}
             for note in queryset:
                 date_str = note.date.strftime('%Y-%m-%d')
@@ -5026,15 +5045,12 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
                 calendar_data[date_str].append({
                     'id': note.id,
                     'text': note.text[:100] + '...' if len(note.text) > 100 else note.text,
-                    'formatted_text': note.get_formatted_text()
+                    'segments': parts(note), 'formatted_text': note.get_formatted_text()
                 })
             
             return Response(calendar_data, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e, invalid_value="Укажите корректный год и месяц.")
 
     @action(detail=False, methods=['get'], url_path='ram-removal-calendar-data')
     def ram_removal_calendar_data(self, request):
@@ -5188,10 +5204,7 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
 
             return Response(calendar_data, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response(
-                {"error": str(e)}, 
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e, invalid_value="Укажите корректный год и месяц.")
     @action(detail=False, methods=['get'], url_path='weighing-calendar-data')
     def weighing_calendar_data(self, request):
         """Получить данные напоминаний о взвешивании для календаря"""
@@ -5367,10 +5380,7 @@ class CalendarNoteViewSet(viewsets.ModelViewSet):
 
             return Response(calendar_data, status=status.HTTP_200_OK)
         except Exception as e:
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return _operation_error_response(e)
 
 
 class MakersView(TemplateView):
@@ -5697,9 +5707,57 @@ COMMON_ANIMAL_TYPE_MAP = {
 }
 
 
+MAX_SELECTED = 5000
+MAX_REPORT_ROWS = 10000
+
+
+def _animal_page(querysets, page_size, number, *, youngest=False):
+    """Sort only keys across categories in SQL; load objects for the requested page."""
+    from django.db.models import Value
+
+    keysets = [
+        qs.order_by().annotate(kind_key=Value(kind)).values_list("pk", "birth_date", "tag_id", "kind_key")
+        for kind, qs in querysets.items()
+    ]
+    order = ("-birth_date", "-tag_id") if youngest else ("-tag_id",)
+    keys = keysets[0].union(*keysets[1:], all=True).order_by(*order) if keysets else []
+    paginator = Paginator(keys, page_size)
+    page = paginator.get_page(number)
+    rows = list(page.object_list)
+    animals = {}
+    for kind, queryset in querysets.items():
+        ids = [row[0] for row in rows if row[3] == kind]
+        if ids:
+            animals.update({(kind, pk): animal for pk, animal in queryset.in_bulk(ids).items()})
+    page.object_list = [(kind, COMMON_ANIMAL_TYPE_MAP[kind][1], animals[kind, pk])
+                        for pk, _, _, kind in rows if (kind, pk) in animals]
+    return paginator, page
+
+
+def _check_selection_count(count, maximum=MAX_SELECTED):
+    if count > maximum:
+        raise DRFValidationError({"error": f"Допустимо не более {maximum} записей. Уточните фильтр."})
+
+
+def _selection_keys(terms):
+    if not isinstance(terms, list) or not terms:
+        raise DRFValidationError({"error": "Пустой выбор."})
+    _check_selection_count(len(terms))
+    keys = set()
+    for term in terms:
+        kind, _, tag = term.partition(":") if isinstance(term, str) else ("", "", "")
+        kind = kind.strip().lower()
+        tag = tag.strip()
+        if kind not in COMMON_ANIMAL_TYPE_MAP or not 1 <= len(tag) <= 100:
+            raise DRFValidationError({"error": "Не удалось прочитать список выбранных животных."})
+        keys.add((kind, tag))
+    return keys
+
+
 def _split_multi_search_terms(value):
     if value is None:
         return []
+    _check_selection_count(str(value).count(",") + 1, 100)
     return [term.strip() for term in str(value).split(",") if term.strip()]
 
 
@@ -5926,22 +5984,14 @@ def common_animals_api(request):
             model, _ = COMMON_ANIMAL_TYPE_MAP[type_key]
             selected.extend(
                 {"animalType": type_key, "tagNumber": tag, "tagId": tag_id}
-                for tag, tag_id in apply_filters(model.objects.all(), type_key).values_list("tag__tag_number", "tag_id")
+                for tag, tag_id in apply_filters(model.objects.all(), type_key).values_list("tag__tag_number", "tag_id")[:MAX_SELECTED+1-len(selected)]
             )
+            _check_selection_count(len(selected))
         return Response({"results": selected})
 
-    combined_animals = []
-    for type_key in selected_types:
-        model, type_label = COMMON_ANIMAL_TYPE_MAP[type_key]
-        queryset = apply_filters(model.objects.all(), type_key)
-        for animal in queryset:
-            combined_animals.append((type_key, type_label, animal))
-
-    # Общая сортировка по фактическому созданию через ID бирки (новые сверху)
-    combined_animals.sort(key=lambda item: item[2].tag_id, reverse=True)
-
-    paginator = Paginator(combined_animals, page_size)
-    page_obj = paginator.get_page(page_number)
+    querysets = {kind: apply_filters(COMMON_ANIMAL_TYPE_MAP[kind][0].objects.all(), kind)
+                 for kind in selected_types}
+    paginator, page_obj = _animal_page(querysets, page_size, page_number)
 
     results = []
     for animal_type, animal_type_label, animal in page_obj.object_list:
@@ -6084,7 +6134,8 @@ def _parse_decimal_filter(raw_value):
     return value if value.is_finite() else None
 
 
-def _get_young_stock_filtered_items(query_params):
+def _get_young_stock_filtered_items(query_params, keys=None, maximum=None, page=None):
+    querysets = {}
     search = query_params.get("search", "").strip()
     birth_date_from = _parse_date_filter(query_params.get("birth_date_from"))
     birth_date_to = _parse_date_filter(query_params.get("birth_date_to"))
@@ -6147,8 +6198,26 @@ def _get_young_stock_filtered_items(query_params):
         if _is_truthy_filter_value(is_for_sale):
             queryset = queryset.filter(is_for_sale=True)
 
-        for animal in queryset:
+        if page:
+            querysets[animal_type] = queryset
+            continue
+        if keys is not None:
+            from django.db.models.functions import Upper
+            numbers = [tag for kind, tag in keys if kind == animal_type]
+            if not numbers:
+                continue
+            queryset = queryset.annotate(selected_tag=Upper("tag__tag_number")).filter(
+                Q(tag__tag_number__in=numbers) | Q(selected_tag__in=[tag.upper() for tag in numbers])
+            )
+        if maximum is not None:
+            queryset = queryset[:maximum + 1 - len(items)]
+        for animal in queryset.iterator(chunk_size=250):
             items.append((animal_type, type_label, animal))
+        if maximum is not None:
+            _check_selection_count(len(items), maximum)
+
+    if page:
+        return _animal_page(querysets, *page, youngest=True)
 
     items.sort(key=lambda item: (item[2].birth_date or datetime.min.date(), item[2].tag_id), reverse=True)
     return items
@@ -6194,14 +6263,13 @@ def young_stock_api(request):
         page_size = 10
     page_size = min(max(page_size, 1), 100)
 
-    items = _get_young_stock_filtered_items(request.query_params)
     if request.query_params.get("selection") == "1":
+        items = _get_young_stock_filtered_items(request.query_params, maximum=MAX_SELECTED)
         return Response({"results": [
             {"animalType": animal_type, "tagNumber": animal.tag.tag_number}
             for animal_type, _, animal in items
         ]})
-    paginator = Paginator(items, page_size)
-    page_obj = paginator.get_page(page_number)
+    paginator, page_obj = _get_young_stock_filtered_items(request.query_params, page=(page_size, page_number))
     results = [
         _build_young_stock_row(animal_type, type_label, animal)
         for animal_type, type_label, animal in page_obj.object_list
@@ -6251,31 +6319,17 @@ def _filter_young_stock_selected_items(items, selected_raw):
 @api_view(["GET", "POST"])
 @permission_classes([AllowAny])
 def young_stock_export_excel(request):
+    keys = None
     if request.method == "POST":
-        tags = request.data.get("selected")
-        if not isinstance(tags, list) or not tags or any(
-            not isinstance(tag, str) or not all(part.strip() for part in tag.split(":", 1)) or ":" not in tag
-            for tag in tags
-        ):
-            return Response({"error": "Не удалось прочитать список выбранных животных."}, status=status.HTTP_400_BAD_REQUEST)
-        items = _filter_young_stock_selected_items(_get_young_stock_filtered_items({}), tags)
-    else:
-        items = _filter_young_stock_selected_items(_get_young_stock_filtered_items(request.query_params), request.GET.get("selected", ""))
+        keys = _selection_keys(request.data.get("selected"))
+    elif "selected" in request.GET:
+        keys = _selection_keys([term for group in request.GET.getlist("selected") for term in group.split(",")])
+    items = _get_young_stock_filtered_items(request.query_params if request.method == "GET" else {},
+                                            keys=keys, maximum=MAX_REPORT_ROWS)
 
-    rows = []
-    for idx, (animal_type, type_label, animal) in enumerate(items, start=1):
-        row = _build_young_stock_row(animal_type, type_label, animal)
-        rows.append(
-            [
-                idx,
-                row["tag_number"],
-                row["birth_type"],
-                _format_date_for_excel(animal.birth_date),
-                row["birth_weight"],
-                row["weaning"],
-                row["mother_tag"],
-            ]
-        )
+    from .young_report import report_rows
+    rows = list(report_rows(items, _split_multi_search_terms, _format_ewe_birth_weight,
+                            _format_ewe_weaning, _format_date_for_excel, _get_mother_link_by_tag))
 
     headers, rows = _add_animal_breed_export_columns(
         ["№", "Номер приплода (бирка)", "Тип рождения", "Дата рождения", "Вес при рождении",
@@ -6447,11 +6501,14 @@ def _get_weight_record_near_date(tag, target_date, delta_days=5):
 
     start_date = target_date - timedelta(days=delta_days)
     end_date = target_date + timedelta(days=delta_days)
-    records = WeightRecord.objects.filter(
-        tag=tag,
-        weight_date__gte=start_date,
-        weight_date__lte=end_date,
-    ).order_by("weight_date", "id")
+    if hasattr(tag, "_export_weights"):
+        records = (r for r in tag._export_weights if start_date <= r.weight_date <= end_date)
+    else:
+        records = WeightRecord.objects.filter(
+            tag=tag,
+            weight_date__gte=start_date,
+            weight_date__lte=end_date,
+        ).order_by("weight_date", "id")
 
     return min(
         records,
@@ -6499,7 +6556,7 @@ def _format_last_vet(animal):
 
 
 def _get_last_vet_parts(animal):
-    vet_record = (
+    vet_record = animal._export_last_care if hasattr(animal, "_export_last_care") else (
         Veterinary.objects.filter(tag=animal.tag)
         .select_related("veterinary_care")
         .order_by("-date_of_care", "-id")
@@ -7437,7 +7494,11 @@ def journal_three(request):
 
 
 def journal_shift_transfer(request):
+    from .note_format import LIMIT, prepare
+    if any(len(request.POST.get(field, "")) > LIMIT for field in ("note_text", "updated_text")):
+        return HttpResponse(f"Допустимо не более {LIMIT} символов.", status=400)
     if request.method == "POST":
+        request._shift_audit_id = None
         action_type = request.POST.get("action")
         return_query = request.POST.get("return_query", "")
 
@@ -7447,7 +7508,7 @@ def journal_shift_transfer(request):
             if date_raw and text:
                 try:
                     parsed_date = datetime.strptime(date_raw, "%Y-%m-%d").date()
-                    ShiftTransferNote.objects.create(date=parsed_date, text=text)
+                    request._shift_audit_id = ShiftTransferNote.objects.create(date=parsed_date, text=text).pk
                 except ValueError:
                     pass
 
@@ -7459,6 +7520,7 @@ def journal_shift_transfer(request):
                 if note:
                     note.text = updated_text
                     note.save(update_fields=["text", "updated_at"])
+                    request._shift_audit_id = note.pk
 
         redirect_url = reverse("animals:journal-shift-transfer")
         if return_query:
@@ -7484,6 +7546,7 @@ def journal_shift_transfer(request):
         return _build_excel_response(
             filename_prefix="journal_shift_transfer",
             sheet_title="Передача смены",
+            text_columns={3},
             headers=["№", "Дата", "Заметка"],
             rows=export_rows,
             summary_lines=None,
@@ -7492,6 +7555,7 @@ def journal_shift_transfer(request):
     paginator = Paginator(filtered_queryset, 10)
     page_obj = paginator.get_page(request.GET.get("page"))
 
+    prepare(page_obj.object_list)
     context = {
         "page_obj": page_obj,
         "pagination_items": _build_compact_pagination(page_obj),
@@ -7869,19 +7933,62 @@ def retagging_change_tag_api(request):
     }, status=status.HTTP_200_OK)
 
 
+def _export_batches(rows, animal_type, include_details):
+    """Reuse recent readings and care records within one bounded part of the export."""
+    from collections import defaultdict
+
+    for start in range(0, len(rows), 250):
+        batch = rows[start:start + 250]
+        ids = [row["animal"].tag_id for row in batch]
+        weights = defaultdict(list)
+        readings = WeightRecord.objects.filter(tag_id__in=ids).order_by("tag_id", "-weight_date", "-id")
+        if animal_type == "common" and not include_details:
+            readings = readings.distinct("tag_id")
+        for record in readings.iterator(chunk_size=500):
+            weights[record.tag_id].append(record)
+        latest = {
+            v.tag_id: v for v in Veterinary.objects.filter(tag_id__in=ids).select_related("veterinary_care")
+            .order_by("tag_id", "-date_of_care", "-id").distinct("tag_id")
+        }
+        for row in batch:
+            animal = row["animal"]
+            records = weights[animal.tag_id]
+            recent = records[0] if records else None
+            row.update(weight_record=recent, last_weight=float(recent.weight) if recent else None,
+                       last_weight_date=recent.weight_date if recent else None)
+            animal.tag._export_weights = records
+            animal._export_last_care = latest.get(animal.tag_id)
+            try:
+                yield row
+            finally:
+                del animal.tag._export_weights, animal._export_last_care
+                del row["weight_record"]
+
+
 # API для экспорта в Excel
 
 @api_view(['POST'])
 def export_to_excel(request):
+    import logging
+
+    response = _export_to_excel(request)
+    kind = getattr(request, "_export_kind", "other")
+    logging.getLogger("begunici.exports").info(
+        "animal_export id=%s actor=%s kind=%s count=%d status=%d",
+        uuid4().hex, getattr(request.user, "pk", None), kind,
+        getattr(request, "_export_count", 0), response.status_code,
+    )
+    return response
+
+
+def _export_to_excel(request):
     # Пробуем импортировать openpyxl, если не получается - используем CSV
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Font, Alignment, PatternFill
         from openpyxl.utils import get_column_letter
         use_excel = True
-        print("Используем Excel формат (openpyxl)")
-    except ImportError as e:
-        print(f"openpyxl не доступен: {e}. Используем CSV формат.")
+    except ImportError:
         use_excel = False
         import csv
         import io
@@ -7897,16 +8004,19 @@ def export_to_excel(request):
         - age_max: максимальный возраст
         - include_details: включить родителей, детей и историю (true/false)
         """
-        print(f"Получен запрос на экспорт: {request.data}")  # Отладочный вывод
         animal_type = request.data.get('animal_type', 'maker')
         include_details = request.data.get('include_details', False)
         selected_animals = request.data.get('selected_animals', []) or []
+        if not isinstance(selected_animals, list):
+            return Response({"error": "Некорректный выбор."}, status=400)
+        _check_selection_count(len(selected_animals))
         selected_tags = set()
         if 'selected_tags' in request.data:
             tags = request.data['selected_tags']
             if not isinstance(tags, list) or not tags or any(not isinstance(tag, str) or not tag.strip() for tag in tags):
                 return Response({"error": "Не удалось прочитать список выбранных животных."},
                                 status=status.HTTP_400_BAD_REQUEST)
+            _check_selection_count(len(tags))
             selected_tags = {tag.strip() for tag in tags}
 
         # A selection can span different searches and pages.
@@ -7930,7 +8040,6 @@ def export_to_excel(request):
         is_for_sale = filters.get('is_for_sale', False)
         common_animal_type = str(filters.get('common_animal_type', '') or '').strip().lower()
         
-        print(f"Параметры экспорта: type={animal_type}, limit={limit}, weight_min={weight_min}, weight_max={weight_max}, age_min={age_min}, age_max={age_max}, include_details={include_details}")
         
         # Выбираем модель
         model_map = {
@@ -7940,13 +8049,16 @@ def export_to_excel(request):
             'sheep': Sheep
         }
         
+        if animal_type not in (*model_map, "common"):
+            return Response({"error": "Неизвестный список животных."}, status=400)
+        request._export_kind = animal_type
         animals_list = []
         selected_ids = set()
         for item_id in selected_animals:
             try:
                 selected_ids.add(int(item_id))
             except (TypeError, ValueError):
-                continue
+                return Response({"error": "Некорректный выбор."}, status=400)
 
         if animal_type == 'common':
             combined_animals = []
@@ -8000,7 +8112,8 @@ def export_to_excel(request):
                 elif selected_ids:
                     queryset = queryset.filter(tag_id__in=selected_ids)
 
-                for animal in queryset:
+                for animal in queryset[:MAX_REPORT_ROWS+1-len(combined_animals)]:
+                    _check_selection_count(len(combined_animals)+1, MAX_REPORT_ROWS)
                     combined_animals.append({
                         'animal': animal,
                         'animal_type': type_key
@@ -8011,17 +8124,7 @@ def export_to_excel(request):
             if limit and not selected_ids:
                 combined_animals = combined_animals[:int(limit)]
 
-            for item in combined_animals:
-                animal = item['animal']
-                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date', '-id').first()
-                weight_value = float(last_weight.weight) if last_weight else None
-
-                animals_list.append({
-                    'animal': animal,
-                    'animal_type': item['animal_type'],
-                    'last_weight': weight_value,
-                    'last_weight_date': last_weight.weight_date if last_weight else None
-                })
+            animals_list = combined_animals
         else:
             model = model_map.get(animal_type, Maker)
             queryset = model.objects.filter(is_archived=False).select_related('tag', 'animal_status', 'place').order_by('-id')
@@ -8071,22 +8174,14 @@ def export_to_excel(request):
             elif limit:
                 queryset = queryset[:int(limit)]
 
-            for animal in queryset:
-                last_weight = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date', '-id').first()
-                weight_value = float(last_weight.weight) if last_weight else None
-
-                animals_list.append({
-                    'animal': animal,
-                    'animal_type': animal_type,
-                    'last_weight': weight_value,
-                    'last_weight_date': last_weight.weight_date if last_weight else None
-                })
+            for animal in queryset[:MAX_REPORT_ROWS+1].iterator(chunk_size=250):
+                _check_selection_count(len(animals_list)+1, MAX_REPORT_ROWS)
+                animals_list.append({'animal': animal, 'animal_type': animal_type})
 
         if selected_tags and not animals_list:
             return Response({"error": "Выбранные животные не найдены в этом списке. Очистите выбор и отметьте их заново."},
                             status=status.HTTP_400_BAD_REQUEST)
 
-        print(f"Найдено {len(animals_list)} животных для экспорта")
         if animal_type == 'ewe':
             headers = [
                 '№',
@@ -8115,11 +8210,9 @@ def export_to_excel(request):
             ]
             export_data = []
             insemination_dates = _get_ewe_insemination_export_dates([item['animal'] for item in animals_list])
-            for idx, item in enumerate(animals_list, start=1):
+            for idx, item in enumerate(_export_batches(animals_list, animal_type, include_details), start=1):
                 animal = item['animal']
-                last_weight_record = WeightRecord.objects.filter(
-                    tag=animal.tag
-                ).order_by('-weight_date', '-id').first()
+                last_weight_record = item['weight_record']
                 last_vet_date, last_vet_text = _get_last_vet_parts(animal)
                 primary_date, primary_weight = _get_scheduled_weighing_export_parts(animal, 3)
                 secondary_date, secondary_weight = _get_scheduled_weighing_export_parts(animal, 5)
@@ -8176,11 +8269,9 @@ def export_to_excel(request):
                 'Примечание',
             ]
             export_data = []
-            for idx, item in enumerate(animals_list, start=1):
+            for idx, item in enumerate(_export_batches(animals_list, animal_type, include_details), start=1):
                 animal = item['animal']
-                last_weight_record = WeightRecord.objects.filter(
-                    tag=animal.tag
-                ).order_by('-weight_date', '-id').first()
+                last_weight_record = item['weight_record']
                 last_insemination_date, last_insemination_text = _split_sheep_last_insemination(animal)
                 last_lambing_date, last_lambing_text = _split_sheep_last_lambing(animal)
                 last_vet_date, last_vet_text = _get_last_vet_parts(animal)
@@ -8255,7 +8346,7 @@ def export_to_excel(request):
             
             # Подготавливаем данные для экспорта
             export_data = []
-            for idx, item in enumerate(animals_list, start=1):
+            for idx, item in enumerate(_export_batches(animals_list, animal_type, include_details), start=1):
                 animal = item['animal']
                 last_vet_date, last_vet_text = _get_last_vet_parts(animal)
                 row_data = [
@@ -8328,7 +8419,7 @@ def export_to_excel(request):
                     ]) if children else 'Нет данных'
                     
                     # История веса
-                    weight_history = WeightRecord.objects.filter(tag=animal.tag).order_by('-weight_date')[:5]
+                    weight_history = animal.tag._export_weights[:5]
                     weight_str = '; '.join([f"{w.weight_date}: {w.weight}кг" for w in weight_history])
                     
                     # История ветобработок
@@ -8411,16 +8502,13 @@ def export_to_excel(request):
             )
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
         
+        request._export_count = len(export_data)
         return response
     
+    except DRFValidationError as exc:
+        return Response(exc.detail, status=400)
     except Exception as e:
-        import traceback
-        error_details = traceback.format_exc()
-        print(f"Ошибка экспорта: {error_details}")  # Для логов сервера
-        return Response(
-            {"error": f"Ошибка при создании Excel файла: {str(e)}"},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
+        return Response(_internal_error(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # API для статистики на главной странице
@@ -9331,8 +9419,10 @@ def dashboard_plan_parameters(request):
                 continue
             try:
                 parsed_values[key] = _parse_dashboard_plan_decimal(raw_value)
-            except Exception as exc:
+            except ValueError as exc:
                 errors[key] = f"Некорректное значение: {exc}"
+            except ArithmeticError:
+                errors[key] = "Некорректное значение. Введите число."
 
         if errors:
             return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
@@ -10204,12 +10294,7 @@ def yearly_statistics(request):
         })
         
     except Exception as e:
-        import traceback
-        print(f"Ошибка в yearly_statistics: {str(e)}")
-        print(traceback.format_exc())
-        return Response({
-            'error': f'Ошибка при получении статистики: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(_internal_error(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(['GET'])
@@ -10284,7 +10369,7 @@ def get_all_tags(request):
         return Response(tags_data[:100])  # Ограничиваем до 100 результатов
 
     except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return _operation_error_response(e)
 
 
 @api_view(['GET'])
@@ -10309,7 +10394,7 @@ def get_all_statuses(request):
         return Response(statuses_data)
         
     except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return _operation_error_response(e)
 
 
 # API для работы с бэкапами
@@ -10335,7 +10420,7 @@ def create_backup(request):
     except Exception as e:
         return Response({
             'success': False,
-            'error': str(e)
+            **_internal_error(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -10353,7 +10438,7 @@ def backup_info(request):
         
     except Exception as e:
         return Response({
-            'error': str(e)
+            **_internal_error(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -10378,7 +10463,7 @@ def check_auto_backup(request):
     except Exception as e:
         return Response({
             'created': False,
-            'error': str(e)
+            **_internal_error(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -10443,10 +10528,7 @@ def get_inactive_mothers(request):
         return Response(inactive_mothers, status=status.HTTP_200_OK)
         
     except Exception as e:
-        return Response(
-            {"error": str(e)}, 
-            status=status.HTTP_400_BAD_REQUEST
-        )
+        return _operation_error_response(e)
 
 
 @api_view(['GET'])
@@ -10546,14 +10628,12 @@ def get_all_fathers(request):
         return Response(all_fathers, status=status.HTTP_200_OK)
         
     except Exception as e:
-        return Response(
-            {"error": str(e)}, 
-            status=status.HTTP_400_BAD_REQUEST
-        )
+        return _operation_error_response(e, invalid_value="Укажите корректный номер группы.")
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@_atomic_animal_action
 def bulk_create_lambings(request):
     """
     Массовое создание окотов
@@ -10605,61 +10685,62 @@ def bulk_create_lambings(request):
         # Создаем окоты для каждой матери
         for mother_tag_number in mother_tag_numbers:
             try:
-                # Ищем мать среди овцематок и ярок
-                mother = None
-                mother_type = None
-                
-                try:
-                    sheep = Sheep.objects.get(tag__tag_number=mother_tag_number)
-                    mother = sheep
-                    mother_type = 'sheep'
-                except Sheep.DoesNotExist:
+                with transaction.atomic():
+                    # Ищем мать среди овцематок и ярок
+                    mother = None
+                    mother_type = None
+
                     try:
-                        ewe = Ewe.objects.get(tag__tag_number=mother_tag_number)
-                        mother = ewe
-                        mother_type = 'ewe'
-                    except Ewe.DoesNotExist:
-                        errors.append(f"Мать с биркой {mother_tag_number} не найдена")
+                        sheep = Sheep.objects.get(tag__tag_number=mother_tag_number)
+                        mother = sheep
+                        mother_type = 'sheep'
+                    except Sheep.DoesNotExist:
+                        try:
+                            ewe = Ewe.objects.get(tag__tag_number=mother_tag_number)
+                            mother = ewe
+                            mother_type = 'ewe'
+                        except Ewe.DoesNotExist:
+                            errors.append(f"Мать с биркой {mother_tag_number} не найдена")
+                            continue
+
+                    # Проверяем, что у матери нет активного окота
+                    if mother_type == 'sheep':
+                        existing_active = Lambing.objects.filter(sheep=mother, is_active=True)
+                    else:
+                        existing_active = Lambing.objects.filter(ewe=mother, is_active=True)
+
+                    if existing_active.exists():
+                        errors.append(f"У животного {mother_tag_number} уже есть активный окот")
                         continue
-                
-                # Проверяем, что у матери нет активного окота
-                if mother_type == 'sheep':
-                    existing_active = Lambing.objects.filter(sheep=mother, is_active=True)
-                else:
-                    existing_active = Lambing.objects.filter(ewe=mother, is_active=True)
-                
-                if existing_active.exists():
-                    errors.append(f"У животного {mother_tag_number} уже есть активный окот")
-                    continue
-                
-                # Создаем окот
-                lambing_data = {
-                    'start_date': start_date,
-                    'note': note
-                }
-                
-                if mother_type == 'sheep':
-                    lambing_data['sheep'] = mother
-                else:
-                    lambing_data['ewe'] = mother
-                
-                if father_type == 'maker':
-                    lambing_data['maker'] = father
-                else:
-                    lambing_data['ram'] = father
-                
-                lambing = Lambing.objects.create(**lambing_data)
-                
-                created_lambings.append({
-                    'id': lambing.id,
-                    'mother_tag': mother_tag_number,
-                    'father_tag': father_tag_number,
-                    'start_date': start_date,
-                    'planned_lambing_date': lambing.planned_lambing_date.strftime('%Y-%m-%d')
-                })
-                
+
+                    # Создаем окот
+                    lambing_data = {
+                        'start_date': start_date,
+                        'note': note
+                    }
+
+                    if mother_type == 'sheep':
+                        lambing_data['sheep'] = mother
+                    else:
+                        lambing_data['ewe'] = mother
+
+                    if father_type == 'maker':
+                        lambing_data['maker'] = father
+                    else:
+                        lambing_data['ram'] = father
+
+                    lambing = Lambing.objects.create(**lambing_data)
+
+                    created_info = {
+                        'id': lambing.id,
+                        'mother_tag': mother_tag_number,
+                        'father_tag': father_tag_number,
+                        'start_date': start_date,
+                        'planned_lambing_date': lambing.planned_lambing_date.strftime('%Y-%m-%d')
+                    }
+                created_lambings.append(created_info)
             except Exception as e:
-                errors.append(f"Ошибка создания окота для {mother_tag_number}: {str(e)}")
+                errors.append(f"Ошибка создания окота для {mother_tag_number}: {row_error(e, __name__)}")
         
         response_data = {
             'created_count': len(created_lambings),
@@ -10696,10 +10777,7 @@ def bulk_create_lambings(request):
         return Response(response_data, status=status.HTTP_200_OK)
         
     except Exception as e:
-        return Response(
-            {"error": str(e)}, 
-            status=status.HTTP_400_BAD_REQUEST
-        )
+        return _operation_error_response(e)
 
 
 def otbivka_list(request):
@@ -10981,6 +11059,8 @@ def _format_date_for_excel(value):
 
 
 def _format_export_value_for_csv(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+        return "'" + value
     parsed_date = _coerce_excel_date(value)
     if parsed_date:
         return parsed_date.strftime("%d.%m.%Y")
@@ -10992,6 +11072,8 @@ def _write_excel_cell(worksheet, row_index, column_index, value):
     if parsed_date:
         value = parsed_date
     cell = worksheet.cell(row=row_index, column=column_index, value=value)
+    if isinstance(value, str):
+        cell.data_type = "s"
     if parsed_date:
         cell.number_format = EXCEL_DATE_FORMAT
     return cell
@@ -11659,10 +11741,8 @@ def monthly_breeding_act_download(request):
 
     try:
         return monthly_breeding_act_response(year)
-    except FileNotFoundError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    except RuntimeError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except (FileNotFoundError, RuntimeError) as exc:
+        return Response(_internal_error(exc), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(["GET"])
@@ -11702,10 +11782,8 @@ def livestock_movement_act_download(request):
 
     try:
         return livestock_movement_act_response(year, month)
-    except FileNotFoundError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    except RuntimeError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except (FileNotFoundError, RuntimeError) as exc:
+        return Response(_internal_error(exc), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(["GET"])
@@ -11937,9 +12015,7 @@ def vet_list_api(request):
         })
         
     except Exception as e:
-        return JsonResponse({
-            'error': f'Ошибка получения списка ветобработок: {str(e)}'
-        }, status=500)
+        return JsonResponse(_internal_error(e), status=500)
 
 
 def vet_filter_options(request):
@@ -11977,9 +12053,7 @@ def vet_filter_options(request):
         })
         
     except Exception as e:
-        return JsonResponse({
-            'error': f'Ошибка получения опций фильтров: {str(e)}'
-        }, status=500)
+        return JsonResponse(_internal_error(e), status=500)
 
 
 def _calculate_age_days_at_date(birth_date, target_date):
@@ -12377,9 +12451,7 @@ def check_kinship(request):
         return Response(_evaluate_kinship_pair(father_tag, mother_tag, max_generations=4))
 
     except Exception as e:
-        return Response({
-            'error': f'Ошибка при проверке родства: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(_internal_error(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 def _get_kinship_animal_display(tag_number):
@@ -12893,13 +12965,12 @@ def get_animals_without_otbivka(request):
         return Response(animals)
         
     except Exception as e:
-        return Response({
-            'error': f'Ошибка получения животных: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(_internal_error(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@_atomic_animal_action
 def bulk_otbivka(request):
     """
     API для массовой отбивки животных.
@@ -12949,68 +13020,70 @@ def bulk_otbivka(request):
         
         for tag_number in animal_tags:
             try:
-                # Ищем животное во всех типах
-                animal = find_animal_by_tag(tag_number)
-                
-                if not animal:
-                    errors.append(f'Животное с биркой {tag_number} не найдено')
-                    continue
-                
-                # Проверяем, что животное активно и без отбивки
-                if animal.is_archived:
-                    errors.append(f'Животное {tag_number} находится в архиве')
-                    continue
-                
-                if animal.date_otbivka:
-                    errors.append(f'У животного {tag_number} уже есть дата отбивки')
-                    continue
+                with transaction.atomic():
+                    # Ищем животное во всех типах
+                    animal = find_animal_by_tag(tag_number)
 
-                weight_serializer = None
-                weight_value = animal_weights.get(str(tag_number))
-                if weight_value not in (None, ''):
-                    weight_serializer = WeightRecordSerializer(
-                        data={
-                            'tag_write': animal.tag.tag_number,
-                            'weight': weight_value,
-                            'weight_date': otbivka_date_obj,
-                        },
-                        context={'request': request},
-                    )
-                    if not weight_serializer.is_valid():
-                        errors.append(f'Некорректный вес для животного {tag_number}: {weight_serializer.errors}')
+                    if not animal:
+                        errors.append(f'Животное с биркой {tag_number} не найдено')
                         continue
-                
-                # Устанавливаем дату отбивки. Статус после отбивки пользователь задает вручную.
-                old_place = animal.place
-                old_place_id = old_place.id if old_place else None
-                animal.date_otbivka = otbivka_date_obj
 
-                update_fields = ['date_otbivka']
-                if target_place and old_place_id != target_place.id:
-                    animal.place = target_place
-                    update_fields.append('place')
+                    # Проверяем, что животное активно и без отбивки
+                    if animal.is_archived:
+                        errors.append(f'Животное {tag_number} находится в архиве')
+                        continue
 
-                animal.save(update_fields=update_fields)
+                    if animal.date_otbivka:
+                        errors.append(f'У животного {tag_number} уже есть дата отбивки')
+                        continue
 
+                    weight_serializer = None
+                    weight_value = animal_weights.get(str(tag_number))
+                    if weight_value not in (None, ''):
+                        weight_serializer = WeightRecordSerializer(
+                            data={
+                                'tag_write': animal.tag.tag_number,
+                                'weight': weight_value,
+                                'weight_date': otbivka_date_obj,
+                            },
+                            context={'request': request},
+                        )
+                        if not weight_serializer.is_valid():
+                            errors.append(f'Некорректный вес для животного {tag_number}: {weight_serializer.errors}')
+                            continue
+
+                    # Устанавливаем дату отбивки. Статус после отбивки пользователь задает вручную.
+                    old_place = animal.place
+                    old_place_id = old_place.id if old_place else None
+                    animal.date_otbivka = otbivka_date_obj
+
+                    update_fields = ['date_otbivka']
+                    if target_place and old_place_id != target_place.id:
+                        animal.place = target_place
+                        update_fields.append('place')
+
+                    animal.save(update_fields=update_fields)
+
+                    if weight_serializer:
+                        weight_serializer.save()
+
+                    if target_place and old_place_id != target_place.id:
+                        PlaceMovement.objects.create(
+                            tag=animal.tag,
+                            old_place=old_place,
+                            new_place=target_place,
+                        )
+
+                    set_mothers_not_inseminated_after_child_update(animal)
                 if weight_serializer:
-                    weight_serializer.save()
                     weight_records_count += 1
-
                 if target_place and old_place_id != target_place.id:
-                    PlaceMovement.objects.create(
-                        tag=animal.tag,
-                        old_place=old_place,
-                        new_place=target_place,
-                    )
                     moved_count += 1
-
-                set_mothers_not_inseminated_after_child_update(animal)
-                
                 updated_count += 1
                 successful_tags.append(animal.tag.tag_number)
                 
             except Exception as e:
-                errors.append(f'Ошибка обработки животного {tag_number}: {str(e)}')
+                errors.append(f'Ошибка обработки животного {tag_number}: {row_error(e, __name__)}')
 
         if updated_count and getattr(request, "user", None) and request.user.is_authenticated:
             try:
@@ -13044,7 +13117,7 @@ def bulk_otbivka(request):
                     },
                 )
             except Exception as log_error:
-                print(f'Ошибка логирования ковровой отбивки: {log_error}')
+                return _audit_failure_response(log_error)
         
         return Response({
             'success': True,
@@ -13056,13 +13129,12 @@ def bulk_otbivka(request):
         })
         
     except Exception as e:
-        return Response({
-            'error': f'Ошибка при выполнении массовой отбивки: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return _operation_error_response(e)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@_atomic_animal_action
 def bulk_place_move(request):
     """
     Массовое перемещение животных между овчарнями/отсеками.
@@ -13194,7 +13266,7 @@ def bulk_place_move(request):
                     },
                 )
         except Exception as log_error:
-            print(f'Ошибка логирования перемещения животных: {log_error}')
+            return _audit_failure_response(log_error)
 
     return Response({
         'success': True,
@@ -13209,6 +13281,7 @@ def bulk_place_move(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@_atomic_animal_action
 def bulk_vaccination(request):
     """
     API для массовой вакцинации животных.
@@ -13268,33 +13341,33 @@ def bulk_vaccination(request):
         
         for tag_number in animal_tags:
             try:
-                # Ищем животное во всех типах
-                animal = find_animal_by_tag(tag_number)
-                
-                if not animal:
-                    errors.append(f'Животное с биркой {tag_number} не найдено')
-                    continue
-                
-                # Получаем или создаем Tag объект
-                tag_obj = animal.tag
-                
-                # Создаем запись о вакцинации
-                veterinary_record = Veterinary.objects.create(
-                    tag=tag_obj,
-                    veterinary_care=veterinary_care,
-                    date_of_care=vaccination_datetime,
-                    duration_days=duration_days,
-                    comments=f'Ковровая вакцинация от {vaccination_date_obj.strftime("%Y-%m-%d")}'
-                )
-                
-                # Добавляем запись в историю ветеринарных обработок животного
-                animal.veterinary_history.add(veterinary_record)
-                
+                with transaction.atomic():
+                    # Ищем животное во всех типах
+                    animal = find_animal_by_tag(tag_number)
+
+                    if not animal:
+                        errors.append(f'Животное с биркой {tag_number} не найдено')
+                        continue
+
+                    # Получаем или создаем Tag объект
+                    tag_obj = animal.tag
+
+                    # Создаем запись о вакцинации
+                    veterinary_record = Veterinary.objects.create(
+                        tag=tag_obj,
+                        veterinary_care=veterinary_care,
+                        date_of_care=vaccination_datetime,
+                        duration_days=duration_days,
+                        comments=f'Ковровая вакцинация от {vaccination_date_obj.strftime("%Y-%m-%d")}'
+                    )
+
+                    # Добавляем запись в историю ветеринарных обработок животного
+                    animal.veterinary_history.add(veterinary_record)
                 updated_count += 1
                 successful_tags.append(str(tag_number))
                 
             except Exception as e:
-                errors.append(f'Ошибка обработки животного {tag_number}: {str(e)}')
+                errors.append(f'Ошибка обработки животного {tag_number}: {row_error(e, __name__)}')
 
         if getattr(request, "user", None) and request.user.is_authenticated:
             from .models_user_log import UserActionLog
@@ -13340,7 +13413,5 @@ def bulk_vaccination(request):
         })
         
     except Exception as e:
-        return Response({
-            'error': f'Ошибка при выполнении массовой вакцинации: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return _operation_error_response(e)
 

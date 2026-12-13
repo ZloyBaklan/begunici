@@ -1,3 +1,4 @@
+import {animalRow, appendAnimalLink} from "./animal-table.js";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -319,37 +320,32 @@ function renderEwes(ewes) {
     ewes.forEach((ewe, index) => {
         const recordNumber = (currentPage - 1) * pageSize + index + 1;
         
-        const row = `<tr class="${getAnimalPurposeRowClass(ewe)}">
-            <td>
-                <input type="checkbox" 
-                class="select-ewe"  
-                data-tag="${ewe.tag.tag_number}"
-                data-animal-id="${ewe.id}">
-            </td>
-            <td>${recordNumber}</td>
-            <td><a href="/animals/ewe/${ewe.tag.tag_number}/info/">${ewe.tag.tag_number}</a></td>
-            <td>${formatDateToOutput(ewe.birth_date) || '-'}</td>
-            <td>${ewe.birth_type_display || '-'}</td>
-            <td>${ewe.birth_weight_display || '-'}</td>
-            <td class="animal-status-cell" style="--animal-status-color:${ewe.animal_status ? ewe.animal_status.color : '#FFFFFF'}">
-                ${ewe.animal_status ? ewe.animal_status.status_type : 'Не указан'}
-            </td>
-            <td>${getAnimalPurposeText(ewe)}</td>
-            <td>${ewe.primary_weighing_display || '-'}</td>
-            <td>${ewe.secondary_weighing_display || '-'}</td>
-            <td>${ewe.final_weighing_display || '-'}</td>
-            <td>${ewe.place ? ewe.place.sheepfold : 'Не указано'}</td>
-            <td>${formatInsemination(ewe.insemination)}</td>
-            <td>${ewe.last_weight_display || '-'}</td>
-            <td>${ewe.weaning_display || '-'}</td>
-            <td>${formatLastVetTreatment(ewe.veterinary_history)}</td>
-            <td>${ewe.rshn_tag || '-'}</td>
-            <td>${ewe.note || ''}</td>
-        </tr>`;
+        const {row, cell, status} = animalRow(ewe, 'ewe', recordNumber);
+        cell(formatDateToOutput(ewe.birth_date) || '-');
+        cell(ewe.birth_type_display || '-');
+        cell(ewe.birth_weight_display || '-');
+        status('Не указан');
+        cell(getAnimalPurposeText(ewe));
+        cell(ewe.primary_weighing_display || '-');
+        cell(ewe.secondary_weighing_display || '-');
+        cell(ewe.final_weighing_display || '-');
+        cell(ewe.place?.sheepfold ?? 'Не указано');
+        const father = ewe.insemination;
+        if (father?.date && father.father_tag) {
+            const td = cell(formatDateToOutput(father.date) + ': ');
+            appendAnimalLink(td, father.father_display_name || father.father_tag, father.father_url);
+        } else {
+            cell('-');
+        }
+        cell(ewe.last_weight_display || '-');
+        cell(ewe.weaning_display || '-');
+        cell(formatLastVetTreatment(ewe.veterinary_history));
+        cell(ewe.rshn_tag || '-');
+        cell(ewe.note || '');
         rows.push(row);
     });
     
-    eweTable.innerHTML = rows.join('');
+    eweTable.replaceChildren(...rows);
     
     // Добавляем обработчики событий для чекбоксов
     document.querySelectorAll('.select-ewe').forEach(cb => {
@@ -364,32 +360,6 @@ function renderEwes(ewes) {
     
     // Обновляем кнопки действий
     toggleDeleteButton();
-}
-
-function escapeHtml(value) {
-    return String(value ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#039;');
-}
-
-function formatLinkedTag(tagNumber, url, displayText = null) {
-    const safeText = escapeHtml(displayText || tagNumber || '-');
-    return url ? `<a href="${escapeHtml(url)}">${safeText}</a>` : safeText;
-}
-
-function formatInsemination(insemination) {
-    if (!insemination || !insemination.date || !insemination.father_tag) {
-        return '-';
-    }
-
-    return `${escapeHtml(formatDateToOutput(insemination.date))}: ${formatLinkedTag(
-        insemination.father_tag,
-        insemination.father_url,
-        insemination.father_display_name || insemination.father_tag
-    )}`;
 }
 
 function formatLastVetTreatment(veterinaryHistory) {

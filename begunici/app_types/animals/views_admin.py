@@ -9,6 +9,7 @@ from django.shortcuts import render
 
 from .log_utils import TAG_LINK_OBJECT_TYPES, normalize_log_for_display
 from .models_user_log import UserActionLog
+from .operation_errors import internal_error
 
 
 def _has_admin_panel_access(user):
@@ -153,12 +154,13 @@ def admin_logs_api(request):
                 Q(action_type__icontains=search)
                 | Q(object_type__icontains=search)
                 | Q(object_id__icontains=search)
+                | Q(additional_data__full_object_id__icontains=search)
                 | Q(additional_data__parent_tags__icontains=search)
                 | Q(description__icontains=search)
             )
 
         if user_filter:
-            logs = logs.filter(user__username__icontains=user_filter)
+            logs = logs.filter(Q(actor_name__icontains=user_filter) | Q(user__username__icontains=user_filter))
 
         if date_filter:
             try:
@@ -179,7 +181,8 @@ def admin_logs_api(request):
 
             display_action = display_data["action"]
             display_object_type = display_data["object_type"]
-            display_object_id = display_data["object_id"]
+            metadata = log.additional_data if isinstance(log.additional_data, dict) else {}
+            display_object_id = metadata.get("full_object_id") or display_data["object_id"]
             details_text = display_data["details"]
 
             animal_link_info = None
@@ -194,7 +197,8 @@ def admin_logs_api(request):
             logs_data.append(
                 {
                     "id": log.id,
-                    "user": log.user.username,
+                    "user": log.author_label,
+                    "actor_id": log.actor_id or log.user_id,
                     "action": display_action,
                     "object_type": display_object_type,
                     "object_id": display_object_id,
@@ -215,5 +219,5 @@ def admin_logs_api(request):
             }
         )
     except Exception as e:
-        return JsonResponse({"error": f"Ошибка сервера: {str(e)}"}, status=500)
+        return JsonResponse(internal_error(e, __name__), status=500)
 

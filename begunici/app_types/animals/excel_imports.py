@@ -7,6 +7,8 @@ import re
 from urllib.parse import quote
 
 import xlrd
+from . import import_limits
+from .operation_errors import PublicInputError, row_error
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
@@ -78,21 +80,21 @@ def _clean_text(value):
 
 def _parse_int(value, field_label):
     if value is None or value == "":
-        raise ValueError(f"Поле «{field_label}» обязательно для заполнения")
+        raise PublicInputError(f"Поле «{field_label}» обязательно для заполнения")
     if isinstance(value, float):
         if not value.is_integer():
-            raise ValueError(f"Поле «{field_label}» должно быть целым числом")
+            raise PublicInputError(f"Поле «{field_label}» должно быть целым числом")
         return int(value)
     try:
         return int(str(value).strip())
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"Поле «{field_label}» должно быть целым числом") from exc
+        raise PublicInputError(f"Поле «{field_label}» должно быть целым числом") from exc
 
 
 def _parse_vet_care_ids(value):
     text = _clean_text(value)
     if not text:
-        raise ValueError("Поле «№ обработки» обязательно для заполнения")
+        raise PublicInputError("Поле «№ обработки» обязательно для заполнения")
 
     care_ids = []
     seen_ids = set()
@@ -113,8 +115,8 @@ def _parse_vet_care_ids(value):
 
     if not care_ids:
         if invalid_parts:
-            raise ValueError("Некорректный № обработки: " + ", ".join(invalid_parts))
-        raise ValueError("Поле «№ обработки» обязательно для заполнения")
+            raise PublicInputError("Некорректный № обработки: " + ", ".join(invalid_parts))
+        raise PublicInputError("Поле «№ обработки» обязательно для заполнения")
 
     return care_ids, invalid_parts
 
@@ -127,7 +129,7 @@ def _parse_optional_int(value, field_label):
 
 def _parse_import_date(value, field_label, allow_future=False):
     if value is None or str(value).strip() == "":
-        raise ValueError(f"Поле «{field_label}» обязательно для заполнения")
+        raise PublicInputError(f"Поле «{field_label}» обязательно для заполнения")
 
     parsed_date = None
     if isinstance(value, datetime):
@@ -135,7 +137,7 @@ def _parse_import_date(value, field_label, allow_future=False):
     elif isinstance(value, date):
         parsed_date = value
     elif isinstance(value, (int, float)):
-        raise ValueError(
+        raise PublicInputError(
             f"Неверный формат поля «{field_label}». Введите дату как ДД.ММ.ГГГГ"
         )
     else:
@@ -156,12 +158,12 @@ def _parse_import_date(value, field_label, allow_future=False):
                 continue
 
     if not parsed_date:
-        raise ValueError(
+        raise PublicInputError(
             f"Неверный формат поля «{field_label}». Используйте ДД.ММ.ГГГГ"
         )
 
     if not allow_future and parsed_date > timezone.localdate():
-        raise ValueError(f"Поле «{field_label}» не может быть датой в будущем")
+        raise PublicInputError(f"Поле «{field_label}» не может быть датой в будущем")
 
     return parsed_date
 
@@ -172,15 +174,15 @@ def _parse_optional_weight(value):
     try:
         parsed = Decimal(str(value).strip().replace(",", "."))
     except (InvalidOperation, ValueError):
-        raise ValueError("Вес должен быть числом")
+        raise PublicInputError("Вес должен быть числом")
     if not parsed.is_finite():
-        raise ValueError("Вес должен быть конечным числом")
+        raise PublicInputError("Вес должен быть конечным числом")
     if parsed <= 0:
-        raise ValueError("Вес должен быть больше 0")
+        raise PublicInputError("Вес должен быть больше 0")
     if parsed >= Decimal("1000"):
-        raise ValueError("Вес должен быть меньше 1000 кг")
+        raise PublicInputError("Вес должен быть меньше 1000 кг")
     if abs(parsed.as_tuple().exponent) > 2:
-        raise ValueError("Вес можно указывать максимум с двумя знаками после запятой")
+        raise PublicInputError("Вес можно указывать максимум с двумя знаками после запятой")
     return parsed
 
 
@@ -273,16 +275,16 @@ def _resolve_place(barn_number, section_number):
     if barn_number is None and section_number is None:
         return None
     if barn_number is None:
-        raise ValueError("Если указан отсек, нужно указать овчарню")
+        raise PublicInputError("Если указан отсек, нужно указать овчарню")
     if section_number is None:
-        raise ValueError("Отсек обязателен, если указана овчарня")
+        raise PublicInputError("Отсек обязателен, если указана овчарня")
 
     for place in Place.objects.all():
         numbers = _place_numbers(place)
         if numbers == (barn_number, section_number):
             return place
 
-    raise ValueError(f"Овчарня {barn_number} Отсек {section_number} не найдена")
+    raise PublicInputError(f"Овчарня {barn_number} Отсек {section_number} не найдена")
 
 
 def _same_place(left, right):
@@ -360,10 +362,14 @@ def _move_group_to_place_with_history(group, target_place):
 def _read_xls_workbook(uploaded_file):
     workbook = Workbook()
     target = workbook.active
-    with xlrd.open_workbook(file_contents=uploaded_file.read()) as source:
+    with xlrd.open_workbook(file_contents=uploaded_file.read(), on_demand=True, ragged_rows=True) as source:
+        if source.nsheets > import_limits.SHEETS:
+            raise PublicInputError("Слишком много листов.")
         sheet = source.sheet_by_index(0)
+        import_limits.dimensions(sheet.nrows, sheet.ncols)
         target.title = sheet.name
         for row in sheet.get_rows():
+            import_limits.check_time()
             values = []
             for cell in row:
                 # Match XLSX values before passing them to the shared validators.
@@ -385,20 +391,29 @@ def _read_xls_workbook(uploaded_file):
 def _read_workbook_from_request(request):
     uploaded_file = request.FILES.get("file")
     if not uploaded_file:
-        raise ValueError("Файл не загружен")
+        raise PublicInputError("Файл не загружен")
+    if uploaded_file.size > import_limits.FILE_BYTES:
+        raise PublicInputError("Размер файла ограничен 5 МБ.")
     extension = Path(uploaded_file.name).suffix.lower()
     if extension not in (".xlsx", ".xls"):
-        raise ValueError("Поддерживаются только форматы .xlsx и .xls")
+        raise PublicInputError("Поддерживаются только форматы .xlsx и .xls")
     try:
         if extension == ".xls":
             return _read_xls_workbook(uploaded_file)
-        return load_workbook(uploaded_file, data_only=True)
+        import_limits.inspect_zip(uploaded_file)
+        workbook = load_workbook(uploaded_file, data_only=True, keep_links=False)
+        if len(workbook.worksheets) > import_limits.SHEETS:
+            raise ValueError
+        for sheet in workbook.worksheets:
+            import_limits.dimensions(sheet.max_row, sheet.max_column)
+        return workbook
     except Exception as exc:
-        raise ValueError(f"Не удалось прочитать Excel-файл: {exc}") from exc
+        raise PublicInputError("Не удалось прочитать Excel-файл: проверьте формат и размеры таблицы.") from exc
 
 
 def _iter_rows(sheet, columns_count):
     for row_number in range(2, sheet.max_row + 1):
+        import_limits.check_time()
         values = [sheet.cell(row=row_number, column=col).value for col in range(1, columns_count + 1)]
         if all(value is None or str(value).strip() == "" for value in values):
             continue
@@ -474,7 +489,7 @@ def _parse_weight_import(workbook):
         value.startswith(prefix)
         for value, prefix in zip(headers, ("бирка", "дата взвешивания", "вес"))
     ):
-        raise ValueError("Неверный шаблон. Нужны колонки: Бирка, Дата взвешивания, Вес")
+        raise PublicInputError("Неверный шаблон. Нужны колонки: Бирка, Дата взвешивания, Вес")
     # PostgreSQL's C locale does not fold Cyrillic case for iexact lookups.
     tag_ids_by_number = defaultdict(list)
     for tag_id, tag_number in Tag.objects.values_list("id", "tag_number"):
@@ -486,8 +501,8 @@ def _parse_weight_import(workbook):
             weight_date = _parse_import_date(date_value, "Дата взвешивания")
             weight = _parse_optional_weight(weight_value)
             if weight is None:
-                raise ValueError("Поле «Вес» обязательно для заполнения")
-        except ValueError as exc:
+                raise PublicInputError("Поле «Вес» обязательно для заполнения")
+        except PublicInputError as exc:
             _add_row_error(errors, row_number, str(exc))
             continue
         animal, model, error = _find_active_animal_by_tag(
@@ -535,14 +550,14 @@ def _apply_weight_import(request, valid_rows):
             with transaction.atomic():
                 tag = locked_tags.get(item["tag_id"])
                 if not tag or tag.tag_number != item["tag"]:
-                    raise ValueError("Бирка животного изменилась. Прочитайте файл повторно")
+                    raise PublicInputError("Бирка животного изменилась. Прочитайте файл повторно")
                 animal = item["model"].objects.select_for_update().filter(tag_id=tag.pk).first()
                 if not animal or animal.is_archived:
-                    raise ValueError("Животное изменилось или находится в архиве. Прочитайте файл повторно")
+                    raise PublicInputError("Животное изменилось или находится в архиве. Прочитайте файл повторно")
                 if animal.birth_date and item["weight_date"] < animal.birth_date:
-                    raise ValueError("Дата взвешивания не может быть раньше даты рождения")
+                    raise PublicInputError("Дата взвешивания не может быть раньше даты рождения")
                 if WeightRecord.objects.filter(tag=tag, weight_date=item["weight_date"]).exists():
-                    raise ValueError(
+                    raise PublicInputError(
                         f"У животного {tag.tag_number} уже есть взвешивание за {item['weight_date']:%d.%m.%Y}"
                     )
                 serializer = WeightRecordSerializer(
@@ -557,7 +572,7 @@ def _apply_weight_import(request, valid_rows):
                 record = serializer.save()
                 animal.weight_records.add(record)
         except Exception as exc:
-            _add_row_error(errors, item["row"], f"Строка не импортирована: {exc}")
+            _add_row_error(errors, item["row"], f"Строка не импортирована: {row_error(exc, __name__)}")
             continue
         created += 1
         tags.append(item["tag"])
@@ -585,7 +600,7 @@ def _parse_vet_import(workbook):
         try:
             care_date = _parse_import_date(date_value, "Дата обработки")
             care_ids, invalid_care_id_parts = _parse_vet_care_ids(care_id_value)
-        except ValueError as exc:
+        except PublicInputError as exc:
             _add_row_error(errors, row_number, str(exc))
             continue
 
@@ -721,7 +736,7 @@ def _parse_otbivka_import(workbook):
             barn_number = _parse_optional_int(barn_value, "Овчарня")
             section_number = _parse_optional_int(section_value, "Отсек")
             target_place = _resolve_place(barn_number, section_number)
-        except ValueError as exc:
+        except PublicInputError as exc:
             _add_row_error(errors, row_number, str(exc))
             continue
 
@@ -822,7 +837,7 @@ def _apply_otbivka_import(request, valid_rows):
         except Exception as exc:
             errors.append({
                 "row": item["row"],
-                "message": f"Строка не импортирована: {exc}",
+                "message": f"Строка не импортирована: {row_error(exc, __name__)}",
             })
             continue
 
@@ -879,7 +894,7 @@ def _parse_place_import(workbook):
             barn_number = _parse_int(barn_value, "Овчарня")
             section_number = _parse_int(section_value, "Отсек")
             target_place = _resolve_place(barn_number, section_number)
-        except ValueError as exc:
+        except PublicInputError as exc:
             _add_row_error(errors, row_number, str(exc))
             continue
 
@@ -921,6 +936,7 @@ def _parse_place_import(workbook):
     return valid_rows, errors, warnings
 
 
+@transaction.atomic
 def _apply_place_import(request, valid_rows):
     moved_count = 0
     tags = []
@@ -928,8 +944,12 @@ def _apply_place_import(request, valid_rows):
     errors = []
 
     for item in valid_rows:
-        animal = item["animal"]
+        expected = item["animal"]
         target_place = item["target_place"]
+        animal = type(expected).objects.select_for_update().filter(pk=expected.pk, is_archived=False).first()
+        if (animal is None or animal.tag_id != expected.tag_id or animal.tag.tag_number != item["tag"]
+                or animal.place_id not in {expected.place_id, target_place.pk}):
+            raise PublicInputError("Карточка изменилась. Повторите предварительный просмотр.")
 
         if animal.place_id == target_place.id:
             continue
@@ -994,7 +1014,7 @@ def _parse_group_import(workbook):
             barn_number = _parse_optional_int(barn_value, "Овчарня")
             section_number = _parse_optional_int(section_value, "Отсек")
             target_place = _resolve_place(barn_number, section_number)
-        except ValueError as exc:
+        except PublicInputError as exc:
             _add_row_error(errors, row_number, str(exc))
             continue
 
@@ -1293,7 +1313,7 @@ def _parse_import(import_type, workbook):
         return _parse_place_import(workbook)
     if import_type == "group":
         return _parse_group_import(workbook)
-    raise ValueError("Неизвестный тип импорта")
+    raise PublicInputError("Неизвестный тип импорта")
 
 
 def _apply_import(import_type, request, valid_rows):
@@ -1307,7 +1327,7 @@ def _apply_import(import_type, request, valid_rows):
         return _apply_place_import(request, valid_rows)
     if import_type == "group":
         return _apply_group_import(request, valid_rows)
-    raise ValueError("Неизвестный тип импорта")
+    raise PublicInputError("Неизвестный тип импорта")
 
 
 @api_view(["GET"])
@@ -1349,11 +1369,12 @@ def import_template_download(request, import_type):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@import_limits.bounded_import
 def import_preview(request, import_type):
     try:
         workbook = _read_workbook_from_request(request)
         valid_rows, errors, warnings = _parse_import(import_type, workbook)
-    except ValueError as exc:
+    except PublicInputError as exc:
         return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     return Response({
@@ -1369,11 +1390,12 @@ def import_preview(request, import_type):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@import_limits.bounded_import
 def import_confirm(request, import_type):
     try:
         workbook = _read_workbook_from_request(request)
         valid_rows, errors, warnings = _parse_import(import_type, workbook)
-    except ValueError as exc:
+    except PublicInputError as exc:
         return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     result = _apply_import(import_type, request, valid_rows)

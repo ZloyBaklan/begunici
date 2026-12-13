@@ -1,0 +1,5 @@
+FROM postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+LABEL org.begunici.postgres.base="postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37"
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+    && postgres --version | grep -E '^postgres \(PostgreSQL\) 16\.16 ' \
+    && rm -rf /var/lib/apt/lists/*

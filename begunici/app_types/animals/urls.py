@@ -3,6 +3,7 @@ from django.views.generic import TemplateView
 from rest_framework.routers import DefaultRouter
 from .animal_certificates import animal_certificate_download
 from .genealogy_export import genealogy_animals_api, genealogy_export_excel
+from .selection_status import active_selection
 from .views import (
     MakerViewSet,
     MakersView,
@@ -342,6 +343,7 @@ urlpatterns = [
     path("api/lambing-groups/export-excel/", lambing_groups_export_excel, name="lambing-groups-export-excel"),  # API экспорта групп
     path("api/archive/export-excel/", archive_export_excel, name="archive-export-excel"),  # API экспорта архива
     path("api/young-stock/", young_stock_api, name="young-stock-api"),
+    path("api/selection/active/", active_selection, name="active-selection"),
     path("api/young-stock/export-excel/", young_stock_export_excel, name="young-stock-export-excel"),
     path("api/archive/act-preview/", archive_act_preview, name="archive-act-preview"),
     path("api/tags/temporary/", temporary_tags_api, name="temporary-tags-api"),

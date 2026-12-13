@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from begunici.app_types.inventory.models import AppendOnly
+from begunici.app_types.inventory.version_files import AttachedVersion
 
 
 class FeedSettings(models.Model):
@@ -95,12 +96,11 @@ class FeedDocument(models.Model):
         return writeoff_number(self, "feed_writeoff")
 
 
-class FeedVersion(AppendOnly):
+class FeedVersion(AttachedVersion):
     document = models.ForeignKey(FeedDocument, on_delete=models.PROTECT, related_name="versions")
     number = models.PositiveIntegerField()
     payload = models.JSONField(default=dict)
     filename = models.CharField(max_length=200, blank=True)
-    content = models.BinaryField(default=bytes, blank=True)
     content_type = models.CharField(max_length=100, blank=True)
     sha256 = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(default=timezone.now)

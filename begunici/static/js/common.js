@@ -1,3 +1,5 @@
+import {animalRow} from "./animal-table.js";
+import {staleArchiveKeys} from "./archive-selection.js";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -49,31 +51,7 @@ function loadSelectedAnimals() {
 }
 
 async function pruneStaleSelectedAnimals() {
-    const staleKeys = [];
-
-    await Promise.all(Array.from(selectedAnimals.entries()).map(async ([key, item]) => {
-        const animalType = String(item?.animalType || "").trim();
-        const tagNumber = String(item?.tagNumber || "").trim();
-        if (!animalType || !tagNumber) {
-            staleKeys.push(key);
-            return;
-        }
-
-        try {
-            const response = await fetch(`/animals/${animalType}/${encodeURIComponent(tagNumber)}/`);
-            if (!response.ok) {
-                staleKeys.push(key);
-                return;
-            }
-
-            const animal = await response.json();
-            if (animal?.is_archived) {
-                staleKeys.push(key);
-            }
-        } catch (error) {
-            console.warn("Не удалось проверить выбранное животное перед архивацией:", item, error);
-        }
-    }));
+    const staleKeys = await staleArchiveKeys(selectedAnimals, apiRequest);
 
     if (staleKeys.length > 0) {
         staleKeys.forEach((key) => selectedAnimals.delete(key));
@@ -426,9 +404,6 @@ function renderCommonAnimals(animals) {
         const tagNumber = animal.tag?.tag_number || "";
         const displayName = animal.display_name || tagNumber;
         const selectionKey = getSelectionKey(animal.animal_type, tagNumber);
-        const statusColor = animal.animal_status ? animal.animal_status.color : "#FFFFFF";
-        const statusText = animal.animal_status ? animal.animal_status.status_type : "Нет статуса";
-
         const weightText = animal.last_weight_date && animal.last_weight !== null
             ? `${formatDateToOutput(animal.last_weight_date)}: ${animal.last_weight} кг`
             : "Нет записей";
@@ -439,35 +414,25 @@ function renderCommonAnimals(animals) {
             animal.last_vet_medication
         );
 
-        rows.push(`
-            <tr class="${getAnimalPurposeRowClass(animal)}">
-                <td>
-                    <input type="checkbox"
-                           class="select-common"
-                           data-key="${selectionKey}"
-                           data-type="${animal.animal_type}"
-                           data-tag="${tagNumber}"
-                           data-tag-id="${animal.tag_id}"
-                           data-animal-id="${animal.tag_id}">
-                </td>
-                <td>${recordNumber}</td>
-                <td>${animal.animal_type_label || typeDisplayMap[animal.animal_type] || "-"}</td>
-                <td><a href="/animals/${animal.animal_type}/${tagNumber}/info/">${displayName}</a></td>
-                <td class="animal-status-cell" style="--animal-status-color:${statusColor}">${statusText}</td>
-                <td>${animal.age || "-"}</td>
-                <td>${animal.place ? animal.place.sheepfold : "Нет данных"}</td>
-                <td>${animal.dorper_display || "-"}</td>
-                <td>${getAnimalPurposeText(animal)}</td>
-                <td>${weightText}</td>
-                <td>${vetText}</td>
-                <td>${animal.animal_type === "maker" ? (animal.working_condition || "-") : "-"}</td>
-                <td>${animal.rshn_tag || "-"}</td>
-                <td>${animal.note || ""}</td>
-            </tr>
-        `);
+        const {row, cell, status} = animalRow(animal, animal.animal_type, recordNumber, {
+            key: selectionKey,
+            label: animal.animal_type_label || typeDisplayMap[animal.animal_type] || '-',
+            displayName,
+        });
+        status('Нет статуса');
+        cell(animal.age || '-');
+        cell(animal.place?.sheepfold ?? 'Нет данных');
+        cell(animal.dorper_display || '-');
+        cell(getAnimalPurposeText(animal));
+        cell(weightText);
+        cell(vetText);
+        cell(animal.animal_type === 'maker' ? (animal.working_condition || '-') : '-');
+        cell(animal.rshn_tag || '-');
+        cell(animal.note || '');
+        rows.push(row);
     });
 
-    list.innerHTML = rows.join("");
+    list.replaceChildren(...rows);
 
     document.querySelectorAll(".select-common").forEach((checkbox) => {
         checkbox.addEventListener("click", (e) => toggleSelectAnimal(e.target));
@@ -585,8 +550,19 @@ function closeDeleteModal() {
     if (modal) modal.style.display = "none";
 }
 
+let checkingArchive = false;
 async function openArchiveModal() {
-    const staleKeys = await pruneStaleSelectedAnimals();
+    if (checkingArchive) return;
+    checkingArchive = true;
+    let staleKeys;
+    try {
+        staleKeys = await pruneStaleSelectedAnimals();
+    } catch {
+        alert("Не удалось проверить выбранных животных. Проверьте соединение и повторите попытку.");
+        return;
+    } finally {
+        checkingArchive = false;
+    }
     const archiveAnimals = Array.from(selectedAnimals.values()).filter(item => item?.animalType && item?.tagNumber);
 
     if (archiveAnimals.length === 0) {

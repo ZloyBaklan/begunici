@@ -1,96 +1,216 @@
-version: '3.9'
+x-log: &logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: ${WEB_IMAGE:-begunici-web:local}
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 90s
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=768m,mode=1777
+  logging: *logs
+  environment: &environment
+    DB_HOST: db
+    DB_NAME: begunici
+    DB_USER: begunici_app
+    DB_PORT: "5432"
+    DB_PASSWORD: "${DB_APP_PASSWORD:?Run tools/db_maintenance.py role-secrets first}"
+    SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in local .env}"
+    DEBUG: "False"
+    APP_MODE: "${APP_MODE:-internal}"
+    ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+    CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS:-}"
+    HTTPS_ONLY: "${HTTPS_ONLY:-False}"
+    PUBLIC_HTTPS_ONLY: "${PUBLIC_HTTPS_ONLY:-False}"
+    TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-False}"
+    CATALOG_PENDING_BYTES: "${CATALOG_PENDING_BYTES:-268435456}"
+    STOCK_ATTACHMENT_MAX_BYTES: "${STOCK_ATTACHMENT_MAX_BYTES:-0}"
+    BACKUP_KEEP_ALL: "1"
 
 services:
   db:
-    image: postgres:16.4
-    container_name: begunici-postgres
+    restart: unless-stopped
+    stop_grace_period: 120s
+    image: ${POSTGRES_IMAGE:-postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37}
+    container_name: ${DB_CONTAINER_NAME:-begunici-postgres}
+    logging: *logs
     environment:
       POSTGRES_DB: begunici
       POSTGRES_USER: admin
-      POSTGRES_PASSWORD: "1234"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in local .env}"
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
       LC_ALL: C.UTF-8
       LANG: C.UTF-8
-    ports:
-      - "${DB_PORT_BINDING:-54320:5432}"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./tools/pg_service_hba.conf:/etc/begunici/pg_service_hba.conf:ro
     command: >
-      postgres -c log_statement=all
+      postgres -c hba_file=/etc/begunici/pg_service_hba.conf
+               -c log_statement=none
+               -c log_min_error_statement=panic
+               -c log_parameter_max_length=0
+               -c log_parameter_max_length_on_error=0
+               -c log_duration=off
+               -c log_min_duration_statement=-1
+               -c log_min_duration_sample=-1
+               -c log_transaction_sample_rate=0
                -c log_destination=stderr
-               -c logging_collector=on
+               -c logging_collector=off
                -c max_connections=200
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d begunici"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U admin -d begunici && psql -X -w -U admin -d begunici -Atqc 'SELECT 1'"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
+
+  migrate:
+    <<: *app
+    profiles: [maintenance]
+    restart: "no"
+    environment:
+      <<: *environment
+      DB_USER: begunici_migrate
+      DB_PASSWORD: "${DB_MIGRATE_PASSWORD:?Run tools/db_maintenance.py role-secrets first}"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "manage.py", "migrate", "--noinput"]
 
   web:
+    <<: *app
     build: .
-    image: begunici-web:latest
-    container_name: begunici-web
+    container_name: ${WEB_CONTAINER_NAME:-begunici-web}
     ports:
-      - "${WEB_PORT_BINDING:-8000:8000}"
+      - "${WEB_PORT_BINDING:-127.0.0.1:8000:8000}"
     volumes:
-      - .:/app
-    env_file:
-      - .env
-    environment: &application_environment
-      - DB_HOST=db
-      - DB_NAME=begunici
-      - DB_USER=admin
-      - DB_PASSWORD=1234
-      - DB_PORT=5432
-      - PYTHONIOENCODING=utf-8
-      - LANG=C.UTF-8
-      - LC_ALL=C.UTF-8
+      - encrypted_backups:/app/backups
+      - ${FARM_DATA_ROOT:-.}/begunici/app_types/animals/animals_docs:/app/begunici/app_types/animals/animals_docs:ro
+      - ${FARM_DATA_ROOT:-.}/begunici/app_types/one_c/catalog_data:/app/begunici/app_types/one_c/catalog_data:ro
+      - ${FARM_DATA_ROOT:-.}/backups/1c/catalog-intake:/app/backups/1c/catalog-intake:ro
+      - ${FARM_DATA_ROOT:-.}/hardware_windows/dist:/app/hardware_windows/dist:ro
+    environment:
+      <<: *environment
+      BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
+      CATALOG_SYNC_KEY: "${CATALOG_SYNC_KEY:-}"
+      ONE_C_CATALOG_INTAKE_DIR: "${ONE_C_CATALOG_INTAKE_DIR:-}"
+      ONE_C_MANUAL_LINES_FILE: "${ONE_C_MANUAL_LINES_FILE:-}"
+      SCANNER_AGENT_URL: "${SCANNER_AGENT_URL:-http://host.docker.internal:8765/read}"
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3).close()"]
+      test: ["CMD", "python", "-m", "begunici.healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 40s
+      start_period: 30s
     command:
-      - sh
-      - -c
-      - |
-        sleep 10 &&
-        python manage.py migrate &&
-        if [ "$$APP_MODE" = public ]; then python manage.py collectstatic --noinput; fi &&
-        exec ${WEB_COMMAND:-python manage.py runserver 0.0.0.0:8000}
+      - python
+      - -m
+      - begunici.service_start
+      - web
 
   feed-calendar:
-    image: begunici-web:latest
-    restart: on-failure
-    volumes:
-      - .:/app
-    env_file:
-      - .env
-    environment: *application_environment
+    <<: *app
     depends_on:
       web:
         condition: service_healthy
-    command: python manage.py refresh_feed_calendar --watch
+    command: python -m begunici.service_start feed-calendar
+    healthcheck:
+      test: ["CMD", "python", "-m", "begunici.service_start", "probe", "calendar"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 60s
 
   catalog-sync:
-    image: begunici-web:latest
+    <<: *app
     profiles: [catalog-sync]
-    restart: unless-stopped
-    volumes:
-      - .:/app
-    env_file:
-      - .env
-    environment: *application_environment
+    environment:
+      <<: *environment
+      CATALOG_SYNC_KEY: "${CATALOG_SYNC_KEY:-}"
+      CATALOG_SYNC_URL: "${CATALOG_SYNC_URL:-}"
+      CATALOG_SYNC_INTERVAL: "${CATALOG_SYNC_INTERVAL:-120}"
     depends_on:
       web:
         condition: service_healthy
-      db:
+    command: python -m begunici.service_start catalog-sync
+    healthcheck:
+      test: ["CMD", "python", "-m", "begunici.service_start", "probe", "sync"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 60s
+
+  catalog-cleanup:
+    <<: *app
+    profiles: [storefront]
+    depends_on:
+      web:
         condition: service_healthy
-    command: python manage.py sync_public_catalog --watch
+    command: python -m begunici.service_start catalog-cleanup
+    healthcheck:
+      test: ["CMD", "python", "-m", "begunici.service_start", "probe", "cleanup"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+
+  backup:
+    <<: *app
+    profiles: [backup]
+    environment:
+      <<: *environment
+      DB_USER: begunici_backup
+      DB_PASSWORD: "${DB_BACKUP_PASSWORD:?Run tools/db_maintenance.py role-secrets first}"
+      BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
+    volumes:
+      - encrypted_backups:/app/backups
+    depends_on:
+      web:
+        condition: service_healthy
+    command: python -m begunici.service_start backup
+    healthcheck:
+      test: ["CMD", "python", "-m", "begunici.service_start", "probe", "backup"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 90s
+
+  cloud:
+    <<: *app
+    profiles: [cloud]
+    networks: [upload]
+    environment:
+      YANDEX_FOLDER_PATH: "${YANDEX_FOLDER_PATH:-}"
+      YANDEX_TOKEN_FILE: /run/secrets/yandex_token
+    secrets: [yandex_token]
+    volumes:
+      - encrypted_backups:/app/backups:ro
+    command: ["python", "-m", "begunici.service_start", "cloud"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "begunici.service_start", "probe", "cloud"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 90s
+
+secrets:
+  yandex_token:
+    file: "${YANDEX_TOKEN_PATH:-./.cloud-disabled}"
+
+networks:
+  upload: {}
 
 volumes:
   pgdata:
+    # Local cutovers can keep the previous data volume intact for rollback.
+    name: "${BEGUNICI_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_pgdata}"
+  encrypted_backups:

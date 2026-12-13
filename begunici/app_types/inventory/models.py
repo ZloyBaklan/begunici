@@ -69,7 +69,7 @@ def stock_audit_context(area, data):
     document = apps.get_model(app, prefix + "Document").objects.filter(pk=data.get("document")).first() if data.get("document") else None
     if document:
         details.append(f"{document.get_kind_display()} № {document.number or document.pk}; дата: {document.date:%d.%m.%Y}")
-        version = document.versions.defer("content").first()
+        version = document.versions.only("payload").first()
         lines = version.payload.get("lines", []) if version else []
         if document.order_id:
             details.append("Поставщик: " + document.order.supplier)

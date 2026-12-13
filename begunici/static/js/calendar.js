@@ -452,19 +452,19 @@ class LambingCalendar {
             
             lambings.forEach(lambing => {
                 // Создаем ссылку для матери
-                let motherDisplay = `${lambing.mother_type}: `;
-                if (lambing.mother_url) {
-                    motherDisplay += `<a href="${lambing.mother_url}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">${lambing.mother_tag}</a>`;
+                let motherDisplay = `${this.escapeHtml(lambing.mother_type)}: `;
+                if (this.isAnimalUrl(lambing.mother_url)) {
+                    motherDisplay += `<a href="${this.escapeHtml(lambing.mother_url)}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">${this.escapeHtml(lambing.mother_tag)}</a>`;
                 } else {
-                    motherDisplay += `<strong>${lambing.mother_tag}</strong>`;
+                    motherDisplay += `<strong>${this.escapeHtml(lambing.mother_tag)}</strong>`;
                 }
                 
                 // Создаем ссылку для отца
-                let fatherDisplay = `<strong>Отец:</strong> ${lambing.father_type} `;
-                if (lambing.father_url) {
-                    fatherDisplay += `<a href="${lambing.father_url}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">${lambing.father_display_name || lambing.father_tag}</a>`;
+                let fatherDisplay = `<strong>Отец:</strong> ${this.escapeHtml(lambing.father_type)} `;
+                if (this.isAnimalUrl(lambing.father_url)) {
+                    fatherDisplay += `<a href="${this.escapeHtml(lambing.father_url)}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">${this.escapeHtml(lambing.father_display_name || lambing.father_tag)}</a>`;
                 } else {
-                    fatherDisplay += `<strong>${lambing.father_display_name || lambing.father_tag}</strong>`;
+                    fatherDisplay += `<strong>${this.escapeHtml(lambing.father_display_name || lambing.father_tag)}</strong>`;
                 }
                 
                 content += `
@@ -499,10 +499,10 @@ class LambingCalendar {
                     <div class="list-group-item">
                         <div class="d-flex w-100 justify-content-between">
                             <h6 class="mb-1">
-                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${vet.tag_number}/info/" class="text-decoration-none">
-                                    ${vet.tag_number}
+                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${encodeURIComponent(vet.tag_number)}/info/" class="text-decoration-none">
+                                    ${this.escapeHtml(vet.tag_number)}
                                 </a>
-                                <span class="text-muted ms-2">${medicationText} - ${purposeText}</span>
+                                <span class="text-muted ms-2">${this.escapeHtml(medicationText)} - ${this.escapeHtml(purposeText)}</span>
                             </h6>
                         </div>
                         <small>
@@ -527,14 +527,14 @@ class LambingCalendar {
                     <div class="list-group-item">
                         <div class="d-flex w-100 justify-content-between">
                             <h6 class="mb-1">
-                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${vet.tag_number}/info/" class="text-decoration-none">
-                                    ${vet.tag_number}
+                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${encodeURIComponent(vet.tag_number)}/info/" class="text-decoration-none">
+                                    ${this.escapeHtml(vet.tag_number)}
                                 </a>
-                                <span class="text-muted ms-2">${medicationText} - ${purposeText}</span>
+                                <span class="text-muted ms-2">${this.escapeHtml(medicationText)} - ${this.escapeHtml(purposeText)}</span>
                             </h6>
                         </div>
                         <small>
-                            Срок действия: ${vet.duration_days === 0 ? 'Бессрочно' : vet.duration_days + ' дней'}
+                            Срок действия: ${vet.duration_days === 0 ? 'Бессрочно' : this.escapeHtml(vet.duration_days) + ' дней'}
                             ${vet.expiry_date ? ` (до ${new Date(vet.expiry_date).toLocaleDateString('ru-RU')})` : ''}
                         </small>
                     </div>
@@ -558,10 +558,10 @@ class LambingCalendar {
                     <div class="list-group-item">
                         <div class="d-flex w-100 justify-content-between">
                             <h6 class="mb-1">
-                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${vet.tag_number}/info/" class="text-decoration-none">
-                                    ${vet.tag_number}
+                                <a href="/animals/${this.getAnimalTypeRoute(vet.animal_type)}/${encodeURIComponent(vet.tag_number)}/info/" class="text-decoration-none">
+                                    ${this.escapeHtml(vet.tag_number)}
                                 </a>
-                                <span class="text-muted ms-2">${medicationText} - ${purposeText}</span>
+                                <span class="text-muted ms-2">${this.escapeHtml(medicationText)} - ${this.escapeHtml(purposeText)}</span>
                             </h6>
                         </div>
                         <small>
@@ -582,7 +582,7 @@ class LambingCalendar {
             notes.forEach(note => {
                 content += `
                     <div class="list-group-item">
-                        <div class="mb-2">${note.formatted_text}</div>
+                        <div class="mb-2">${this.renderNote(note)}</div>
                     </div>
                 `;
             });
@@ -661,6 +661,24 @@ class LambingCalendar {
         `;
     }
     
+    isAnimalUrl(url) {
+        return typeof url === 'string' && /^\/animals\/(?:maker|ram|ewe|sheep)\/[^/?#\\]+\/info\/$/.test(url);
+    }
+
+    renderNote(note) {
+        if (!Array.isArray(note.segments)) return this.escapeHtml(note.text ?? note.formatted_text);
+        return note.segments.map(part => {
+            const text = this.escapeHtml(part.text);
+            if (this.isAnimalUrl(part.url)) {
+                return `<a href="${this.escapeHtml(part.url)}" class="fw-bold text-primary">${text}</a>`;
+            }
+            if (/^#[0-9a-f]{6}$/i.test(part.color || '')) {
+                return `<span class="fw-bold rounded px-1" style="border:1px solid ${part.color};background-color:${part.color}1a">${text}</span>`;
+            }
+            return text;
+        }).join('');
+    }
+
     escapeHtml(value) {
         const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
         return String(value ?? '').replace(/[&<>"']/g, character => entities[character]);
@@ -683,7 +701,7 @@ class LambingCalendar {
             'Овцематка': 'sheep'
         };
         
-        return typeMap[animalType] || 'maker';
+        return Object.prototype.hasOwnProperty.call(typeMap, animalType) ? typeMap[animalType] : 'maker';
     }
     
     showLambingDetails(dateStr, lambings) {

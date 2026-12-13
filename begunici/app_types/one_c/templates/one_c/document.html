@@ -36,7 +36,7 @@
                 <a class="btn btn-success" href="{% url 'one_c:download' document.pk %}?edition={{ document.revision }}"{% if download_filename %} data-one-c-download download="{{ download_filename }}"{% endif %}>01. Скачать документ</a>
                 <a class="btn btn-outline-secondary" href="{% url 'one_c:download-bshp-fields' document.pk %}?edition={{ document.revision }}">02. Скачать счета и аналитику</a>
             {% else %}
-                <a class="btn btn-success" href="{% url 'one_c:download' document.pk %}"{% if download_filename %} data-one-c-download download="{{ download_filename }}"{% endif %}>Скачать XML</a>
+                <a class="btn btn-success" href="{% url 'one_c:download' document.pk %}?edition={{ document.revision }}"{% if download_filename %} data-one-c-download download="{{ download_filename }}"{% endif %}>Скачать XML</a>
             {% endif %}
         </div>
         {% if document.bshp_xml %}

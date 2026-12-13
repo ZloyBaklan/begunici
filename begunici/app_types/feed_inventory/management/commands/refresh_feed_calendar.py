@@ -1,4 +1,6 @@
 import logging
+import os
+from pathlib import Path
 from time import sleep
 
 from django.conf import settings
@@ -25,9 +27,14 @@ class Command(BaseCommand):
             return
         while True:
             close_old_connections()
+            marker = Path("/tmp/calendar.success") if os.getenv("SERVICE_PROBE") else None
             try:
                 if refresh_calendar():
                     logger.info("Feed calendar snapshots updated")
+                if marker:
+                    marker.touch()
             except Exception:
-                logger.exception("Could not refresh feed calendar; will retry")
+                if marker:
+                    marker.unlink(missing_ok=True)
+                logger.error("Could not refresh feed calendar, retrying in 60 seconds")
             sleep(60)

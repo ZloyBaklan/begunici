@@ -1,5 +1,8 @@
 """One-way publication of a strictly limited catalogue, never warehouse records."""
 import hashlib
+import logging
+from django.db.models import Sum, IntegerField, Func
+from .photographs import public_image
 import hmac
 import json
 import re
@@ -102,6 +105,33 @@ def version_status(state, manifest, digest):
     return 'ready'
 
 
+def _pending():
+    return CatalogPhoto.objects.filter(catalogproduct__isnull=True)
+
+
+@transaction.atomic
+def prune_pending():
+    CatalogSyncState.objects.select_for_update().get_or_create(name="receiver")
+    CatalogSyncNonce.objects.filter(expires_at__lt=timezone.now()).delete()
+    _pending().filter(created_at__lt=timezone.now() - timedelta(days=30)).delete()
+
+
+@transaction.atomic
+def store_pending(digest, content_type, body):
+    CatalogSyncState.objects.select_for_update().get_or_create(name="receiver")
+    if CatalogPhoto.objects.filter(pk=digest).exists():
+        return True
+    pending = _pending()
+    volume = pending.aggregate(size=Sum(Func("content", function="octet_length", output_field=IntegerField())))["size"] or 0
+    limit = settings.CATALOG_PENDING_BYTES
+    if volume + len(body) >= limit * 0.8:
+        logging.getLogger(__name__).warning("Unpublished photos approaching quota bytes=%d", volume)
+    if volume + len(body) > limit or pending.count() >= MAX_PRODUCTS * 2:
+        return False
+    CatalogPhoto.objects.create(digest=digest, content_type=content_type, content=body)
+    return True
+
+
 def publish(manifest):
     digest = catalogue_digest(manifest['products'])
     with transaction.atomic():
@@ -192,7 +222,8 @@ def receive_catalog(request):
                         content_type = PHOTO_TYPES[image.format]
                 except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                     raise SyncError('Invalid photograph') from None
-                CatalogPhoto.objects.get_or_create(digest=digest, defaults={'content_type': content_type, 'content': body})
+                if not store_pending(digest, content_type, body):
+                    return _response({'error': 'Photo quota reached'}, 507)
             return _response({'status': 'stored', 'digest': digest})
         manifest = validate_manifest(json.loads(body))
         if action == 'status':
@@ -239,7 +270,7 @@ def capture_catalogue():
             photo = ProductPhoto.objects.filter(product=product).only('pk', 'content').first()
             if photo and len(photo.content) > MAX_PHOTO:
                 raise SyncError('Source photograph is too large')
-            digest = hashlib.sha256(bytes(photo.content)).hexdigest() if photo else None
+            digest = hashlib.sha256(public_image(photo.content)).hexdigest() if photo else None
             if photo:
                 photos[digest] = photo.pk
             rows.append({'code': product.code, 'name': product.name, 'storefront_name': product.storefront_name,
@@ -294,7 +325,7 @@ def send_catalogue(session=None):
                 photo = ProductPhoto.objects.filter(pk=photos[digest]).first()
                 if photo is None:
                     raise SyncError('Source photograph changed during publication; retry later')
-                content = bytes(photo.content)
+                content = public_image(photo.content)
                 if len(content) > MAX_PHOTO or hashlib.sha256(content).hexdigest() != digest:
                     raise SyncError('Source photograph changed during publication; retry later')
                 uploaded = exchange(client, 'photo', content)

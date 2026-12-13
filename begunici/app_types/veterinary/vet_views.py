@@ -44,6 +44,7 @@ from .vet_serializers import (
 )
 from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES, DORPER_EXPORT_LABEL
 from begunici.app_types.animals.age_utils import age_months_for_export
+from begunici.app_types.animals.operation_errors import internal_error
 from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.animals.status_logic import get_allowed_active_status_names_for_animal_type
 from rest_framework.pagination import PageNumberPagination
@@ -82,10 +83,8 @@ def export_feed_plan_excel(request):
         from begunici.app_types.feed_inventory.plan import feed_plan_response
 
         return feed_plan_response()
-    except FileNotFoundError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    except RuntimeError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except (FileNotFoundError, RuntimeError) as exc:
+        return Response(internal_error(exc, __name__), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 PLACE_MAP_EXCEL_DATE_FORMAT = "dd.mm.yyyy"
@@ -396,7 +395,7 @@ def get_animals_by_place(request, place_id):
         return Response(animals)
         
     except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(internal_error(e, __name__), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(['GET'])
@@ -632,7 +631,7 @@ def get_barn_statistics(request, barn_number):
         })
         
     except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(internal_error(e, __name__), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class StandardResultsSetPagination(PageNumberPagination):

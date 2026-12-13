@@ -1,5 +1,4 @@
 """Accounting commands for medicines; treatment integration lives in bridge.py."""
-import hashlib
 import re
 import uuid
 from datetime import date
@@ -11,7 +10,7 @@ from django.db import transaction
 from django.db.models import F, Q, Sum
 from django.utils import timezone
 
-from begunici.app_types.inventory.documents import read_upload
+from begunici.app_types.inventory.version_files import attachment_fields, checked_content
 from begunici.app_types.inventory.models import write_stock_audit_log
 from begunici.app_types.inventory.permissions import require_inventory
 from begunici.app_types.inventory.validation import amount
@@ -677,13 +676,7 @@ def create_order(user, supplier, note, lines, request_token):
 
 
 def add_version(document, user, payload, upload=None, previous=None):
-    data = {"filename": "", "content": b"", "content_type": "", "sha256": ""}
-    if previous:
-        data = {key: getattr(previous, key) for key in data}
-    if upload:
-        content, filename, content_type = read_upload(upload)
-        data = {"filename": filename, "content": content, "content_type": content_type,
-                "sha256": hashlib.sha256(content).hexdigest()}
+    data = attachment_fields(VetVersion, document, upload, previous)
     return VetVersion.objects.create(document=document, number=document.revision,
                                       created_by=user, payload=payload, **data)
 
@@ -691,7 +684,7 @@ def add_version(document, user, payload, upload=None, previous=None):
 def convert_drafts(user, conversion):
     versions = VetVersion.objects.filter(
         document__state="draft", number=F("document__revision"),
-    ).select_related("document").defer("content")
+    ).select_related("document").defer("stored_content")
     for version in versions.iterator():
         payload = version.payload
         lines = payload.get("lines", [])
@@ -943,7 +936,7 @@ def confirm_document(user, pk, revision):
     if document.kind == "writeoff":
         writeoff_reason(version.payload.get("reason"))
         text(version.payload.get("note"), "Обоснование списания", 4000)
-        if not version.filename or not version.content:
+        if not version.filename or not checked_content(version):
             raise ValidationError("Для списания прикрепите подтверждающий акт (PDF или XLSX).")
     sign = 1 if document.kind == "receipt" else -1
     apply_movements(document, version.payload["lines"], sign)

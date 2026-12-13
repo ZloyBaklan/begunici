@@ -1,4 +1,35 @@
-﻿// Глобальные переменные
+﻿function renderNoteContent(parent, note, className) {
+    const box = document.createElement('div');
+    box.className = className;
+    const parts = Array.isArray(note.segments) ? note.segments : [{text: note.text ?? note.formatted_text ?? ''}];
+    for (const part of parts) {
+        let node;
+        if (/^\/animals\/(maker|ram|ewe|sheep)\/[^/?#\\]+\/info\/$/.test(part.url || '')) {
+            node = document.createElement('a');
+            node.href = part.url;
+            node.className = 'fw-bold text-primary';
+        } else if (/^#[0-9a-f]{6}$/i.test(part.color || '')) {
+            node = document.createElement('span');
+            node.className = 'fw-bold rounded px-1';
+            node.style.border = '1px solid ' + part.color;
+            node.style.backgroundColor = part.color + '1a';
+        } else {
+            box.appendChild(document.createTextNode(part.text));
+            continue;
+        }
+        node.textContent = part.text;
+        box.appendChild(node);
+    }
+    parent.appendChild(box);
+}
+
+function calendarText(value) {
+    const span = document.createElement('span');
+    span.textContent = value ?? '';
+    return span.innerHTML;
+}
+
+// Глобальные переменные
 let currentDate = new Date();
 let currentViewMode = 'week'; // 'week' или 'month'
 let currentNoteId = null;
@@ -263,8 +294,7 @@ function renderWeekCalendar(weekDays, notes) {
         
         if (dayNote) {
             td.classList.add('has-notes');
-            // ИСПРАВЛЕНИЕ: Используем innerHTML для правильного отображения HTML-ссылок
-            td.innerHTML = `<div class="note-preview">${dayNote.formatted_text}</div>`;
+            renderNoteContent(td, dayNote, 'note-preview');
         }
         
         // Добавляем обработчик события
@@ -325,7 +355,7 @@ function renderMonthCalendar(notesData) {
                 if (notesData[currentDateStr]) {
                     cell.classList.add('has-notes');
                     const firstNote = notesData[currentDateStr][0];
-                    cell.innerHTML += `<div class="note-preview">${firstNote.formatted_text}</div>`;
+                    renderNoteContent(cell, firstNote, 'note-preview');
                     
                     // Добавляем обработчик клика
                     cell.addEventListener('click', () => {
@@ -435,7 +465,7 @@ function openDayEventsModal(date, events) {
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
-                        <button type="button" class="btn btn-primary" onclick="openNoteModal('${date}', null)">Добавить заметку</button>
+                        <button type="button" class="btn btn-primary">Добавить заметку</button>
                     </div>
                 </div>
             </div>
@@ -479,14 +509,14 @@ function openDayEventsModal(date, events) {
                     ${event.data.map(vet => `
                         <div class="animal-item d-flex justify-content-between align-items-center py-1">
                             <div>
-                                <a href="/animals/${getAnimalTypeRoute(vet.animal_type)}/${vet.tag_number}/info/" class="text-decoration-none">
-                                    ${vet.tag_number}
+                                <a href="/animals/${getAnimalTypeRoute(vet.animal_type)}/${encodeURIComponent(vet.tag_number)}/info/" class="text-decoration-none">
+                                    ${calendarText(vet.tag_number)}
                                 </a>
-                                <small class="text-muted ms-2">${vet.animal_type}</small>
+                                <small class="text-muted ms-2">${calendarText(vet.animal_type)}</small>
                             </div>
                             <div class="text-end">
-                                <div><strong>${vet.care_name}</strong></div>
-                                <small class="text-muted">${vet.care_type}</small>
+                                <div><strong>${calendarText(vet.care_name)}</strong></div>
+                                <small class="text-muted">${calendarText(vet.care_type)}</small>
                             </div>
                         </div>
                     `).join('')}
@@ -503,14 +533,14 @@ function openDayEventsModal(date, events) {
                     ${event.data.map(vet => `
                         <div class="animal-item d-flex justify-content-between align-items-center py-1">
                             <div>
-                                <a href="/animals/${getAnimalTypeRoute(vet.animal_type)}/${vet.tag_number}/info/" class="text-decoration-none">
-                                    ${vet.tag_number}
+                                <a href="/animals/${getAnimalTypeRoute(vet.animal_type)}/${encodeURIComponent(vet.tag_number)}/info/" class="text-decoration-none">
+                                    ${calendarText(vet.tag_number)}
                                 </a>
-                                <small class="text-muted ms-2">${vet.animal_type}</small>
+                                <small class="text-muted ms-2">${calendarText(vet.animal_type)}</small>
                             </div>
                             <div class="text-end">
-                                <div><strong>${vet.care_name}</strong></div>
-                                <small class="text-muted">${vet.care_type}</small>
+                                <div><strong>${calendarText(vet.care_name)}</strong></div>
+                                <small class="text-muted">${calendarText(vet.care_type)}</small>
                             </div>
                         </div>
                     `).join('')}
@@ -524,15 +554,17 @@ function openDayEventsModal(date, events) {
                     <div class="event-marker note me-2"></div>
                     <strong>Заметка</strong>
                 </div>
-                <div class="note-content">${event.formatted_text}</div>
+                <div class="event-text"></div>
                 <div class="mt-2">
-                    <button class="btn btn-sm btn-outline-primary" onclick="editNote('${event.id}', '${date}')">
+                    <button type="button" class="btn btn-sm btn-outline-primary edit-note">
                         Редактировать
                     </button>
                 </div>
             `;
+            renderNoteContent(eventDiv.querySelector('.event-text'), event, 'note-content');
+            eventDiv.querySelector('.edit-note').addEventListener('click', () => editNote(event.id, date));
         }
-        
+
         content.appendChild(eventDiv);
     });
     
@@ -570,7 +602,7 @@ function getAnimalTypeRoute(animalType) {
         'Sheep': 'sheep'
     };
     
-    return typeMap[animalType] || 'maker';
+    return Object.prototype.hasOwnProperty.call(typeMap, animalType) ? typeMap[animalType] : 'maker';
 }
 
 // Сохраняет заметку
@@ -767,7 +799,7 @@ function renderTags(tags) {
         const div = document.createElement('div');
         div.className = `tag-item ${tag.is_active ? 'active' : 'inactive'}`;
         div.innerHTML = `
-            <span class="tag-number">${tag.tag_number}</span>
+            <span class="tag-number">${calendarText(tag.tag_number)}</span>
             ${!tag.is_active ? '<small>(архив)</small>' : ''}
         `;
         
@@ -808,7 +840,7 @@ async function filterTags() {
             console.error('Ошибка поиска бирок:', data.error);
             document.getElementById('tagsList').innerHTML = `
                 <div class="text-danger text-center py-3">
-                    Ошибка поиска: ${data.error}
+                    Ошибка поиска: ${calendarText(data.error)}
                 </div>
             `;
             return;

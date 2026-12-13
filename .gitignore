@@ -14,6 +14,18 @@ dist/
 !hardware_windows/dist/
 hardware_windows/dist/*
 !hardware_windows/dist/BeguniciHardware.exe
+
+# These vendor assets ship with the application and are required offline.
+!/begunici/static/vendor/bootstrap/dist/
+/begunici/static/vendor/bootstrap/dist/**
+!/begunici/static/vendor/bootstrap/dist/css/
+!/begunici/static/vendor/bootstrap/dist/js/
+!/begunici/static/vendor/bootstrap/dist/css/bootstrap.min.css
+!/begunici/static/vendor/bootstrap/dist/js/bootstrap.bundle.min.js
+!/begunici/static/vendor/chart/dist/
+/begunici/static/vendor/chart/dist/**
+!/begunici/static/vendor/chart/dist/chart.umd.js
+
 downloads/
 eggs/
 .eggs/
@@ -52,6 +64,7 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
 cover/
 
 # Translations
@@ -60,6 +73,7 @@ cover/
 
 # Django stuff:
 *.log
+*.log.*
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
@@ -126,6 +140,9 @@ celerybeat.pid
 
 # Environments
 .env
+*.env
+*.env.*
+!/.env.example
 .venv
 env/
 venv/
@@ -151,6 +168,37 @@ staticfiles/
 
 # Backup files
 backups/
+/begunici/app_types/animals/animals_docs/
+/begunici/app_types/one_c/catalog_data/
+uploaded_files.json
+*.sql
+*.sql.*
+*.dump
+*.dump.*
+*.backup
+*.bak
+*.age
+*.age.part
+*.dpapi
+*.tar
+*.tar.gz
+*.tgz
+/*.zip
+/*.7z
+/release-files.json
+
+# Private keys, cloud credentials and local secret mounts
+secrets/
+*.agekey
+*.key
+*.pem
+*.pfx
+*.p12
+*.ppk
+*.token
+yandex_token
+yandex_token.txt
+.cloud-disabled
 
 # Local Docker Compose overrides
 docker-compose.override.yml

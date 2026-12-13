@@ -190,15 +190,12 @@ async function fetchCares(page = 1, searchQuery = document.getElementById("care-
 
                 const recordNumber = startIndex + index + 1;
 
-                row.innerHTML = `
-                    <td>${recordNumber}</td>
-                    <td>${care.care_type}</td>
-                    <td>${care.care_name}</td>
-                    <td>${care.medication || "Нет препарата"}</td>
-                    <td>${care.purpose || "Нет цели"}</td>
-                    <td>${care.default_duration_days === 0 ? "Бессрочно" : care.default_duration_days + " дней"}</td>
-                    <td>${actionsHtml}</td>
-                `;
+                row.insertCell().textContent = recordNumber;
+                for (const value of [care.care_type, care.care_name, care.medication || "Нет препарата",
+                    care.purpose || "Нет цели", care.default_duration_days === 0 ? "Бессрочно" : care.default_duration_days + " дней"]) {
+                    row.insertCell().textContent = value;
+                }
+                row.insertCell().innerHTML = actionsHtml;
 
                 row.querySelector(".edit-care-btn").addEventListener("click", () => editCare(care.id));
                 const deleteBtn = row.querySelector(".delete-care-btn");

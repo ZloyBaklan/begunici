@@ -105,7 +105,12 @@ def product_photo(request, pk, revision):
     else:
         photo = get_object_or_404(ProductPhoto, product_id=pk, product__revision=revision,
                                   product__category__in=CATALOG_SECTIONS)
-    response = HttpResponse(bytes(photo.content), content_type=photo.content_type)
+    from PIL import Image
+    from .photographs import public_image
+    try:
+        response = HttpResponse(public_image(photo.content), content_type=photo.content_type)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return HttpResponse(status=404)
     response["Cache-Control"] = "public, max-age=3600"
     response["X-Content-Type-Options"] = "nosniff"
     return response

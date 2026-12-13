@@ -1315,10 +1315,9 @@ async function loadBackupInfo() {
         const lastBackupElement = document.getElementById('last-backup-info');
         
         if (data.last_backup) {
-            lastBackupElement.innerHTML = `
-                ${data.last_backup.type} - ${data.last_backup.date} 
-                <small>(${data.last_backup.size})</small>
-            `;
+            const copy = data.last_backup;
+            const protection = copy.encrypted ? 'зашифрован' : 'старый формат без шифрования';
+            lastBackupElement.textContent = `${copy.type} — ${copy.date} (${copy.size}), ${protection}`;
         } else {
             lastBackupElement.textContent = 'Бэкапы не найдены';
         }

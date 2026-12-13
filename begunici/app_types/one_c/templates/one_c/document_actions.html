@@ -34,6 +34,8 @@
 {% if can_confirm_posting %}
 <form class="mt-3" method="post" action="{% url 'one_c:confirm-posting' document.pk %}">
     {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ document.revision }}">
+    <input type="hidden" name="xml_sha256" value="{{ posting_sha256 }}">
     <label class="form-label" for="posting-reference">Номер и дата проведённого отчёта в 1С</label>
     <div class="d-flex flex-wrap gap-2">
         <input required class="form-control w-auto" name="posting_reference" id="posting-reference" maxlength="160">

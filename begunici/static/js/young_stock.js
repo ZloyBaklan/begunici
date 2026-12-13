@@ -1,3 +1,4 @@
+import {staleArchiveKeys} from "./archive-selection.js";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -39,31 +40,7 @@ function loadSelectedYoungStock() {
 }
 
 async function pruneStaleSelectedYoungStock() {
-    const staleKeys = [];
-
-    await Promise.all(Array.from(selectedYoungStock.entries()).map(async ([key, item]) => {
-        const animalType = String(item?.animalType || "").trim();
-        const tagNumber = String(item?.tagNumber || "").trim();
-        if (!animalType || !tagNumber) {
-            staleKeys.push(key);
-            return;
-        }
-
-        try {
-            const response = await fetch(`/animals/${animalType}/${encodeURIComponent(tagNumber)}/`);
-            if (!response.ok) {
-                staleKeys.push(key);
-                return;
-            }
-
-            const animal = await response.json();
-            if (animal?.is_archived) {
-                staleKeys.push(key);
-            }
-        } catch (error) {
-            console.warn("Не удалось проверить выбранный приплод перед архивацией:", item, error);
-        }
-    }));
+    const staleKeys = await staleArchiveKeys(selectedYoungStock, apiRequest);
 
     if (staleKeys.length > 0) {
         staleKeys.forEach((key) => selectedYoungStock.delete(key));
@@ -348,8 +325,19 @@ function closeDeleteModal() {
     if (modal) modal.style.display = "none";
 }
 
+let checkingArchive = false;
 async function openArchiveModal() {
-    const staleKeys = await pruneStaleSelectedYoungStock();
+    if (checkingArchive) return;
+    checkingArchive = true;
+    let staleKeys;
+    try {
+        staleKeys = await pruneStaleSelectedYoungStock();
+    } catch {
+        alert("Не удалось проверить выбранных животных. Проверьте соединение и повторите попытку.");
+        return;
+    } finally {
+        checkingArchive = false;
+    }
     const archiveAnimals = Array.from(selectedYoungStock.values()).filter((item) => item?.animalType && item?.tagNumber);
 
     if (archiveAnimals.length === 0) {

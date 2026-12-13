@@ -141,11 +141,9 @@ async function fetchPlaces(page = 1, searchBarn = document.getElementById("searc
                 // Вычисляем номер записи с учетом пагинации
                 const recordNumber = startIndex + index + 1;
                 
-                row.innerHTML = `
-                    <td>${recordNumber}</td>
-                    <td>${place.sheepfold}</td>
-                    <td>${actionsHtml}</td>
-                `;
+                row.insertCell().textContent = recordNumber;
+                row.insertCell().textContent = place.sheepfold;
+                row.insertCell().innerHTML = actionsHtml;
                 
                 // Добавляем обработчики событий
                 row.querySelector('.edit-place-btn').addEventListener('click', () => editPlace(place.id));

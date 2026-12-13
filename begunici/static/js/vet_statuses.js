@@ -140,14 +140,13 @@ async function fetchStatuses(page = 1, searchQuery = null) {
                 // Вычисляем номер записи с учетом пагинации
                 const recordNumber = startIndex + index + 1;
                 
-                row.innerHTML = `
-                    <td>${recordNumber}</td>
-                    <td>${status.status_type}</td>
-                    <td>
-                        <div style="width: 30px; height: 20px; background-color: ${status.color}; border: 1px solid #ccc; border-radius: 3px;"></div>
-                    </td>
-                    <td>${actionsHtml}</td>
-                `;
+                row.insertCell().textContent = recordNumber;
+                row.insertCell().textContent = status.status_type;
+                const sample = document.createElement('div');
+                sample.style.cssText = 'width:30px;height:20px;border:1px solid #ccc;border-radius:3px';
+                if (/^#[a-f0-9]{6}$/i.test(status.color)) sample.style.backgroundColor = status.color;
+                row.insertCell().appendChild(sample);
+                row.insertCell().innerHTML = actionsHtml;
                 
                 // Добавляем обработчики событий
                 row.querySelector('.edit-status-btn').addEventListener('click', () => editStatus(status.id));

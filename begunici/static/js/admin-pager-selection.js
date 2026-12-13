@@ -60,7 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
         persist(link.href);
     });
     window.addEventListener('pageshow', event => {
-        if (!event.persisted) return;
+        // Django updates its counter on pageshow, after DOMContentLoaded.
+        // Reapply “all pages” then so that Clear selection stays accessible.
+        if (!event.persisted && !saved?.across) return;
         try {
             const state = JSON.parse(sessionStorage.getItem(key));
             if (state?.chain === chainId) restore(state);

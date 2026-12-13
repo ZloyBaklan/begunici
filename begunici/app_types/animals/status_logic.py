@@ -119,7 +119,15 @@ def close_active_lambings_on_archive(animal, archive_date=None, *, actor=None):
                 object_id=object_id, description=lambing.note,
                 additional_data={"source": "mother_archived", "lambing_id": lambing.pk, "parent_tags": parent_tags},
             ))
-        UserActionLog.objects.bulk_create(logs)
+        try:
+            UserActionLog.objects.bulk_create(logs)
+        except Exception as exc:
+            from .operation_errors import PublicInputError, internal_error
+            event = internal_error(exc, __name__)
+            # Retain the public reason expected by the archive client. Never echo the driver error.
+            raise PublicInputError(
+                f"Архивация отменена. Журнал недоступен (Audit unavailable). Код события {event['event_id']}"
+            ) from exc
     return [lambing.pk for lambing in lambings]
 
 

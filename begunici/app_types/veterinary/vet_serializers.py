@@ -21,6 +21,7 @@ class StatusSerializer(serializers.ModelSerializer):
         model = Status
         fields = ["id", "status_type", "color"]
 
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем статус
         status = Status.objects.create(**validated_data)
@@ -45,6 +46,7 @@ class StatusSerializer(serializers.ModelSerializer):
         
         return status
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         # Создаем список изменений для лога
         changes = []
@@ -126,6 +128,7 @@ class PlaceSerializer(serializers.ModelSerializer):
         model = Place
         fields = "__all__"
 
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем овчарню
         place = Place.objects.create(**validated_data)
@@ -147,6 +150,7 @@ class PlaceSerializer(serializers.ModelSerializer):
         
         return place
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         # Создаем список изменений для лога
         changes = []
@@ -233,6 +237,7 @@ class VeterinaryCareSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем ветеринарную обработку
         care = VeterinaryCare.objects.create(**validated_data)
@@ -279,6 +284,7 @@ class VeterinaryCareSerializer(serializers.ModelSerializer):
         
         return care
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         # Создаем список изменений для лога
         changes = []
@@ -454,6 +460,7 @@ class VeterinarySerializer(serializers.ModelSerializer):
 
         return validated_data
 
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем ветеринарную обработку
         validated_data = self._set_duration_from_care(validated_data)
@@ -506,30 +513,30 @@ class WeightRecordSerializer(serializers.ModelSerializer):
         model = WeightRecord
         fields = ['id', 'tag', 'weight', 'weight_date', 'tag_write']
 
+    @transaction.atomic
     def create(self, validated_data):
         # Создаем или обновляем запись о весе за выбранную дату.
         tag = validated_data["tag"]
         weight_date = validated_data["weight_date"]
         new_weight = validated_data["weight"]
 
-        with transaction.atomic():
-            same_day_records = (
-                WeightRecord.objects
-                .select_for_update()
-                .filter(tag=tag, weight_date=weight_date)
-                .order_by("-id")
-            )
-            weight_record = same_day_records.first()
-            was_updated = weight_record is not None
+        same_day_records = (
+            WeightRecord.objects
+            .select_for_update()
+            .filter(tag=tag, weight_date=weight_date)
+            .order_by("-id")
+        )
+        weight_record = same_day_records.first()
+        was_updated = weight_record is not None
 
-            if weight_record:
-                old_weight = weight_record.weight
-                weight_record.weight = new_weight
-                weight_record.save(update_fields=["weight"])
-                same_day_records.exclude(pk=weight_record.pk).delete()
-            else:
-                old_weight = None
-                weight_record = WeightRecord.objects.create(**validated_data)
+        if weight_record:
+            old_weight = weight_record.weight
+            weight_record.weight = new_weight
+            weight_record.save(update_fields=["weight"])
+            same_day_records.exclude(pk=weight_record.pk).delete()
+        else:
+            old_weight = None
+            weight_record = WeightRecord.objects.create(**validated_data)
         
         # Создаем подробный лог создания или обновления.
         from begunici.app_types.animals.models_user_log import UserActionLog

@@ -204,17 +204,18 @@ async function loadChildren(animalType, tagNumber, page = 1) {
             }
             
             const row = document.createElement('tr');
-            row.innerHTML = `
-                <td>
-                    ${child.is_archived ? 
-                        `<span style="color: red; cursor: pointer;" onclick="window.onChildClick('${animalType}', '${tagNumber}', '${child.tag_number || 'unknown'}')">${child.tag_number || 'Нет бирки'}</span>` :
-                        `<a href="${child.link || '#'}">${child.tag_number || 'Нет бирки'}</a>`
-                    }
-                </td>
-                <td>${child.animal_type || 'Неизвестно'}</td>
-                <td>${child.age || '-'}</td>
-                <td>${firstWeightText}</td>
-            `;
+            const link = document.createElement(child.is_archived ? 'span' : 'a');
+            link.textContent = child.tag_number || 'Нет бирки';
+            if (child.is_archived) {
+                link.style.cssText = 'color:red;cursor:pointer';
+                link.addEventListener('click', () => window.onChildClick(animalType, tagNumber, child.tag_number || 'unknown'));
+            } else {
+                link.href = /^\/animals\/(maker|ewe|ram|sheep)\/[^/?#\\]+\/info\/$/.test(child.link || '') ? child.link : '#';
+            }
+            row.insertCell().appendChild(link);
+            row.insertCell().textContent = child.animal_type || 'Неизвестно';
+            row.insertCell().textContent = child.age || '-';
+            row.insertCell().textContent = firstWeightText;
             childrenList.appendChild(row);
         });
 
@@ -247,13 +248,9 @@ async function loadVetCalendar(animalType, tagNumber, page = 1) {
                 });
                 
                 const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td>${formattedDate}</td>
-                    <td>${entry.veterinary_care?.care_type || 'Не указано'}</td>
-                    <td>${entry.veterinary_care?.medication || 'Нет препарата'}</td>
-                    <td>${entry.veterinary_care?.purpose || 'Нет цели'}</td>
-                    <td>${entry.comments || 'Нет комментария'}</td>
-                `;
+                for (const value of [formattedDate, entry.veterinary_care?.care_type || 'Не указано', entry.veterinary_care?.medication || 'Нет препарата', entry.veterinary_care?.purpose || 'Нет цели', entry.comments || 'Нет комментария']) {
+                    row.insertCell().textContent = value;
+                }
                 Vetcalendar.appendChild(row);
             });
         } else {
@@ -295,11 +292,9 @@ async function loadStatusHistory(animalType, tagNumber, page = 1) {
                 const newStatus = record.new_status?.status_type || 'Не указано';
                 
                 const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td>${formattedDateTime}</td>
-                    <td>${oldStatus}</td>
-                    <td>${newStatus}</td>
-                `;
+                for (const value of [formattedDateTime, oldStatus, newStatus]) {
+                    row.insertCell().textContent = value;
+                }
                 statusHistoryList.appendChild(row);
             });
         } else {
@@ -340,11 +335,9 @@ async function loadPlaceHistory(animalType, tagNumber, page = 1) {
                 }
                 
                 const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td>${formattedDateTime}</td>
-                    <td>${record.old_place?.sheepfold || 'Не указано'}</td>
-                    <td>${record.new_place?.sheepfold || 'Не указано'}</td>
-                `;
+                for (const value of [formattedDateTime, record.old_place?.sheepfold || 'Не указано', record.new_place?.sheepfold || 'Не указано']) {
+                    row.insertCell().textContent = value;
+                }
                 placeHistoryList.appendChild(row);
             });
         } else {
@@ -487,7 +480,9 @@ window.onChildClick = async function(animalType, tagNumber, childTagNumber) {
             showArchiveMessage(archiveStatus, archiveDate);
         } else {
             // Если не в архиве, перенаправляем пользователя
-            window.location.href = child.link;
+            if (/^\/animals\/(maker|ewe|ram|sheep)\/[^/?#\\]+\/info\/$/.test(child.link || '')) {
+                window.location.href = child.link;
+            }
         }
     } catch (error) {
         console.error('Ошибка при обработке ребёнка:', error);
@@ -501,8 +496,8 @@ function showArchiveMessage(status, date) {
     modal.innerHTML = `
         <div class="modal-content">
             <p>Данное животное перенесено в архив.</p>
-            <p><strong>Статус:</strong> ${status || 'Не указано'}</p>
-            <p><strong>Дата архивирования:</strong> ${date || 'Не указано'}</p>
+            <p><strong>Статус:</strong> ${escapeHtml(status || 'Не указано')}</p>
+            <p><strong>Дата архивирования:</strong> ${escapeHtml(date || 'Не указано')}</p>
             <button class="modal-close">Закрыть</button>
         </div>
     `;

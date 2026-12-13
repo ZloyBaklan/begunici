@@ -1,108 +1,64 @@
-import os
-import glob
 from datetime import datetime, timedelta
-from django.conf import settings
-from django.core.management import call_command
 from io import StringIO
+
+from django.core.management import call_command
+
+from .management.commands._sql_backup import ENCRYPTED_NAME, available, backup_root
+from .operation_errors import internal_error
 
 
 class BackupManager:
-    def __init__(self):
-        self.backup_dir = os.path.join(settings.BASE_DIR, 'backups')
-        os.makedirs(self.backup_dir, exist_ok=True)
+    def _create(self, automatic):
+        label = "Автобэкап" if automatic else "Бэкап"
+        try:
+            out = StringIO()
+            call_command("create_backup", auto=automatic, stdout=out)
+            if "Backup created successfully:" in out.getvalue():
+                return True, f"{label} успешно создан"
+            return False, f"{label} не создан"
+        except Exception as exc:
+            reference = internal_error(exc, __name__)["event_id"]
+            return False, f"{label} не создан. Код события {reference}"
 
     def create_manual_backup(self):
-        """Создает ручной бэкап"""
-        try:
-            # Перехватываем вывод команды
-            out = StringIO()
-            call_command('create_backup', stdout=out)
-            
-            # Получаем путь к созданному файлу из вывода
-            output = out.getvalue()
-            if 'Backup created successfully:' in output:
-                return True, "Бэкап успешно создан"
-            else:
-                return False, "Ошибка при создании бэкапа"
-                
-        except Exception as e:
-            return False, f"Ошибка: {str(e)}"
+        return self._create(False)
 
     def create_auto_backup(self):
-        """Создает автоматический бэкап"""
+        return self._create(True)
+
+    def _files(self):
+        # No writes at module import time, including in read-only web workers.
         try:
-            out = StringIO()
-            call_command('create_backup', '--auto', stdout=out)
-            
-            output = out.getvalue()
-            if 'Backup created successfully:' in output:
-                return True, "Автобэкап успешно создан"
-            else:
-                return False, "Ошибка при создании автобэкапа"
-                
-        except Exception as e:
-            return False, f"Ошибка: {str(e)}"
+            return available(backup_root())
+        except FileNotFoundError:
+            return []
 
     def get_last_backup_info(self):
-        """Возвращает информацию о последнем бэкапе"""
-        try:
-            # Ищем все файлы бэкапов
-            backup_files = glob.glob(os.path.join(self.backup_dir, '*.sql'))
-            
-            if not backup_files:
-                return None
-            
-            # Находим самый новый файл
-            latest_file = max(backup_files, key=os.path.getctime)
-            filename = os.path.basename(latest_file)
-            
-            # Определяем тип бэкапа
-            if filename.startswith('auto_backup_'):
-                backup_type = 'Автоматический'
-            else:
-                backup_type = 'Ручной'
-            
-            # Получаем дату создания
-            creation_time = datetime.fromtimestamp(os.path.getctime(latest_file))
-            
-            return {
-                'filename': filename,
-                'type': backup_type,
-                'date': creation_time.strftime('%d.%m.%Y %H:%M'),
-                'size': self._format_file_size(os.path.getsize(latest_file))
-            }
-            
-        except Exception as e:
+        files = self._files()
+        if not files:
             return None
+        path, info = files[0]
+        return {
+            "filename": path.name,
+            "type": "Автоматический" if path.name.startswith("auto_backup_") else "Ручной",
+            "date": datetime.fromtimestamp(info.st_ctime).strftime("%d.%m.%Y %H:%M"),
+            "size": self._format_file_size(info.st_size),
+            "encrypted": bool(ENCRYPTED_NAME.fullmatch(path.name)),
+        }
 
     def should_create_auto_backup(self):
-        """Проверяет, нужно ли создавать автобэкап"""
-        try:
-            # Ищем последний автобэкап
-            auto_backups = glob.glob(os.path.join(self.backup_dir, 'auto_backup_*.sql'))
-            
-            if not auto_backups:
-                return True  # Нет автобэкапов, нужно создать
-            
-            # Находим самый новый автобэкап
-            latest_auto = max(auto_backups, key=os.path.getctime)
-            last_backup_time = datetime.fromtimestamp(os.path.getctime(latest_auto))
-            
-            # Проверяем, прошло ли 3 дня
-            return datetime.now() - last_backup_time >= timedelta(days=3)
-            
-        except Exception as e:
-            return True  # В случае ошибки лучше создать бэкап
+        # Legacy plaintext files must not defer the first encrypted backup.
+        for path, info in self._files():
+            if path.name.startswith("auto_backup_") and ENCRYPTED_NAME.fullmatch(path.name):
+                return datetime.now() - datetime.fromtimestamp(info.st_ctime) >= timedelta(days=3)
+        return True
 
     def _format_file_size(self, size_bytes):
-        """Форматирует размер файла в читаемый вид"""
         if size_bytes < 1024:
             return f"{size_bytes} B"
-        elif size_bytes < 1024 * 1024:
+        if size_bytes < 1024 * 1024:
             return f"{size_bytes / 1024:.1f} KB"
-        else:
-            return f"{size_bytes / (1024 * 1024):.1f} MB"
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
 
 
-# Глобальный экземпляр менеджера бэкапов
 backup_manager = BackupManager()

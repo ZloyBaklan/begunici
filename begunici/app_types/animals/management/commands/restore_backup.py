@@ -1,361 +1,142 @@
-import os
+"""Restore a trusted age or legacy SQL backup only into a separate empty recovery database."""
+import re
 import subprocess
+import tempfile
 from datetime import datetime
-from django.core.management.base import BaseCommand
+
 from django.conf import settings
-from django.db import connections
+from django.core.management.base import BaseCommand, CommandError
+
+from ._sql_backup import available, backup_root, connection_args, database_env, verified_snapshot
+
+
+# psql runs the checks and script on the same connection in one transaction.
+# The only substituted value is the strictly validated recovery database name.
+CHECK_EMPTY = """
+DO $guard$
+BEGIN
+    IF pg_catalog.current_database() <> '{target}' OR NOT pg_catalog.pg_try_advisory_xact_lock(81154002) THEN
+        RAISE EXCEPTION 'Unexpected or busy recovery database';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public'))
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace = 'public'::regnamespace)
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE pronamespace = 'public'::regnamespace)
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_type WHERE typnamespace = 'public'::regnamespace)
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql')
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_largeobject_metadata)
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid())
+    THEN
+        RAISE EXCEPTION 'Recovery database must be empty and unused';
+    END IF;
+END;
+$guard$;
+"""
+CHECK_RESULT = """
+DO $guard$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.django_migrations) THEN
+        RAISE EXCEPTION 'Missing Django migration history';
+    END IF;
+    -- Check the effective ACL entries inside the transaction, without
+    -- altering existing roles or granting any rights to the application.
+    IF EXISTS (
+        SELECT FROM pg_catalog.pg_namespace n,
+            LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) a
+        WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE'
+    ) OR EXISTS (
+        SELECT FROM pg_catalog.pg_class c, LATERAL pg_catalog.aclexplode(c.relacl) a
+        WHERE c.relnamespace = 'public'::regnamespace AND a.grantee = 0
+    ) OR EXISTS (
+        SELECT FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute col ON col.attrelid = c.oid,
+            LATERAL pg_catalog.aclexplode(col.attacl) a
+        WHERE c.relnamespace = 'public'::regnamespace AND a.grantee = 0
+    ) THEN
+        RAISE EXCEPTION 'Unexpected PUBLIC privileges in recovery database';
+    END IF;
+END;
+$guard$;
+"""
 
 
 class Command(BaseCommand):
-    help = 'Restore database from backup'
+    help = "Восстановление доверенной SQL-копии только в отдельную пустую базу recovery_…"
 
     def add_arguments(self, parser):
-        parser.add_argument(
-            '--file',
-            type=str,
-            help='Specific backup file to restore (skip interactive selection)',
-        )
-        parser.add_argument(
-            '--number',
-            type=int,
-            help='Backup number from list (use --list to see numbers)',
-        )
-        parser.add_argument(
-            '--force',
-            action='store_true',
-            help='Skip confirmation prompts (dangerous!)',
-        )
-        parser.add_argument(
-            '--list',
-            action='store_true',
-            help='List available backups and exit',
-        )
+        parser.add_argument("--file", help="Точное имя копии из списка, без пути.")
+        parser.add_argument("--number", type=int, help="Номер копии из списка.")
+        parser.add_argument("--list", action="store_true", help="Только показать список локальных копий.")
+        parser.add_argument("--target", help="Имя отдельной пустой базы recovery_…")
+        parser.add_argument("--force", action="store_true", help="Подтвердить доверенный источник без диалога.")
+        parser.add_argument("--trust-legacy", action="store_true", help="Разрешить проверенный старый дамп без SHA-256.")
+        parser.add_argument("--identity-file", help="Абсолютный путь к закрытому ключу age вне каталога копий.")
 
     def handle(self, *args, **options):
-        self.stdout.write(self.style.WARNING("=" * 60))
-        self.stdout.write(self.style.WARNING("ВОССТАНОВЛЕНИЕ БАЗЫ ДАННЫХ ИЗ БЭКАПА"))
-        self.stdout.write(self.style.WARNING("=" * 60))
-        self.stdout.write(self.style.ERROR("ВНИМАНИЕ: Эта операция ПОЛНОСТЬЮ ЗАМЕНИТ текущую базу данных!"))
-        self.stdout.write(self.style.ERROR("Все текущие данные будут БЕЗВОЗВРАТНО УТЕРЯНЫ!"))
-        self.stdout.write("")
-
+        db = settings.DATABASES["default"]
+        target = options["target"] or ""
+        if not options["list"] and (not re.fullmatch(r"recovery_[a-z0-9_]{1,48}", target) or target == db["NAME"]):
+            raise CommandError("Укажите отдельную пустую базу recovery_… через --target. Рабочая БД запрещена.")
         try:
-            # Получаем путь к папке с бэкапами
-            backup_dir = os.path.join(settings.BASE_DIR, 'backups')
-            
-            if not os.path.exists(backup_dir):
-                self.stdout.write(self.style.ERROR("Папка с бэкапами не найдена!"))
+            try:
+                files = available(backup_root())
+            except FileNotFoundError:
+                files = []
+            if options["list"]:
+                self.list_backups(files)
                 return
-
-            # Если запрошен только список бэкапов
-            if options['list']:
-                self.list_backups(backup_dir)
-                return
-
-            # Выбираем файл бэкапа
-            if options['file']:
-                backup_file = options['file']
-                if not os.path.isabs(backup_file):
-                    backup_file = os.path.join(backup_dir, backup_file)
-            elif options['number']:
-                backup_file = self.get_backup_by_number(backup_dir, options['number'])
-            else:
-                backup_file = self.select_backup_file(backup_dir)
-                
-            if not backup_file:
+            selected = self.select_file(files, options["file"], options["number"])
+            if selected is None:
                 self.stdout.write("Операция отменена.")
                 return
-
-            # Проверяем существование файла
-            if not os.path.exists(backup_file):
-                self.stdout.write(self.style.ERROR(f"Файл бэкапа не найден: {backup_file}"))
-                return
-
-            # Показываем информацию о файле
-            self.show_backup_info(backup_file)
-
-            # Тест на трезвость и подтверждение
-            if not options['force']:
-                if not self.confirm_restore():
+            path, info = selected
+            self.stdout.write(f"Копия {path.name}, целевая база {target}.")
+            if not options["force"]:
+                self.stdout.write("SQL содержит исполняемые команды. Проверьте происхождение копии независимо от SHA-256.")
+                if input("Если доверяете источнику, введите имя целевой базы для подтверждения: ") != target:
                     self.stdout.write("Операция отменена.")
                     return
+            with tempfile.TemporaryFile() as snapshot:
+                verified_snapshot(path, info, snapshot, trust_legacy=options["trust_legacy"],
+                                  identity_file=options.get("identity_file"))
+                command = [
+                    "psql", *connection_args(db), "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=on",
+                    "--single-transaction", "--dbname=" + target,
+                    "--command=" + CHECK_EMPTY.format(target=target), "--file=-", "--command=" + CHECK_RESULT,
+                ]
+                result = subprocess.run(command, env=database_env(db), stdin=snapshot,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if result.returncode:
+                    raise CommandError("Восстановление прервано. Проверьте пустоту базы, SQL и полномочия PUBLIC.")
+        except (KeyboardInterrupt, EOFError):
+            raise CommandError("Восстановление прервано. Проверьте состояние отдельной базы.") from None
+        except OSError as exc:
+            raise CommandError("Проверьте папку копий, свободное место и наличие psql и age.") from exc
+        self.stdout.write(self.style.SUCCESS(f"Копия восстановлена в {target}. Сверьте данные. Сервис не переключался."))
 
-            # Создаем бэкап текущей БД перед восстановлением
-            self.stdout.write("Создаем бэкап текущей БД перед восстановлением...")
-            current_backup = self.create_safety_backup()
-            
-            # Восстанавливаем БД
-            self.restore_database(backup_file)
-            
-            self.stdout.write(self.style.SUCCESS("=" * 60))
-            self.stdout.write(self.style.SUCCESS("База данных успешно восстановлена!"))
-            self.stdout.write(self.style.SUCCESS(f"Бэкап текущей БД сохранен: {current_backup}"))
-            self.stdout.write(self.style.SUCCESS("=" * 60))
+    def list_backups(self, files):
+        if not files:
+            self.stdout.write("Файлы бэкапов не найдены.")
+        for index, (path, info) in enumerate(files, 1):
+            created = datetime.fromtimestamp(info.st_ctime).strftime("%Y-%m-%d %H:%M:%S")
+            self.stdout.write(f"{index:2d}. {path.name} | {info.st_size / 1024**2:.1f} MB | {created}")
 
-        except Exception as e:
-            self.stdout.write(self.style.ERROR(f"Ошибка восстановления: {str(e)}"))
-            raise e
-
-    def list_backups(self, backup_dir):
-        """Показывает список доступных бэкапов"""
-        backup_files = []
-        for filename in os.listdir(backup_dir):
-            if filename.endswith('.sql'):
-                filepath = os.path.join(backup_dir, filename)
-                file_size = os.path.getsize(filepath)
-                file_time = datetime.fromtimestamp(os.path.getctime(filepath))
-                backup_files.append((filename, filepath, file_size, file_time))
-
-        if not backup_files:
-            self.stdout.write(self.style.ERROR("Файлы бэкапов не найдены!"))
-            return
-
-        # Сортируем по дате (новые первые)
-        backup_files.sort(key=lambda x: x[3], reverse=True)
-
-        self.stdout.write("Доступные бэкапы:")
-        self.stdout.write("-" * 80)
-        for i, (filename, filepath, file_size, file_time) in enumerate(backup_files, 1):
-            size_mb = file_size / (1024 * 1024)
-            time_str = file_time.strftime("%Y-%m-%d %H:%M:%S")
-            backup_type = "Auto" if filename.startswith('auto_backup_') else "Manual"
-            self.stdout.write(f"{i:2d}. {backup_type} | {filename} | {size_mb:.1f} MB | {time_str}")
-        self.stdout.write("-" * 80)
-        self.stdout.write("")
-        self.stdout.write("Для восстановления используйте:")
-        self.stdout.write("python manage.py restore_backup --number <номер> --force")
-        self.stdout.write("Например: python manage.py restore_backup --number 1 --force")
-
-    def get_backup_by_number(self, backup_dir, number):
-        """Получает файл бэкапа по номеру из списка"""
-        backup_files = []
-        for filename in os.listdir(backup_dir):
-            if filename.endswith('.sql'):
-                filepath = os.path.join(backup_dir, filename)
-                file_size = os.path.getsize(filepath)
-                file_time = datetime.fromtimestamp(os.path.getctime(filepath))
-                backup_files.append((filename, filepath, file_size, file_time))
-
-        if not backup_files:
-            self.stdout.write(self.style.ERROR("Файлы бэкапов не найдены!"))
-            return None
-
-        # Сортируем по дате (новые первые)
-        backup_files.sort(key=lambda x: x[3], reverse=True)
-
-        if number < 1 or number > len(backup_files):
-            self.stdout.write(self.style.ERROR(f"Неверный номер бэкапа: {number}"))
-            self.stdout.write(f"Доступные номера: 1-{len(backup_files)}")
-            return None
-
-        selected_backup = backup_files[number - 1]
-        self.stdout.write(f"Выбран бэкап #{number}: {selected_backup[0]}")
-        return selected_backup[1]
-
-    def select_backup_file(self, backup_dir):
-        """Интерактивный выбор файла бэкапа"""
-        # Получаем список файлов бэкапов
-        backup_files = []
-        for filename in os.listdir(backup_dir):
-            if filename.endswith('.sql'):
-                filepath = os.path.join(backup_dir, filename)
-                file_size = os.path.getsize(filepath)
-                file_time = datetime.fromtimestamp(os.path.getctime(filepath))
-                backup_files.append((filename, filepath, file_size, file_time))
-
-        if not backup_files:
-            self.stdout.write(self.style.ERROR("Файлы бэкапов не найдены!"))
-            return None
-
-        # Сортируем по дате (новые первые)
-        backup_files.sort(key=lambda x: x[3], reverse=True)
-
-        # Показываем список
-        self.stdout.write("Доступные бэкапы:")
-        self.stdout.write("-" * 80)
-        for i, (filename, filepath, file_size, file_time) in enumerate(backup_files, 1):
-            size_mb = file_size / (1024 * 1024)
-            time_str = file_time.strftime("%Y-%m-%d %H:%M:%S")
-            backup_type = "Auto" if filename.startswith('auto_backup_') else "Manual"
-            self.stdout.write(f"{i:2d}. {backup_type} | {filename} | {size_mb:.1f} MB | {time_str}")
-
-        self.stdout.write("-" * 80)
-
-        # Запрашиваем выбор
-        while True:
+    def select_file(self, files, filename, number):
+        if filename is not None and number is not None:
+            raise CommandError("Укажите только имя или только номер копии.")
+        if filename is not None:
+            for path, info in files:
+                if path.name == filename:
+                    return path, info
+            raise CommandError("Укажите точное имя файла из --list без пути.")
+        if number is None:
+            self.list_backups(files)
+            if not files:
+                raise CommandError("Нет доступных копий.")
             try:
-                choice = input("Введите номер бэкапа для восстановления (0 - отмена): ")
-                
-                if choice == '0':
-                    return None
-                
-                choice_num = int(choice)
-                if 1 <= choice_num <= len(backup_files):
-                    selected_file = backup_files[choice_num - 1][1]
-                    self.stdout.write(f"Выбран: {backup_files[choice_num - 1][0]}")
-                    return selected_file
-                else:
-                    self.stdout.write(self.style.ERROR("Неверный номер. Попробуйте еще раз."))
-                    
+                number = int(input("Введите номер бэкапа (0 для отмены): "))
             except ValueError:
-                self.stdout.write(self.style.ERROR("Введите число. Попробуйте еще раз."))
-            except KeyboardInterrupt:
-                self.stdout.write("\nОперация отменена.")
+                raise CommandError("Введите число.") from None
+            if number == 0:
                 return None
-
-    def show_backup_info(self, backup_file):
-        """Показывает информацию о выбранном бэкапе"""
-        filename = os.path.basename(backup_file)
-        file_size = os.path.getsize(backup_file)
-        file_time = datetime.fromtimestamp(os.path.getctime(backup_file))
-        
-        self.stdout.write("")
-        self.stdout.write("ИНФОРМАЦИЯ О БЭКАПЕ:")
-        self.stdout.write("-" * 40)
-        self.stdout.write(f"Файл: {filename}")
-        self.stdout.write(f"Размер: {file_size / (1024 * 1024):.1f} MB")
-        self.stdout.write(f"Создан: {file_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        self.stdout.write("")
-
-    def confirm_restore(self):
-        """Тест на трезвость и подтверждение"""
-        self.stdout.write(self.style.ERROR("ТЕСТ НА ТРЕЗВОСТЬ:"))
-        self.stdout.write("Для подтверждения введите: ВОССТАНОВИТЬ")
-        
-        try:
-            confirmation = input("Введите слово: ")
-            
-            if confirmation != "ВОССТАНОВИТЬ":
-                self.stdout.write(self.style.ERROR("Неверное слово подтверждения!"))
-                return False
-            
-            # Дополнительное подтверждение
-            final_confirm = input("Вы уверены? Все данные будут заменены! (да/нет): ")
-            
-            return final_confirm.lower() in ['да', 'yes', 'y']
-            
-        except KeyboardInterrupt:
-            self.stdout.write("\nОперация отменена.")
-            return False
-
-    def create_safety_backup(self):
-        """Создает страховочный бэкап текущей БД"""
-        from django.core.management import call_command
-        
-        # Создаем бэкап с префиксом safety_
-        backup_dir = os.path.join(settings.BASE_DIR, 'backups')
-        now = datetime.now()
-        safety_filename = f"safety_backup_{now.strftime('%Y-%m-%d_%H-%M-%S')}.sql"
-        safety_path = os.path.join(backup_dir, safety_filename)
-        
-        # Получаем настройки БД
-        db_settings = settings.DATABASES['default']
-        db_name = db_settings['NAME']
-        db_user = db_settings['USER']
-        db_password = db_settings['PASSWORD']
-        db_host = db_settings['HOST']
-        db_port = db_settings['PORT']
-
-        # Команда pg_dump
-        cmd = [
-            'pg_dump',
-            f'--host={db_host}',
-            f'--port={db_port}',
-            f'--username={db_user}',
-            '--no-password',
-            '--clean',
-            '--if-exists',
-            '--no-owner',
-            '--no-privileges',
-            db_name
-        ]
-
-        env = os.environ.copy()
-        env['PGPASSWORD'] = db_password
-
-        with open(safety_path, 'w', encoding='utf-8') as backup_file:
-            result = subprocess.run(
-                cmd,
-                stdout=backup_file,
-                stderr=subprocess.PIPE,
-                env=env,
-                text=True
-            )
-
-        if result.returncode != 0:
-            raise Exception(f"Не удалось создать страховочный бэкап: {result.stderr}")
-        
-        return safety_path
-
-    def restore_database(self, backup_file):
-        """Восстанавливает базу данных из файла"""
-        self.stdout.write("Восстанавливаем базу данных...")
-        
-        # Получаем настройки БД
-        db_settings = settings.DATABASES['default']
-        db_name = db_settings['NAME']
-        db_user = db_settings['USER']
-        db_password = db_settings['PASSWORD']
-        db_host = db_settings['HOST']
-        db_port = db_settings['PORT']
-
-        # Команда psql для восстановления
-        # Restore into an empty schema so tables from newer code cannot survive
-        # when the selected backup was created before those tables existed.
-        connections.close_all()
-        quoted_db_user = '"' + str(db_user).replace('"', '""') + '"'
-        reset_sql = (
-            "DROP SCHEMA IF EXISTS public CASCADE;\n"
-            "CREATE SCHEMA public;\n"
-            f"ALTER SCHEMA public OWNER TO {quoted_db_user};\n"
-            "GRANT ALL ON SCHEMA public TO public;\n"
-        )
-        reset_cmd = [
-            'psql',
-            f'--host={db_host}',
-            f'--port={db_port}',
-            f'--username={db_user}',
-            '--no-password',
-            '--set=ON_ERROR_STOP=on',
-            '--dbname=' + db_name,
-            '--command=' + reset_sql,
-        ]
-        reset_env = os.environ.copy()
-        reset_env['PGPASSWORD'] = db_password
-        self.stdout.write("Clearing current public schema before restore...")
-        reset_result = subprocess.run(
-            reset_cmd,
-            stderr=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            env=reset_env,
-            text=True,
-        )
-        if reset_result.returncode != 0:
-            raise Exception(f"Failed to clear public schema before restore: {reset_result.stderr}")
-
-        cmd = [
-            'psql',
-            f'--host={db_host}',
-            f'--port={db_port}',
-            f'--username={db_user}',
-            '--no-password',
-            '--dbname=' + db_name,
-            '--file=' + backup_file
-        ]
-
-        env = os.environ.copy()
-        env['PGPASSWORD'] = db_password
-
-        # Выполняем восстановление
-        result = subprocess.run(
-            cmd,
-            stderr=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            env=env,
-            text=True
-        )
-
-        if result.returncode != 0:
-            raise Exception(f"Ошибка восстановления БД: {result.stderr}")
-        
-        self.stdout.write("База данных восстановлена из бэкапа.")
+        if not 1 <= number <= len(files):
+            raise CommandError("Неверный номер копии.")
+        return files[number - 1]

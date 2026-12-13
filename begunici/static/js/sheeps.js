@@ -1,3 +1,4 @@
+import {animalRow, appendAnimalLink} from "./animal-table.js";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -329,35 +330,30 @@ function renderSheeps(sheeps, startIndex = null) {
         // Если startIndex не передан, используем стандартную пагинацию
         const recordNumber = startIndex !== null ? startIndex + index + 1 : (currentPage - 1) * pageSize + index + 1;
         
-        const row = `<tr class="${getAnimalPurposeRowClass(sheep)}">
-            <td>
-                <input type="checkbox" 
-                class="select-sheep"  
-                data-tag="${sheep.tag.tag_number}"
-                data-animal-id="${sheep.id}">
-            </td>
-            <td>${recordNumber}</td>
-            <td><a href="/animals/sheep/${sheep.tag.tag_number}/info/">${sheep.tag.tag_number}</a></td>
-            <td>${formatDateToOutput(sheep.birth_date) || '-'}</td>
-            <td class="animal-status-cell" style="--animal-status-color:${sheep.animal_status ? sheep.animal_status.color : '#FFFFFF'}">
-                ${sheep.animal_status ? sheep.animal_status.status_type : 'Не указан'}
-            </td>
-            <td>${getAnimalPurposeText(sheep)}</td>
-            <td>${sheep.primary_weighing_display || '-'}</td>
-            <td>${sheep.secondary_weighing_display || '-'}</td>
-            <td>${sheep.final_weighing_display || '-'}</td>
-            <td>${sheep.place ? sheep.place.sheepfold : 'Не указано'}</td>
-            <td>${sheep.last_weight_display || '-'}</td>
-            <td>${formatLastInsemination(sheep.last_insemination)}</td>
-            <td>${formatLastLambingSummary(sheep.last_lambing_summary)}</td>
-            <td>${formatLastVetTreatment(sheep.veterinary_history)}</td>
-            <td>${sheep.rshn_tag || '-'}</td>
-            <td>${sheep.note || ''}</td>
-        </tr>`;
+        const {row, cell, status} = animalRow(sheep, 'sheep', recordNumber);
+        cell(formatDateToOutput(sheep.birth_date) || '-');
+        status('Не указан');
+        cell(getAnimalPurposeText(sheep));
+        cell(sheep.primary_weighing_display || '-');
+        cell(sheep.secondary_weighing_display || '-');
+        cell(sheep.final_weighing_display || '-');
+        cell(sheep.place?.sheepfold ?? 'Не указано');
+        cell(sheep.last_weight_display || '-');
+        const father = sheep.last_insemination;
+        if (father?.date && father.father_tag) {
+            const td = cell(formatDateToOutput(father.date) + ': ');
+            appendAnimalLink(td, father.father_tag, father.father_url);
+        } else {
+            cell('-');
+        }
+        renderLastLambing(cell(), sheep.last_lambing_summary);
+        cell(formatLastVetTreatment(sheep.veterinary_history));
+        cell(sheep.rshn_tag || '-');
+        cell(sheep.note || '');
         rows.push(row);
     });
     
-    sheepTable.innerHTML = rows.join('');
+    sheepTable.replaceChildren(...rows);
     
     // Добавляем обработчики событий для чекбоксов
     document.querySelectorAll('.select-sheep').forEach(cb => {
@@ -374,44 +370,25 @@ function renderSheeps(sheeps, startIndex = null) {
     toggleDeleteButton();
 }
 
-function escapeHtml(value) {
-    return String(value ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#039;');
-}
-
-function formatLinkedTag(tagNumber, url) {
-    const safeTag = escapeHtml(tagNumber || '-');
-    return url ? `<a href="${escapeHtml(url)}">${safeTag}</a>` : safeTag;
-}
-
-function formatLastInsemination(insemination) {
-    if (!insemination || !insemination.date || !insemination.father_tag) {
-        return '-';
+function renderLastLambing(cell, summary) {
+    if (!summary?.date) {
+        cell.textContent = '-';
+        return;
     }
-
-    return `${escapeHtml(formatDateToOutput(insemination.date))}: ${formatLinkedTag(insemination.father_tag, insemination.father_url)}`;
-}
-
-function formatLastLambingSummary(summary) {
-    if (!summary || !summary.date) {
-        return '-';
-    }
-
+    cell.append(formatDateToOutput(summary.date) + ': ');
     if (summary.is_early_failure) {
-        return `${escapeHtml(formatDateToOutput(summary.date))}: Досрочно завершен`;
+        cell.append('Досрочно завершен');
+        return;
     }
-
     const children = Array.isArray(summary.children) ? summary.children : [];
-    const childrenText = children.length
-        ? children.map(child => `${formatLinkedTag(child.tag_number, child.url)} (${escapeHtml(child.birth_weight || '-')})`).join(', ')
-        : 'детей: 0';
-    const deadCount = Number.isFinite(Number(summary.dead_lambs_count)) ? Number(summary.dead_lambs_count) : 0;
-
-    return `${escapeHtml(formatDateToOutput(summary.date))}: ${childrenText}; м/р: ${deadCount}`;
+    if (!children.length) cell.append('детей: 0');
+    children.forEach((child, index) => {
+        if (index) cell.append(', ');
+        appendAnimalLink(cell, child.tag_number, child.url);
+        cell.append(' (' + (child.birth_weight || '-') + ')');
+    });
+    const dead = Number(summary.dead_lambs_count);
+    cell.append('; м/р: ' + (Number.isFinite(dead) ? dead : 0));
 }
 
 function formatLastVetTreatment(veterinaryHistory) {

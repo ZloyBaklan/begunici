@@ -34,10 +34,22 @@ if APP_MODE not in {'internal', 'public'}:
     raise ImproperlyConfigured('APP_MODE must be internal or public')
 CATALOG_SYNC_URL = config('CATALOG_SYNC_URL', default='').strip()
 CATALOG_SYNC_KEY = config('CATALOG_SYNC_KEY', default='')
+CATALOG_PENDING_BYTES = config("CATALOG_PENDING_BYTES", default=256 * 1024**2, cast=int)
 CATALOG_SYNC_INTERVAL = config('CATALOG_SYNC_INTERVAL', default=120, cast=int)
 if config('TRUST_PROXY_HEADERS', default=False, cast=bool):
     # Enable only behind a trusted proxy that overwrites this header.
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+HTTPS_ONLY = config("HTTPS_ONLY", default=False, cast=bool) or (
+    APP_MODE == "public" and config("PUBLIC_HTTPS_ONLY", default=False, cast=bool)
+)
+if HTTPS_ONLY:
+    if DEBUG:
+        raise ImproperlyConfigured("HTTPS requires DEBUG=False")
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 3600
+
 
 def _split_csv(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
@@ -53,6 +65,12 @@ CSRF_TRUSTED_ORIGINS = _split_csv(
         default="http://127.0.0.1:8000,http://localhost:8000",
     )
 )
+
+if HTTPS_ONLY and (
+    not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS
+    or any(not origin.startswith("https://") or "*" in origin for origin in CSRF_TRUSTED_ORIGINS)
+):
+    raise ImproperlyConfigured("HTTPS requires explicit hosts and trusted HTTPS origins")
 
 SCANNER_AGENT_URL = config(
     "SCANNER_AGENT_URL",
@@ -84,9 +102,10 @@ INSTALLED_APPS = [
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 3000
 
 MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "begunici.response_security.BrowserSecurityMiddleware",
     "begunici.app_types.public_site.middleware.PublicModeMiddleware",
     "begunici.app_types.animals.act_numbering.ActNumberingMiddleware",
-    "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -97,6 +116,13 @@ MIDDLEWARE = [
     "begunici.app_types.public_site.middleware.LoginRequiredExceptPublicMiddleware",  # Middleware для авторизации
     "begunici.app_types.animals.middleware.UserActionLogMiddleware",  # Middleware для логирования действий
 ]
+
+if config("SERVE_STATIC", default=False, cast=bool):
+    MIDDLEWARE.insert(MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1,
+                      "whitenoise.middleware.WhiteNoiseMiddleware")
+
+BACKUP_AGE_RECIPIENT = config("BACKUP_AGE_RECIPIENT", default="").strip()
+STOCK_ATTACHMENT_MAX_BYTES = config("STOCK_ATTACHMENT_MAX_BYTES", default=0, cast=int)
 
 # Настройки аутентификации
 LOGIN_URL = '/login/'  # Внутренняя страница входа
@@ -132,8 +158,11 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.getenv("DB_NAME", "begunici"),
-        "USER": os.getenv("DB_USER", "admin"),
-        "PASSWORD": str(os.getenv("DB_PASSWORD", "1234")),
+        "USER": os.getenv("DB_USER", "begunici_app"),
+        # Compose injects only this process's credential. On the host the
+        # DB_PASSWORD entry in the site file belongs to the administrator.
+        "PASSWORD": os.environ["DB_PASSWORD"] if "DB_USER" in os.environ and "DB_PASSWORD" in os.environ
+                    else config("DB_APP_PASSWORD", default=""),
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "5433"),
         "OPTIONS": {
@@ -184,7 +213,7 @@ STATICFILES_DIRS = [
     BASE_DIR / "begunici" / "static",
 ]
 STATIC_ROOT = os.path.join(
-    BASE_DIR, "staticfiles"
+    BASE_DIR, os.getenv("STATIC_ROOT", "staticfiles")
 )  # Каталог для сбора статических файлов
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field
@@ -205,4 +234,11 @@ REST_FRAMEWORK = {
     ],
     "SEARCH_PARAM": "search",
     "ORDERING_PARAM": "ordering",
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"export": {"class": "logging.StreamHandler"}},
+    "loggers": {"begunici.exports": {"level": "INFO", "handlers": ["export"], "propagate": False}},
 }

@@ -400,29 +400,27 @@ function renderVetList(vetRecords) {
         // Текст завершенного статуса
         const completedText = vet.is_hidden ? 'Да' : 'Нет';
         
-        const row = `<tr>
-            <td>
-                <a href="${vet.animal_url}" class="text-decoration-none">
-                    ${vet.display_name || vet.tag_number}
-                </a>
-            </td>
-            <td>${vet.care_name}</td>
-            <td>${vet.medication}</td>
-            <td>${vet.purpose}</td>
-            <td>${durationText}</td>
-            <td>${careDateText}</td>
-            <td>${expiryText}</td>
-            <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" 
-                title="${vet.comments}">
-                ${vet.comments}
-            </td>
-            <td class="text-center">${completedText}</td>
-        </tr>`;
-        
+        const row = document.createElement('tr');
+        const link = document.createElement('a');
+        link.className = 'text-decoration-none';
+        link.textContent = vet.display_name || vet.tag_number;
+        if (/^\/animals\/(maker|ewe|ram|sheep)\/[^/?#\\]+\/info\/$/.test(vet.animal_url || '')) {
+            link.href = vet.animal_url;
+        }
+        row.insertCell().appendChild(link);
+        for (const value of [vet.care_name, vet.medication, vet.purpose, durationText, careDateText, expiryText]) {
+            row.insertCell().textContent = value;
+        }
+        const comments = row.insertCell();
+        comments.style.cssText = 'max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        comments.title = comments.textContent = vet.comments || '';
+        const completed = row.insertCell();
+        completed.className = 'text-center';
+        completed.textContent = completedText;
         rows.push(row);
     });
     
-    vetList.innerHTML = rows.join('');
+    vetList.replaceChildren(...rows);
 }
 
 // Отображение пагинации
@@ -627,14 +625,15 @@ function createAnimalItemForVaccination(animal) {
     const displayName = animal.display_name || animal.tag_number;
     const animalType = animal.animal_type || animal.type_display || '-';
     
-    item.innerHTML = `
-        <input class="form-check-input animal-vaccination-checkbox" type="checkbox" 
-               value="${animal.tag_number}" data-display="${displayName}">
-        <label class="form-check-label">
-            ${displayName} (${animalType})
-        </label>
-    `;
-    
+    const checkbox = document.createElement('input');
+    checkbox.className = 'form-check-input animal-vaccination-checkbox';
+    checkbox.type = 'checkbox';
+    checkbox.value = animal.tag_number;
+    checkbox.dataset.display = displayName;
+    const label = document.createElement('label');
+    label.className = 'form-check-label';
+    label.textContent = displayName + ' (' + animalType + ')';
+    item.append(checkbox, label);
     return item;
 }
 

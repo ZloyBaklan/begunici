@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from decimal import Decimal
 
@@ -18,6 +17,7 @@ from begunici.app_types.veterinary.vet_models import VeterinaryCare, Veterinary
 from .permissions import (
     access_required, can_edit_document, can_receive, can_treat, require_document_editor, require_receiving,
 )
+from begunici.app_types.inventory.version_files import checked_content
 from . import services
 from .models import VetDocument, VetMovement, VetOrder, VetProduct, VetVersion, VetNorm, VetTreatment
 from . import rules, treatments
@@ -314,8 +314,9 @@ def version_download(request, pk):
     version = get_object_or_404(VetVersion, pk=pk)
     if not version.filename:
         raise Http404
-    content = bytes(version.content)
-    if hashlib.sha256(content).hexdigest() != version.sha256:
+    try:
+        content = checked_content(version)
+    except ValidationError:
         return HttpResponse("Контрольная сумма документа не совпадает. Файл не выдан.", status=409)
     response = FileResponse(BytesIO(content), as_attachment=True, filename=version.filename,
                             content_type=version.content_type)

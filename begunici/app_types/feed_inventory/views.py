@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from decimal import Decimal
 
@@ -14,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_GET
 from io import BytesIO
 
 from begunici.app_types.inventory.permissions import access_required, can_manage_inventory
+from begunici.app_types.inventory.version_files import checked_content
 from . import services
 from .models import FeedDocument, FeedMovement, FeedOrder, FeedProduct, FeedVersion
 from .plan import build_plan, feed_plan_response
@@ -187,8 +187,9 @@ def version_download(request, pk):
     version = get_object_or_404(FeedVersion, pk=pk)
     if not version.filename:
         raise Http404
-    content = bytes(version.content)
-    if hashlib.sha256(content).hexdigest() != version.sha256:
+    try:
+        content = checked_content(version)
+    except ValidationError:
         return HttpResponse("Контрольная сумма документа не совпадает. Файл не выдан.", status=409)
     response = FileResponse(BytesIO(content), as_attachment=True, filename=version.filename,
                             content_type=version.content_type)

@@ -312,6 +312,12 @@ def confirm_posting(request, pk):
     doc = get_object_or_404(ExportDocument.objects.select_for_update(), pk=pk, kind="retail-report", prepared_at__isnull=False)
     if doc.pending_edits or not current_export(doc) or doc.posting_confirmed_at:
         raise Http404
+    # Earlier clients did not send a revision or a digest. New forms always send both.
+    if "revision" in request.POST or "xml_sha256" in request.POST:
+        if (request.POST.getlist("revision") != [str(doc.revision)] or not doc.xml
+                or request.POST.getlist("xml_sha256") != [sha256(doc.xml).hexdigest()]):
+            messages.error(request, "Отчёт изменился. Сверьте актуальный выпуск с проведённым отчётом 1С.")
+            return redirect_card(doc.pk, "sales")
     proof = request.POST.get("posting_reference", "").strip()
     if not proof or len(proof) > 160 or request.POST.get("confirm") != "yes":
         messages.error(request, "Укажите номер и дату проведённого отчёта в 1С и подтвердите сверку.")
@@ -475,7 +481,7 @@ def edit(request, doc, *, write):
                             doc.save()
                         response = redirect_card(doc.pk, section)
                         if download_after_save:
-                            response["Location"] += "&download=1"
+                            response["Location"] += f"&download=1&edition={doc.revision}"
                         elif not finalize:
                             messages.success(request, "Документ сохранён.")
                         return response
@@ -489,6 +495,9 @@ def edit(request, doc, *, write):
             for field in form.fields.values():
                 field.disabled = True
     xml_ready = bool(doc.prepared_at and current_source and not doc.pending_edits and not write)
+    can_confirm = doc.kind == "retail-report" and xml_ready and not doc.posting_confirmed_at
+    download_now = (xml_ready and request.GET.getlist("download") == ["1"]
+                    and request.GET.getlist("edition") == [str(doc.revision)])
     can_adjust = doc.kind == "counts" and xml_ready
     conflicts = []
     if can_adjust:
@@ -523,14 +532,15 @@ def edit(request, doc, *, write):
         "document": doc, "operation": op, "section": section,
         "header": header, "lines": lines, "can_edit": can_edit, "current_source": current_source,
         "xml_ready": xml_ready,
-        "download_filename": export_filename(doc) if request.GET.get("download") == "1" and xml_ready else "",
+        "download_filename": export_filename(doc) if download_now else "",
         "max_rows": row_limit(doc.kind, linked=bool(doc.source)),
         "materials": materials, "max_materials": MAX_MATERIALS,
         "totals": totals, "unavailable": unavailable, "replacement": replacement,
         "can_revise": bool(not can_edit and can_revise_document(doc) and (
             can_refresh or difference_issue and not was_prepared(doc)
         )),
-        "can_confirm_posting": bool(doc.kind == "retail-report" and xml_ready and not doc.posting_confirmed_at),
+        "can_confirm_posting": can_confirm,
+        "posting_sha256": sha256(doc.xml).hexdigest() if can_confirm and doc.xml else "",
         "can_adjust": can_adjust, "adjustment_conflicts": conflicts, "price_origin": price_origin,
         "bshp_pair": doc.kind in BSHP_RULES,
         "reference_menus": menus if can_edit else {},
@@ -543,13 +553,18 @@ def edit(request, doc, *, write):
     })
 
 
+def edition_matches(request, expected):
+    # Old direct download URLs omit edition. A supplied edition must be unambiguous.
+    return "edition" not in request.GET or request.GET.getlist("edition") == [str(expected)]
+
+
 @never_cache
 @require_safe
 def download(request, pk):
     require_one_c(request.user)
     doc = get_object_or_404(ExportDocument, pk=pk, prepared_at__isnull=False)
     if (doc.matched_sale or doc.pending_edits or not doc.xml or not current_export(doc)
-            or request.GET.get("edition", str(doc.revision)) != str(doc.revision)):
+            or not edition_matches(request, doc.revision)):
         raise Http404
     return xml_response(doc.xml, export_filename(doc))
 
@@ -566,7 +581,7 @@ def download_bshp_fields(request, pk):
     require_one_c(request.user)
     doc = get_object_or_404(ExportDocument, pk=pk, kind__in=BSHP_RULES, prepared_at__isnull=False)
     if (doc.pending_edits or not doc.bshp_xml or not doc.xml or not current_export(doc)
-            or request.GET.get("edition", str(doc.revision)) != str(doc.revision)):
+            or not edition_matches(request, doc.revision)):
         raise Http404
     return xml_response(doc.bshp_xml, f"02-begunici-{doc.kind}-{doc.pk}-r{doc.revision}-bshp.xml")
 
@@ -590,7 +605,7 @@ def bshp_package(request):
     valid = len(selected) == len(ids) and all(current_export(doc) for doc in selected)
     fingerprint = sha256(",".join(f"{doc.pk}:{doc.revision}" for doc in selected).encode()).hexdigest()[:12]
     if step:
-        if not valid or request.GET.get("edition", fingerprint) != fingerprint:
+        if not valid or not edition_matches(request, fingerprint):
             raise Http404
         fields = step == "2"
         suffix = "bshp" if fields else "ed"
