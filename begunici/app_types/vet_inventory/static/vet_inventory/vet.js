@@ -56,10 +56,13 @@
             const size = row.querySelector('[name=line_size]');
             const packages = row.querySelector('[name=line_packages]');
             const total = row.querySelector('[name=line_amount]');
-            packages.step = Number(size.value) > 0 ? '1' : '0.001';
-            const automatic = Number(size.value) > 0 && Number(packages.value) > 0;
+            const exact = size.value && size.value === size.defaultValue && size.dataset.vetExactSize;
+            const [numerator, denominator = 1] = exact ? exact.split('/') : [size.value];
+            const capacity = Number(numerator) / Number(denominator);
+            packages.step = capacity > 0 ? '1' : '0.001';
+            const automatic = capacity > 0 && Number(packages.value) > 0;
             total.readOnly = automatic;
-            if (automatic) total.value = String(Math.round(Number(size.value) * Number(packages.value) * 1000) / 1000);
+            if (automatic) total.value = String(Math.round(capacity * Number(packages.value) * 1000) / 1000);
         };
         table.addEventListener('input', event => {
             if (event.target.matches('[name=line_size], [name=line_packages]')) calculate(event.target.closest('tr'));
@@ -82,7 +85,6 @@
         const unit = group.querySelector('select[name=unit]');
         const conversion = group.querySelector('[data-vet-unit-conversion]');
         const factor = conversion?.querySelector('[name=unit_factor]');
-        const sizeLocked = size.readOnly;
         let previousUnit = unit.value;
         const fullName = group.querySelector('[data-vet-full-name]');
         const numeric = value => value.trim() === '' ? '' : Number(value.replace(',', '.'));
@@ -106,8 +108,7 @@
                 conversion.querySelector('[data-vet-conversion-label]').textContent = toPieces
                     ? `Сколько ${contentUnit} в 1 шт.`
                     : `В новой единице за 1 ${conversion.dataset.vetOldUnit}`;
-                size.readOnly = sizeLocked || Boolean(converting);
-                if (converting) {
+                if (converting && numeric(size.value) === numeric(size.defaultValue)) {
                     const originalSize = numeric(size.defaultValue);
                     const ratio = numeric(factor.value);
                     const pieceToContent = group.dataset.vetOriginalUnit === 'pcs' && ['ml', 'g'].includes(unit.value);

@@ -15,9 +15,9 @@
         <p class="mb-3">{{ entry.snapshot.care }}{% if entry.snapshot.medication %}, {{ entry.snapshot.medication }}{% endif %}, <span class="text-muted">{{ entry.snapshot.date|vet_date }}</span></p>
         {% if entry.issue and entry.issue != weight_required_issue %}<div class="alert {% if entry.state == 'pending' %}alert-warning{% else %}alert-info{% endif %}" role="status">{{ entry.issue }}</div>{% endif %}
         <dl class="row g-3 mb-0 vet-treatment-facts">
-            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">Препарат</dt><dd class="mb-0">{{ entry|vet_treatment_name }}</dd></div>
-            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">{% if entry.state == 'posted' %}Учтённый расход{% else %}Предложенное количество{% endif %}</dt><dd class="mb-0">{{ entry|vet_treatment_quantity|vet_quantity }} {{ entry|vet_treatment_unit }}</dd></div>
-            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">Основание расчёта</dt><dd class="mb-0">{{ entry.calculation|vet_calculation_basis }}</dd></div>
+            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">Препарат</dt><dd class="mb-0">{% if entry.projected_expense %}{% for line in entry.projected_expense %}<div>{{ line.name }}</div>{% endfor %}{% else %}{{ entry|vet_treatment_name }}{% endif %}</dd></div>
+            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">{% if entry.state == 'posted' %}Учтённый расход{% else %}Предложенное количество{% endif %}</dt><dd class="mb-0">{% if entry.projected_expense %}{% for line in entry.projected_expense %}<div>{% if line.amount_exact %}≈ {% endif %}{{ line.amount|vet_quantity }} {{ line.unit }}</div>{% endfor %}{% else %}{{ entry|vet_treatment_quantity|vet_quantity }} {{ entry|vet_treatment_unit }}{% endif %}</dd></div>
+            <div class="col-12 col-md-4"><dt class="text-muted fw-normal mb-1">{% if entry.projected_expense %}Основание исходного расчёта{% else %}Основание расчёта{% endif %}</dt><dd class="mb-0">{{ entry.calculation|vet_calculation_basis }}</dd></div>
         </dl>
     </div>
 </div>

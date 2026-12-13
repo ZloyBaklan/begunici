@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h1>Дополнительные элементы управления</h1>
+    <h1>Управление животными</h1>
 
 
     <div class="row animal-directories">
@@ -91,42 +91,19 @@
         </div>
     </div>
 
-    <!-- Карта овчарен -->
-    <div class="row mt-4">
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header">
-                    <h5>Дополнительные элементы управления</h5>
-                </div>
-                <div id="animal-management-links" class="card-body d-flex flex-wrap justify-content-center gap-3 text-center">
-                    <a href="{% url 'places_map' %}" class="btn btn-primary btn-lg">
-                        Карта овчарен
-                    </a>
-                    <a href="{% url 'animals:tags-management' %}" class="btn btn-primary btn-lg">
-                        Бирки
-                    </a>
-                    <a href="{% url 'animals:lambings' %}" class="btn btn-primary btn-lg">
-                        Управление окотами и осеменениями
-                    </a>
-                    <a href="{% url 'animals:otbivka' %}" class="btn btn-primary btn-lg">
-                        Отбивка
-                    </a>
-                    <a href="{% url 'animals:vet-list' %}" class="btn btn-primary btn-lg">
-                        Ветобработки
-                    </a>
-                    <a href="{% url 'animals:weight-list' %}" class="btn btn-primary btn-lg">
-                        Взвешивания
-                    </a>
-                    <a href="{% url 'animals:journals' %}" class="btn btn-primary btn-lg">
-                        Журналы
-                    </a>
-                    <a href="{% url 'animals:acts' %}" class="btn btn-primary btn-lg">
-                        Акты
-                    </a>
-                </div>
-            </div>
+    <nav class="animal-tools mt-4" aria-labelledby="animal-tools-heading">
+        <h2 id="animal-tools-heading">Дополнительные элементы управления</h2>
+        <div id="animal-management-links">
+            <a href="{% url 'places_map' %}" class="btn">Карта овчарен</a>
+            <a href="{% url 'animals:tags-management' %}" class="btn">Бирки</a>
+            <a href="{% url 'animals:lambings' %}" class="btn">Управление окотами и осеменениями</a>
+            <a href="{% url 'animals:otbivka' %}" class="btn">Отбивка</a>
+            <a href="{% url 'animals:vet-list' %}" class="btn">Ветобработки</a>
+            <a href="{% url 'animals:weight-list' %}" class="btn">Взвешивания</a>
+            <a href="{% url 'animals:journals' %}" class="btn">Журналы</a>
+            <a href="{% url 'animals:acts' %}" class="btn">Акты</a>
         </div>
-    </div>
+    </nav>
 
     <!-- Календарь окотов -->
     <div class="row mt-4">
@@ -168,33 +145,37 @@
                     </div>
                     
                     <!-- Легенда -->
-                    <div class="calendar-legend mt-2">
-                        <div class="d-flex flex-wrap align-items-center justify-content-center">
-                            <div class="legend-item me-3">
+                    <div class="calendar-legend mt-2" role="region" aria-label="Обозначения событий календаря" tabindex="0">
+                        <div class="calendar-legend-track">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-lambing, #dc3545);"></span>
                                 <small>Ожидаемые роды</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-ram-removal, #ead8b8);"></span>
                                 <small>Напоминание о снятии барана</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-notes, #57ad68);"></span>
                                 <small>Заметки</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-weighing, #007bff);"></span>
-                                <small>Взвешивание</small>
+                                <small>Невыполненные взвешивания</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
+                                <span class="legend-color" style="background-color: var(--cal-weighing-completed, #003f8c);"></span>
+                                <small>Выполненные взвешивания</small>
+                            </div>
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-shearing, #9b5cf6);"></span>
                                 <small>Напоминание о стрижке</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-shearing-treatments, #3b1d6d);"></span>
                                 <small>Стрижка</small>
                             </div>
-                            <div class="legend-item me-3">
+                            <div class="legend-item">
                                 <span class="legend-color" style="background-color: var(--cal-vet-treatments, #d9902f);"></span>
                                 <small>Ветобработка</small>
                             </div>
@@ -372,9 +353,28 @@
     right: 2px;
 }
 
+.calendar-legend {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.calendar-legend-track {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: clamp(6px, .7vw, 11px);
+    width: max-content;
+    margin-inline: auto;
+}
+
 .legend-item {
     display: flex;
     align-items: center;
+}
+
+.calendar-legend .legend-item {
+    gap: 4px;
+    white-space: nowrap;
 }
 
 .legend-color {
@@ -385,8 +385,24 @@
     margin-right: 5px;
     border: 1px solid #ccc;
 }
+
+.calendar-legend .legend-color {
+    width: 11px;
+    height: 11px;
+    margin-right: 0;
+}
+
+#lambingModal .calendar-event-heading {
+    display: flex;
+    align-items: flex-start;
+    text-align: left;
+}
+
+.calendar-event-heading .legend-color {
+    margin-top: .13em;
+}
 </style>
 
-<script src="{% static 'js/calendar.js' %}?v=5.1"></script>
+<script src="{% static 'js/calendar.js' %}?v=5.4"></script>
 {% endblock %}
 

@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from begunici.app_types.veterinary.vet_models import WeightRecord
 
+from .excel_act_layout import center_numbered_heading, fit_code_captions, paginate_with_footer, set_print_layout
 from .models import Ewe, Lambing, Maker, Ram, Sheep
 
 
@@ -350,10 +351,16 @@ def merge_by_coordinates(sheet, min_row, min_col, max_row, max_col):
 
 def adjust_merged_cells_for_insert(sheet, row_idx, amount):
     ranges = [range_to_coordinates(cell_range) for cell_range in sheet.merged_cells.ranges]
+    moved_dimensions = [(i, copy(dim)) for i, dim in sheet.row_dimensions.items() if i >= row_idx]
     for cell_range in list(sheet.merged_cells.ranges):
         sheet.unmerge_cells(str(cell_range))
+    for i, _ in moved_dimensions:
+        del sheet.row_dimensions[i]
 
     sheet.insert_rows(row_idx, amount)
+    for i, dim in moved_dimensions:
+        dim.index = i + amount
+        sheet.row_dimensions[dim.index] = dim
 
     for min_row, min_col, max_row, max_col in ranges:
         if min_row >= row_idx:
@@ -412,8 +419,13 @@ def fill_footer_date(sheet, footer_row, value):
     sheet[f"N{footer_row}"] = str(value.year)[-2:]
 
 
-def update_print_area(sheet, last_row):
-    sheet.print_area = f"A1:U{last_row}"
+def update_print_area(sheet, last_row, last_data_row):
+    set_print_layout(sheet, f"A1:U{last_row}", header_rows="15:18", keep_scale=True)
+    sheet.page_margins.bottom = sheet.page_margins.top
+    paginate_with_footer(
+        sheet, first_data_row=DATA_START_ROW, last_data_row=last_data_row,
+        last_row=last_row, title_rows=(15, 18), scale=70,
+    )
 
 
 def clear_data_rows(sheet, row_count):
@@ -444,10 +456,11 @@ def fill_progeny_act_sheet(sheet, group):
 
     clear_data_rows(sheet, physical_row_count)
 
-    sheet["J4"] = group.get("display_number", group["act_number"])
+    center_numbered_heading(sheet, "E4:Q4", "E6:Q6", "I4", "E6", group.get("display_number", group["act_number"]))
+    fit_code_captions(sheet, ("Q7", "O7:R7"), ("Q8", "O8:R8"), ("Q9", "Q9:R9"))
     fill_split_date(sheet, "S8", "T8", "U8", group["act_date"])
     fill_footer_date(sheet, footer_date_row, timezone.localdate())
-    update_print_area(sheet, footer_date_row)
+    update_print_area(sheet, footer_date_row, total_row - 1)
 
     for row_index, item in enumerate(rows, start=DATA_START_ROW):
         write_progeny_row(sheet, row_index, item)

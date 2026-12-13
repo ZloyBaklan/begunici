@@ -14,6 +14,7 @@ from openpyxl.styles import Alignment
 from begunici.app_types.veterinary.vet_models import WeightRecord
 
 from .archive_acts import ANIMAL_TYPE_LABELS
+from .excel_act_layout import fit_code_captions, paginate_with_footer, set_print_layout
 from .models import AnimalRejectionHistory, Ewe, Maker, Ram, Sheep, SheepBodyConditionRecord
 from .progeny_acts import adjust_merged_cells_for_insert, copy_data_row_merges, copy_row_style
 from .transfer_acts import parse_filter_date, parse_filter_int
@@ -168,7 +169,8 @@ def generate_rejection_act_workbook(group):
             copy_data_row_merges(sheet, TOTAL_ROW - 1, row)
 
     sheet["CG1"] = group.get("display_number", group["act_number"])
-    sheet["CG1"].alignment = Alignment(horizontal="center", vertical="center")
+    sheet["CG1"].alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
+    fit_code_captions(sheet, ("BU6", "BG6:BV6"), ("BU7", "AX7:BV7"), ("BU8", "BQ8:BV8"))
     for cell, value in zip(("BW7", "CC7", "CI7"), (
         f"{group['act_date'].day:02d}", f"{group['act_date'].month:02d}", str(group["act_date"].year),
     )):
@@ -189,19 +191,22 @@ def generate_rejection_act_workbook(group):
             sheet[coordinate].alignment = alignment
         sheet[f"AO{row_number}"].number_format = "0.00"
         reason_lines = sum(max(1, len(wrap(line, width=40))) for line in item["reason"].splitlines())
-        sheet.row_dimensions[row_number].height = max(36, min(409, reason_lines * 12))
+        sheet.row_dimensions[row_number].height = max(30, min(409, reason_lines * 12 + 6))
 
     total_row = TOTAL_ROW + extra_rows
     known_weights = [item["weight"] for item in rows if item["weight"] is not None]
     sheet[f"CQ{total_row}"] = float(sum(known_weights)) if known_weights else None
     sheet[f"CQ{total_row}"].number_format = "0.00"
-    sheet.print_area = f"A1:FE{LAST_ROW + extra_rows}"
-    sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.fitToWidth = 1
-    sheet.page_setup.fitToHeight = 0
-    sheet.page_setup.scale = None
-    sheet.print_options.gridLines = False
-    sheet.print_options.headings = False
+    set_print_layout(
+        sheet, f"A1:FE{LAST_ROW + extra_rows}", header_rows="32:34",
+        single_page=extra_rows == 0,
+    )
+    if extra_rows:
+        # A4 landscape at 95% fits the fixed width of the 406-APK template.
+        paginate_with_footer(
+            sheet, first_data_row=DATA_START_ROW, last_data_row=total_row - 1,
+            last_row=LAST_ROW + extra_rows, title_rows=(32, 34), scale=95,
+        )
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()

@@ -171,6 +171,7 @@ class PlaceMovement(models.Model):
         verbose_name="Дата и время перемещения",
         default=timezone.now
     )
+    separate_act_key = models.UUIDField(null=True, blank=True, db_index=True)
 
     class Meta:
         # Убираем unique_together, чтобы разрешить повторные перемещения

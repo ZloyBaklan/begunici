@@ -105,6 +105,13 @@ class ProgrammerBridgeJob(models.Model):
     result = models.JSONField(default=dict)
 
 
+class AnimalGroupTransfer(models.Model):
+    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="group_transfers")
+    from_type = models.CharField(max_length=16)
+    to_type = models.CharField(max_length=16)
+    transfer_date = models.DateField(default=timezone.localdate, db_index=True)
+
+
 class ActNumber(models.Model):
     source_type = models.CharField(max_length=30)
     source_key = models.CharField(max_length=200)
@@ -1312,7 +1319,7 @@ class Lambing(models.Model):
         mother = self.get_mother()
         if mother and self.get_mother_type() == "Ярка":
             # Преобразуем ярку в овцу
-            sheep = mother.to_sheep()
+            sheep = mother.to_sheep(transfer_date=self.actual_lambing_date)
             # Обновляем связь окота с новой овцой
             self.sheep = sheep
             self.ewe = None
@@ -1736,6 +1743,7 @@ class Ram(AnimalBase):
             # Переносим все окоты, где отец был бараном.
             Lambing.objects.filter(ram=self).update(maker=maker, ram=None)
             LambingGroup.objects.filter(ram=self).update(maker=maker, ram=None)
+            AnimalGroupTransfer.objects.create(tag=maker.tag, from_type="Ram", to_type="Maker")
 
             # Удаляем исходного барана.
             self.delete()
@@ -1777,7 +1785,7 @@ class Ewe(AnimalBase):
         return children
 
     # Метод для преобразования Ярки в Овцу после случки
-    def to_sheep(self):
+    def to_sheep(self, *, transfer_date=None):
         with transaction.atomic():
             # Создаем новую овцематку с данными из AnimalBase.
             sheep = Sheep.objects.create(
@@ -1816,6 +1824,11 @@ class Ewe(AnimalBase):
             for group in list(self.lambing_groups.all()):
                 group.sheep.add(sheep)
                 group.ewes.remove(self)
+
+            AnimalGroupTransfer.objects.create(
+                tag=sheep.tag, from_type="Ewe", to_type="Sheep",
+                transfer_date=transfer_date or timezone.localdate(),
+            )
 
             # Удаляем ярку.
             self.delete()

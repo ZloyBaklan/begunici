@@ -16,5 +16,5 @@
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>{% endfor %}
     {% block vet_content_wrapper %}<div class="card iv-content-card">{% block vet_content %}{% endblock %}</div>{% endblock %}
 </div>
-<script src="{% static 'vet_inventory/vet.js' %}?v=20261123-product-picker-labels" defer></script>
+<script src="{% static 'vet_inventory/vet.js' %}?v=20261213-catalog" defer></script>
 {% endblock %}

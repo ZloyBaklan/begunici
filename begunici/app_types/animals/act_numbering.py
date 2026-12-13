@@ -10,6 +10,7 @@ from django.utils import timezone
 
 
 _cache = ContextVar("act_number_cache", default=None)
+RETIRED_TRANSFER_KIND = "transfer_legacy"
 ORDER = {
     name: index
     for index, name in enumerate(
@@ -55,8 +56,7 @@ class ActNumberingMiddleware:
 
 def group_source(kind, group):
     if kind == "transfer":
-        key = f"{group['transfer_date']}:{group.get('old_place_id') or 0}:{group.get('new_place_id') or 0}"
-        return Source(kind, key, group["transfer_date"])
+        return Source(kind, group["act_id"], group["transfer_date"])
     if kind == "weight":
         return Source(
             kind,
@@ -144,7 +144,7 @@ def collect_sources():
         (item.source_type, item.source_key): Source(
             item.source_type, item.source_key, item.act_date
         )
-        for item in ActNumber.objects.all()
+        for item in ActNumber.objects.exclude(source_type=RETIRED_TRANSFER_KIND)
     }
     for kind, builder in (
         ("transfer", build_transfer_act_groups),
@@ -239,7 +239,7 @@ def act_sort_key(number, act_date):
 
 
 @transaction.atomic
-def sync_numbers(extra=()):
+def sync_numbers(extra=(), *, kind=None):
     from .models import ActNumber
 
     # Serialize numbering even when the registry is initially empty.
@@ -248,10 +248,14 @@ def sync_numbers(extra=()):
     for spec in extra:
         if spec.date:
             sources[spec.identity] = spec
+    registry = ActNumber.objects.exclude(source_type=RETIRED_TRANSFER_KIND)
+    if kind is not None:
+        sources = {identity: spec for identity, spec in sources.items() if spec.kind == kind}
+        registry = registry.filter(source_type=kind)
     ordered = ordered_numbers(sources)
     existing = {
         (row.source_type, row.source_key): row
-        for row in ActNumber.objects.select_for_update()
+        for row in registry.select_for_update()
     }
     previous_numbers = {identity: row.number for identity, row in existing.items()}
     changed = []

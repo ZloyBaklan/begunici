@@ -18,7 +18,7 @@
                     <h5 class="card-title mb-3">Переводы животных</h5>
                     <div class="row align-items-end g-3">
                         <div class="col-md-3">
-                            <label for="transfer-date-filter" class="form-label">Дата перевода:</label>
+                            <label for="transfer-date-filter" class="form-label">Дата перемещения или перевода:</label>
                             <input type="date" id="transfer-date-filter" class="form-control">
                         </div>
                         <div class="col-md-3">
@@ -62,12 +62,13 @@
                         <table class="table table-striped table-hover">
                             <thead class="table-light">
                                 <tr>
-                                    <th width="10%">№ Акта</th>
-                                    <th width="16%">Дата перевода</th>
-                                    <th width="23%">Из овчарни</th>
-                                    <th width="23%">В овчарню</th>
-                                    <th width="14%">Количество переведенных животных</th>
-                                    <th width="14%">Действие</th>
+                                    <th>№ акта</th>
+                                    <th>Дата / период</th>
+                                    <th>Вид акта</th>
+                                    <th>Откуда</th>
+                                    <th>Куда</th>
+                                    <th>Голов</th>
+                                    <th>Действие</th>
                                 </tr>
                             </thead>
                             <tbody id="transfer-acts-list"></tbody>
@@ -98,5 +99,5 @@
 
 </style>
 
-<script type="module" src="{% static 'js/transfer_acts.js' %}?v=20261026-numbering-pager2"></script>
+<script type="module" src="{% static 'js/transfer_acts.js' %}?v=20261212-weekly"></script>
 {% endblock %}

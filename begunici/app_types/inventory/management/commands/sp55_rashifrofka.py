@@ -68,7 +68,8 @@ def detailed_content(content, snapshot):
         for row in range(16, sheet.max_row + 1)
     ):
         return None
-    if sheet["R16"].value != "Мясо" or str(sheet["G25"].value or "").strip() != "Итого":
+    total_label = sheet["A25"].value or sheet["G25"].value
+    if sheet["R16"].value != "Мясо" or str(total_label or "").strip() != "Итого":
         raise UnsafeVersion("Структура старой формы отличается от ожидаемой")
     if not isinstance(snapshot, dict) or snapshot.get("kind") != "sp55":
         raise UnsafeVersion("Нет исторических данных СП-55")

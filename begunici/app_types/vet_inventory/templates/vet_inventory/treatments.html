@@ -24,7 +24,7 @@
                 <tbody>{% for entry in entries %}<tr{% if entry.state == 'pending' %} class="table-warning"{% endif %}>
                     <td><span>{{ entry.snapshot.tag }}</span><small class="text-muted text-nowrap">{{ entry.snapshot.date|vet_date }}</small></td>
                     <td>{{ entry.snapshot.care }}{% if entry.snapshot.medication %}<small class="text-muted">{{ entry.snapshot.medication }}</small>{% endif %}</td>
-                    <td>{{ entry|vet_treatment_name }}<div class="mt-1">{{ entry|vet_treatment_quantity|vet_quantity }} {{ entry|vet_treatment_unit }}</div>{% if entry.manual %}<small class="text-muted">Уточнено вручную</small>{% endif %}</td>
+                    <td>{% if entry.projected_expense %}{% for line in entry.projected_expense %}<div>{{ line.name }}<div class="mt-1">{% if line.amount_exact %}≈ {% endif %}{{ line.amount|vet_quantity }} {{ line.unit }}</div></div>{% endfor %}{% else %}{{ entry|vet_treatment_name }}<div class="mt-1">{{ entry|vet_treatment_quantity|vet_quantity }} {{ entry|vet_treatment_unit }}</div>{% endif %}{% if entry.manual %}<small class="text-muted">Уточнено вручную</small>{% endif %}</td>
                     <td><span class="badge {% if entry.state == 'posted' %}bg-success{% elif entry.state == 'pending' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ entry.get_state_display }}</span></td>
                     <td><a class="btn btn-outline-primary btn-sm" href="{% url 'vet_inventory:treatment' entry.pk %}">{% if can_treat %}Проверить расход{% else %}Подробнее{% endif %}</a></td>
                 </tr>{% empty %}<tr><td colspan="5" class="text-center text-muted py-4">Обработок по выбранным условиям пока нет.</td></tr>{% endfor %}</tbody>

@@ -8,7 +8,7 @@
         <div class="col-md-4"><label class="form-label w-100">Название<input class="form-control" name="name" value="{{ form.name }}" maxlength="120" required placeholder="Без концентрации и фасовки"></label></div>
         <div class="col-md-4">
             <label class="form-label w-100">{% if legacy_concentration_unit %}Сохранённая концентрация{% else %}Концентрация{% endif %}
-                <span class="input-group"><input class="form-control" type="number" name="concentration" value="{{ form.concentration }}" min="0.000001" step="0.000001" {% if legacy_concentration_unit %}readonly{% else %}max="100"{% endif %}><span class="input-group-text">{{ legacy_concentration_unit|default:'%' }}</span></span>
+                <span class="input-group"><input class="form-control" type="number" name="concentration" value="{{ form.concentration }}" min="0.000001" step="0.000001" {% if not legacy_concentration_unit %}max="100"{% endif %}><span class="input-group-text">{{ legacy_concentration_unit|default:'%' }}</span></span>
             </label>
         </div>
         <div class="col-md-4">

@@ -14,6 +14,8 @@ from django.utils import timezone
 
 from begunici.app_types.veterinary.vet_models import WeightRecord
 
+from .excel_act_layout import center_numbered_heading, fit_code_captions, set_print_layout
+
 
 TEMPLATE_FILENAME = "ves_akt.xlsx"
 DATA_START_ROW = 18
@@ -343,7 +345,10 @@ def fill_split_date(sheet, day_cell, month_cell, year_cell, value):
 
 
 def update_print_area(sheet, last_row):
-    sheet.print_area = f"A1:AP{last_row}"
+    set_print_layout(
+        sheet, f"A1:AP{last_row}", header_rows="14:17",
+        single_page=last_row <= FOOTER_DATE_BASE_ROW,
+    )
 
 
 def fill_previous_weight_date_headers(sheet, previous_date):
@@ -384,7 +389,8 @@ def fill_weight_act_sheet(sheet, group, user=None):
     footer_date_row = FOOTER_DATE_BASE_ROW + extra_rows
     download_date = timezone.localdate()
 
-    sheet["W4"] = group.get("display_number", group["act_number"])
+    center_numbered_heading(sheet, "K4:AJ4", "K5:AJ5", "V4", "O5", group.get("display_number", group["act_number"]))
+    fit_code_captions(sheet, ("AM6", "AH6:AM6"), ("AM7", "AH7:AM7"), ("AM8", "AJ8:AM8"))
     fill_split_date(sheet, "AN7", "AO7", "AP7", group["weighing_date"])
     sheet["O12"] = get_responsible_person_for_user(user)
     fill_previous_weight_date_headers(sheet, group["previous_weight_date"])

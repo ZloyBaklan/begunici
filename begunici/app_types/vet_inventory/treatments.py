@@ -8,10 +8,23 @@ from begunici.app_types.inventory.validation import amount
 from .models import VetDocument, VetProduct, VetSettings, VetTreatment
 from .permissions import require_treat
 from .rules import estimate, estimate_product, is_shearing
-from .services import add_version, apply_movements, audit, normalize_lines, number, text, resolve_group_expenses
+from .services import add_version, apply_movements, audit, normalize_lines, number, text, resolve_group_expenses, reversal_lines
+from . import quantities as q
+from .unit_conversion import project_lines
 
 
 SHEARING_NO_EXPENSE = "Стрижка не требует расхода ветпрепаратов"
+
+
+def projected_expense(entry, conversions):
+    lines = entry.calculation.get("expense_lines") or []
+    if not lines and entry.product_id in conversions and entry.quantity is not None:
+        lines = [q.write({"product": entry.product_id, "name": entry.product.name,
+                          "unit": entry.product.get_unit_display(), "packages": "0"},
+                         "amount", q.fraction(entry.calculation.get("quantity_exact") or entry.quantity))]
+    if not any(row["product"] in conversions for row in lines):
+        return []
+    return project_lines(lines, conversions)
 
 
 def requires_stock(entry, source=None):
@@ -41,13 +54,43 @@ def undo_expense(entry, user, reason):
     if document and document.state == "posted":
         reversal = VetDocument.objects.create(kind="reversal", reversal_of=document,
             state="posted", created_by=user, posted_by=user, posted_at=timezone.now())
-        lines = document.versions.first().payload["lines"]
+        lines = reversal_lines(document)
         add_version(reversal, user, {"lines": lines, "note": reason, "treatment_id": entry.pk})
         apply_movements(reversal, lines, 1)
         document.state = "reversed"
         document.save(update_fields=["state"])
         audit(user, "Сторно расхода обработки", treatment=entry.pk, document=document.pk, reversal=reversal.pk, reason=reason, animal=entry.snapshot)
     entry.document = None
+
+
+def convert_pending(conversion):
+    entries = VetTreatment.objects.select_for_update().filter(
+        product=conversion.old, state="pending", document__isnull=True,
+    )
+    for entry in entries.iterator():
+        weight = entry.calculation.get("weight")
+        quantity = (conversion.quantity(entry.calculation.get("quantity_exact") or entry.quantity)
+                    if entry.quantity is not None else None)
+        calculation = {key: entry.calculation[key] for key in ("weight", "weight_source")
+                       if key in entry.calculation}
+        source = Veterinary.objects.select_related("veterinary_care").filter(pk=entry.source_id).first()
+        if source:
+            try:
+                _, expected, calculation = estimate_product(source, product_id=conversion.new.pk, weight=weight)
+            except ValidationError:
+                pass
+            else:
+                if entry.manual:
+                    calculation["expected_quantity"] = number(expected)
+        if quantity is not None:
+            q.write(calculation, "quantity", quantity)
+        if entry.manual:
+            calculation["mode_label"] = "Уточнено вручную"
+        entry.product = conversion.new
+        entry.quantity = q.displayed(quantity) if quantity is not None else None
+        entry.calculation = calculation
+        entry.revision += 1
+        entry.save(update_fields=["product", "quantity", "calculation", "revision"])
 
 
 def post_expense(entry, user, reason):
@@ -66,8 +109,13 @@ def post_expense(entry, user, reason):
         entry.product_id = lines[0]["product"] if len(lines) == 1 else None
         entry.quantity = Decimal(lines[0]["amount"]) if len(lines) == 1 else None
         entry.calculation.update(group_expenses=selection, expense_lines=lines)
-    lines = entry.calculation["expense_lines"] if selection else normalize_lines(
-        [{"product": entry.product_id, "amount": number(entry.quantity), "packages": "0"}], allow_empty=True)
+    if entry.calculation.get("quantity_exact") and not selection:
+        lines = [q.write({"product": entry.product_id, "name": entry.product.name,
+                          "unit": entry.product.get_unit_display(), "packages": "0"},
+                         "amount", q.read(entry.calculation, "quantity"))]
+    else:
+        lines = entry.calculation["expense_lines"] if selection else normalize_lines(
+            [{"product": entry.product_id, "amount": number(entry.quantity), "packages": "0"}], allow_empty=True)
     doc = VetDocument.objects.create(kind="treatment", date=entry.snapshot["date"], state="posted",
         created_by=user, posted_by=user, posted_at=timezone.now())
     add_version(doc, user, {"lines": lines, "note": reason, "treatment_id": entry.pk,
@@ -158,6 +206,8 @@ def adjust(user, pk, revision, product_id, quantity, reason, recalculate=False, 
         entry.product, entry.quantity = product, actual
         entry.manual = expected is None or actual != expected
         entry.calculation = {**calculation, "quantity": number(actual)}
+        if entry.manual:
+            entry.calculation.pop("quantity_exact", None)
         if expected is not None:
             entry.calculation["expected_quantity"] = number(expected)
         if entry.manual:

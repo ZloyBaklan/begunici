@@ -158,6 +158,8 @@ def fill_monthly_block(sheet, row_map, counts):
 
 
 def generate_monthly_breeding_act_workbook(year):
+    from .excel_act_layout import set_print_layout
+
     try:
         from openpyxl import load_workbook
     except ImportError as exc:
@@ -179,6 +181,7 @@ def generate_monthly_breeding_act_workbook(year):
     sheet.row_dimensions[8].height = 24
     fill_monthly_block(sheet, INSEMINATION_ROWS, counts["insemination"])
     fill_monthly_block(sheet, LAMBING_ROWS, counts["lambing"])
+    set_print_layout(sheet, f"A1:N{sheet.max_row}", single_page=True)
 
     output = BytesIO()
     workbook.save(output)

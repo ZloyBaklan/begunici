@@ -29,6 +29,7 @@ class VetProduct(models.Model):
     ])
     unit = models.CharField(max_length=8, choices=[("ml", "мл"), ("g", "г"), ("pcs", "шт."), ("dose", "доз"), ("l", "л"), ("kg", "кг")])
     package_size = models.DecimalField(max_digits=15, decimal_places=3, null=True, blank=True)
+    exact_package_size = models.TextField(blank=True, null=True, default="")
     active_substance = models.CharField(max_length=120, blank=True)
     concentration = models.DecimalField(max_digits=15, decimal_places=6, null=True, blank=True)
     concentration_unit = models.CharField(max_length=16, blank=True, choices=[
@@ -60,6 +61,7 @@ class VetNorm(models.Model):
     weight_step = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     conditions = models.JSONField(default=list)
     rate = models.DecimalField(max_digits=12, decimal_places=3, null=True)
+    exact_rate = models.TextField(blank=True, null=True, default="")
     bands = models.JSONField(default=list)
     revision = models.PositiveIntegerField(default=1)
 
@@ -135,6 +137,7 @@ class VetMovement(AppendOnly):
     product = models.ForeignKey(VetProduct, on_delete=models.PROTECT, related_name="movements")
     document = models.ForeignKey(VetDocument, on_delete=models.PROTECT, related_name="movements")
     amount = models.DecimalField(max_digits=15, decimal_places=3)
+    exact_amount = models.TextField(blank=True, null=True, default="")
     packages = models.DecimalField(max_digits=15, decimal_places=3, default=0)
     allocations = models.JSONField(default=list)
     created_at = models.DateTimeField(default=timezone.now)
@@ -150,6 +153,7 @@ class VetStockLot(models.Model):
     initial = models.DecimalField(max_digits=15, decimal_places=3)
     remaining = models.DecimalField(max_digits=15, decimal_places=3)
     packages = models.DecimalField(max_digits=15, decimal_places=3, default=0)
+    exact_quantities = models.JSONField(default=dict, blank=True, null=True)
 
     class Meta:
         ordering = ["pk"]

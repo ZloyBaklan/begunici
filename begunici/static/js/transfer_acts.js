@@ -2,6 +2,11 @@ import { apiRequest, formatDateToOutput } from "./utils.js";
 
 const pageSize = 10;
 let currentPage = 1;
+const actTypeNames = {
+    weekly: "За неделю",
+    separate: "Отдельное перемещение",
+    group: "Перевод в другую группу",
+};
 
 function getUrlParams() {
     return new URLSearchParams(window.location.search);
@@ -94,7 +99,7 @@ function displayTransferActs(data) {
     if (!data.length) {
         table.innerHTML = `
             <tr>
-                <td colspan="6" class="text-center py-4">
+                <td colspan="7" class="text-center py-4">
                     <p class="text-muted mb-0">Акты перевода не найдены.</p>
                 </td>
             </tr>
@@ -105,16 +110,23 @@ function displayTransferActs(data) {
     data.forEach((act) => {
         const row = document.createElement("tr");
         const transferDate = formatDateToOutput(act.transfer_date) || "Не указана";
+        const period = act.period_start && act.period_end
+            ? `${formatDateToOutput(act.period_start)} – ${formatDateToOutput(act.period_end)}`
+            : transferDate;
         const oldPlace = act.old_place || "-";
         const newPlace = act.new_place || "-";
         const animalCount = act.animal_count ?? "-";
+        const movements = act.movement_count > animalCount
+            ? `<small class="d-block text-muted">Перемещений: ${escapeHtml(act.movement_count)}</small>`
+            : "";
 
         row.innerHTML = `
             <td>${escapeHtml(act.act_number)}</td>
-            <td>${escapeHtml(transferDate)}</td>
+            <td>${escapeHtml(period)}</td>
+            <td>${escapeHtml(actTypeNames[act.kind] || "")}</td>
             <td>${escapeHtml(oldPlace)}</td>
             <td>${escapeHtml(newPlace)}</td>
-            <td>${escapeHtml(animalCount)}</td>
+            <td>${escapeHtml(animalCount)}${movements}</td>
             <td>
                 <button class="btn btn-outline-primary btn-sm"
                         onclick="downloadTransferActFromActs('${escapeHtml(act.act_id ?? act.act_number)}')">

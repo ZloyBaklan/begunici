@@ -390,6 +390,8 @@ async function toggleCarpetPlaceMoveCard() {
     }
 
     if (shouldShow) {
+        const separateAct = document.getElementById('carpet-move-separate-act');
+        if (separateAct) separateAct.checked = false;
         await populatePlaceSelect('carpet-move-place');
         updateCarpetMoveSelectedDisplay();
         await refreshCarpetMoveWarnings();
@@ -570,6 +572,7 @@ async function refreshVisibleBarnMap() {
 async function executeCarpetPlaceMove() {
     const placeId = document.getElementById('carpet-move-place')?.value;
     const selectedAnimals = getCarpetMoveSelectedAnimalsArray();
+    const separateAct = document.getElementById('carpet-move-separate-act');
 
     if (!selectedAnimals.length) {
         alert('Выберите животных для перемещения');
@@ -586,8 +589,10 @@ async function executeCarpetPlaceMove() {
 
     setCarpetMoveSubmitEnabled(false);
     try {
-        const data = await requestBulkPlaceMove(selectedAnimals, placeId, true, false);
+        const data = await requestBulkPlaceMove(selectedAnimals, placeId, true, false, Boolean(separateAct?.checked));
         renderCarpetMoveResult(data, `Перемещение завершено. Перемещено: ${data.moved_count || 0}`);
+        if (separateAct) separateAct.checked = false;
+        await downloadSavedTransferAct(data.act_download_url);
         carpetMoveSelectedAnimalKeys.clear();
         carpetMoveSelectedAnimalsData.clear();
         updateCarpetMoveSelectedDisplay();
@@ -1350,7 +1355,7 @@ async function showMoveAnimalsDialog() {
 
         const downloadActCheckbox = document.getElementById('download-transfer-act');
         if (downloadActCheckbox) {
-            downloadActCheckbox.checked = true;
+            downloadActCheckbox.checked = false;
         }
         
         // Показываем модальное окно
@@ -1376,36 +1381,26 @@ function getFilenameFromContentDisposition(contentDisposition) {
     return regularMatch ? regularMatch[1] : '';
 }
 
-async function downloadManualTransferAct(animals, oldPlaceId, newPlaceId) {
-    const response = await fetch('/animals/api/acts/transfer/manual/', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': getCSRFToken(),
-        },
-        body: JSON.stringify({
-            animals,
-            old_place_id: oldPlaceId,
-            new_place_id: newPlaceId,
-        }),
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(getApiErrorMessage(errorData, 'Ошибка скачивания акта перевода'));
+async function downloadSavedTransferAct(downloadUrl) {
+    if (!downloadUrl) return;
+    try {
+        const response = await fetch(downloadUrl);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        const filename = getFilenameFromContentDisposition(response.headers.get('Content-Disposition'))
+            || 'akt_perevoda.xlsx';
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+    } catch (error) {
+        console.error('Ошибка скачивания акта перемещения:', error);
+        alert('Животные перемещены. Акт сохранён, его можно скачать из списка актов перевода.');
     }
-
-    const blob = await response.blob();
-    const filename = getFilenameFromContentDisposition(response.headers.get('Content-Disposition'))
-        || 'akt_perevoda_bez_nomera.xlsx';
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
 }
 
 function openPlaceMapExportModal() {
@@ -1517,12 +1512,13 @@ async function performPlaceMapExport() {
     }
 }
 
-async function requestBulkPlaceMove(animals, destinationPlaceId, confirmGroupPlaceMove = false, previewOnly = false) {
+async function requestBulkPlaceMove(animals, destinationPlaceId, confirmGroupPlaceMove = false, previewOnly = false, separateAct = false) {
     const result = await apiRequest('/animals/api/bulk-place-move/', 'POST', {
         animals,
         place_id: parseInt(destinationPlaceId),
         confirm_group_place_move: confirmGroupPlaceMove,
         preview_only: previewOnly,
+        separate_act: separateAct,
     });
     if (!previewOnly && result.moved_count > 0) {
         document.dispatchEvent(new Event('barn-animals-moved'));
@@ -1645,7 +1641,7 @@ async function confirmPlaceImport() {
 async function moveSelectedAnimals() {
     const selectedCheckboxes = document.querySelectorAll('.animal-checkbox:checked');
     const destinationPlaceId = document.getElementById('destination-place').value;
-    const shouldDownloadTransferAct = Boolean(document.getElementById('download-transfer-act')?.checked);
+    const separateAct = Boolean(document.getElementById('download-transfer-act')?.checked);
     
     if (!destinationPlaceId) {
         alert('Выберите место назначения');
@@ -1670,15 +1666,10 @@ async function moveSelectedAnimals() {
         return;
     }
 
-    if (shouldDownloadTransferAct && oldPlaceIds.length !== 1) {
-        alert('Не удалось определить исходный отсек для акта перемещения.');
-        return;
-    }
-
     try {
         let moveResult;
         try {
-            moveResult = await requestBulkPlaceMove(selectedAnimalsForAct, destinationPlaceId, false);
+            moveResult = await requestBulkPlaceMove(selectedAnimalsForAct, destinationPlaceId, false, false, separateAct);
         } catch (error) {
             if (error?.data?.requires_confirmation) {
                 const warnings = error.data.warnings || [];
@@ -1688,7 +1679,7 @@ async function moveSelectedAnimals() {
                 if (!confirm(`${warningText}\n\nПродолжить перемещение этих животных?`)) {
                     return;
                 }
-                moveResult = await requestBulkPlaceMove(selectedAnimalsForAct, destinationPlaceId, true);
+                moveResult = await requestBulkPlaceMove(selectedAnimalsForAct, destinationPlaceId, true, false, separateAct);
             } else {
                 throw error;
             }
@@ -1696,14 +1687,7 @@ async function moveSelectedAnimals() {
 
         const movedCount = moveResult?.moved_count || 0;
 
-        if (shouldDownloadTransferAct && movedCount > 0) {
-            try {
-                await downloadManualTransferAct(selectedAnimalsForAct, oldPlaceIds[0], destinationPlaceId);
-            } catch (downloadError) {
-                console.error('Ошибка скачивания акта перемещения:', downloadError);
-                alert(`Животные перемещены, но акт не скачался: ${downloadError.message || 'неизвестная ошибка'}`);
-            }
-        }
+        await downloadSavedTransferAct(moveResult?.act_download_url);
         
         const warningText = (moveResult?.warnings || []).length
             ? `\n\nПредупреждения:\n${moveResult.warnings.join('\n')}`

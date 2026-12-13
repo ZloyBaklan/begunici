@@ -16,6 +16,7 @@ from django.utils.html import escape
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from collections import defaultdict
 from functools import wraps
+from uuid import uuid4
 from dateutil.relativedelta import relativedelta
 from datetime import datetime
 from rest_framework import filters
@@ -39,6 +40,7 @@ from .models import (
     LambingGroup,
     LambingGroupFatherHistory,
     AnimalBase,
+    AnimalGroupTransfer,
     AnimalNoteHistory,
     SheepBodyConditionRecord,
     TemporaryTag,
@@ -101,7 +103,7 @@ from .archive_acts import (
     find_animal as find_archive_act_animal,
     get_archive_act_template_config,
 )
-from .transfer_acts import get_transfer_acts_page, manual_transfer_act_response, transfer_act_response
+from .transfer_acts import get_transfer_acts_page, transfer_act_response
 from .monthly_breeding_acts import monthly_breeding_act_response
 from .age_utils import (
     age_months_for_export, filter_queryset_by_age, format_age, get_age_delta,
@@ -384,6 +386,9 @@ def _convert_between_ewe_and_ram(source_animal, target_model, target_animal_type
         if old_status != status_obj:
             StatusHistory.objects.create(tag=tag, old_status=old_status, new_status=status_obj)
 
+        AnimalGroupTransfer.objects.create(
+            tag=tag, from_type=source_animal.get_animal_type(), to_type=target_animal_type,
+        )
         source_animal.delete()
 
     return target_animal, deleted_info
@@ -3465,7 +3470,7 @@ class LambingViewSet(viewsets.ModelViewSet):
             mother = lambing.get_mother()
             if mother and lambing.get_mother_type() == "Ярка":
                 # Преобразуем ярку в овцематку (окоты переносятся автоматически в методе to_sheep)
-                sheep = mother.to_sheep()
+                sheep = mother.to_sheep(transfer_date=actual_date)
                 
                 # Обновляем переменную mother для дальнейшего использования
                 mother = sheep
@@ -5610,270 +5615,57 @@ class ArchiveViewSet(ListModelMixin, GenericViewSet):
     ordering_fields = ["birth_date", "tag__tag_number"]
     pagination_class = PaginationSetting  # Возвращаем пагинацию по 10 записей
 
-    def _build_archive_act_rows(self, animals_list):
-        """Группирует архивные животные в строки актов для страницы актов выбытия."""
-        from .act_numbering import act_sort_key, archive_number, archive_source
-        from .age_utils import as_local_date
-        rows_by_key = {}
+    def _get_archive_list(self):
+        from .archive_act_list import ArchiveActList
 
-        for animal in animals_list:
-            tag = getattr(animal, "tag", None)
-            if not tag:
-                continue
-
-            archive_act = tag.archive_acts.order_by("-updated_at", "-id").first()
-            group_key = str(archive_act.act_group_key) if archive_act and archive_act.act_group_key else ""
-            row_key = group_key or f"{animal.get_animal_type()}::{tag.tag_number}"
-
-            if row_key in rows_by_key:
-                continue
-
-            group_animals = [animal]
-            if group_key:
-                group_animals = []
-                group_acts = (
-                    ArchiveAct.objects.filter(act_group_key=archive_act.act_group_key)
-                    .select_related("tag")
-                    .order_by("id")
-                )
-                for group_act in group_acts:
-                    group_tag_number = group_act.tag.tag_number if group_act.tag else ""
-                    group_animal = find_archive_act_animal(group_act.animal_type, group_tag_number)
-                    if group_animal and getattr(group_animal, "is_archived", False):
-                        group_animals.append(group_animal)
-
-                if not group_animals:
-                    group_animals = [animal]
-
-            first_animal = group_animals[0]
-            first_tag = first_animal.tag
-            first_status = first_animal.animal_status
-            tag_items = []
-            for group_animal in group_animals:
-                group_tag = group_animal.tag
-                if not group_tag:
-                    continue
-                tag_items.append(
-                    {
-                        "animal_type": group_animal.get_animal_type(),
-                        "tag_number": group_tag.tag_number,
-                        "display_name": (
-                            group_animal.get_display_name()
-                            if hasattr(group_animal, "get_display_name")
-                            else group_tag.tag_number
-                        ),
-                    }
-                )
-
-            archived_date = ArchiveAnimalSerializer._get_archive_date_from_act(
-                first_tag, first_status.status_type if first_status else None,
-            )
-            rows_by_key[row_key] = {
-                "act_number": archive_number(archive_act, first_animal),
-                "act_date": archive_source(archive_act).date if archive_act else as_local_date(archived_date),
-                "tag_number": first_tag.tag_number if first_tag else "",
-                "animal_type": first_animal.get_animal_type(),
-                "display_name": ", ".join(item["display_name"] for item in tag_items) or (first_tag.tag_number if first_tag else ""),
-                "group_animals": tag_items,
-                "status": first_status.status_type if first_status else "Нет данных",
-                "status_color": first_status.color if first_status else "#FFFFFF",
-                "archived_date": archived_date,
-                "can_download_act": bool(
-                    get_archive_act_template_config(first_status.status_type if first_status else "")
-                ),
-            }
-
-        return sorted(
-            rows_by_key.values(),
-            key=lambda row: act_sort_key(row["act_number"], row["act_date"]),
-            reverse=True,
-        )
-
-    def get_queryset(self):
-        """
-        Получаем архив всех животных, объединяя модели Maker, Sheep, Ewe и Ram.
-        Сортируем по дате архивирования (самые свежие первыми).
-        """
-        from django.db.models import Q
-        from begunici.app_types.veterinary.vet_models import StatusHistory
-        
-        animal_type = self.request.query_params.get("type", None)
-        search = self.request.query_params.get('search', '').strip()
-        status_filter = self.request.query_params.get('animal_status', None)
-        place_filter = self.request.query_params.get('place', None)
-        archive_date_from = self.request.query_params.get('archive_date_from', None)
-        archive_date_to = self.request.query_params.get('archive_date_to', None)
-        mother_tag_filter = self.request.query_params.get('mother_tag', '').strip()
-
-        # Создаем варианты поиска в разных регистрах если есть поиск
-        search_filter = Q()
+        params = self.request.query_params
+        animal_type = params.get("type")
+        search = params.get("search", "").strip()
+        status_filter = params.get("animal_status")
+        place_filter = params.get("place")
+        mother_tag_filter = params.get("mother_tag", "").strip()
+        filters = Q()
         if search:
-            search_filter = (
+            filters &= (
                 _build_case_variants_filter("tag__tag_number", search)
                 | _build_case_variants_filter("animal_status__status_type", search)
                 | _build_icontains_multi_filter("rshn_tag", search)
                 | _build_case_variants_filter("place__sheepfold", search)
             )
+        if status_filter:
+            filters &= Q(animal_status_id=status_filter)
+        if place_filter:
+            filters &= Q(place_id=place_filter)
+        if mother_tag_filter:
+            filters &= _build_case_variants_filter("mother", mother_tag_filter)
 
-        def apply_filters(queryset):
-            """Применяем фильтры к queryset"""
-            if search:
-                queryset = queryset.filter(search_filter)
-            if status_filter:
-                queryset = queryset.filter(animal_status_id=status_filter)
-            if place_filter:
-                queryset = queryset.filter(place_id=place_filter)
-            if mother_tag_filter:
-                queryset = queryset.filter(_build_case_variants_filter('mother', mother_tag_filter))
-            return queryset
-
-        def sort_by_archive_date(animals_list):
-            """Сортируем список животных по дате архивирования и фильтруем по диапазону дат"""
-            from datetime import datetime, date
-            
-            def get_archive_date(animal):
-                try:
-                    archive_act = (
-                        animal.tag.archive_acts.order_by("-updated_at", "-id").first()
-                        if getattr(animal, "tag", None)
-                        else None
-                    )
-                    if archive_act and archive_act.status_date:
-                        return archive_act.status_date
-
-                    # Fallback для старых архивных животных без ArchiveAct.
-                    status_history = StatusHistory.objects.filter(
-                        tag=animal.tag,
-                        new_status=animal.animal_status,
-                    ).order_by('-change_date', '-id').first()
-                    if status_history and status_history.change_date:
-                        return (
-                            status_history.change_date.date()
-                            if hasattr(status_history.change_date, "date")
-                            else status_history.change_date
-                        )
-
-                    return animal.birth_date or date.min
-                except Exception as e:
-                    # В случае ошибки используем минимальную дату
-                    print(f"Ошибка сортировки для {animal.tag.tag_number}: {e}")
-                    return date.min
-            
-            # Фильтруем по диапазону дат архивирования
-            if archive_date_from or archive_date_to:
-                filtered_animals = []
-                
-                for animal in animals_list:
-                    archive_date = get_archive_date(animal)
-                    
-                    # Преобразуем datetime в date для сравнения
-                    if hasattr(archive_date, 'date'):
-                        archive_date = archive_date.date()
-                    elif isinstance(archive_date, datetime):
-                        archive_date = archive_date.date()
-                    
-                    # Проверяем диапазон дат
-                    date_matches = True
-                    
-                    if archive_date_from:
-                        try:
-                            from_date = datetime.strptime(archive_date_from, '%Y-%m-%d').date()
-                            if archive_date < from_date:
-                                date_matches = False
-                        except ValueError:
-                            pass  # Игнорируем неверный формат даты
-                    
-                    if archive_date_to and date_matches:
-                        try:
-                            to_date = datetime.strptime(archive_date_to, '%Y-%m-%d').date()
-                            if archive_date > to_date:
-                                date_matches = False
-                        except ValueError:
-                            pass  # Игнорируем неверный формат даты
-                    
-                    if date_matches:
-                        filtered_animals.append(animal)
-                
-                animals_list = filtered_animals
-            
-            # Сортируем по дате архивирования (новые первыми)
-            try:
-                animals_list.sort(key=get_archive_date, reverse=True)
-            except Exception as e:
-                print(f"Ошибка при сортировке: {e}")
-                # Fallback - сортируем по ID
-                animals_list.sort(key=lambda x: x.id, reverse=True)
-            
-            return animals_list
-
-        if animal_type == "Maker":
-            queryset = Maker.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            queryset = apply_filters(queryset)
-            # Для конкретного типа тоже применяем сортировку по дате архивирования
-            animals_list = list(queryset)
-            return sort_by_archive_date(animals_list)
-        elif animal_type == "Sheep":
-            queryset = Sheep.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            queryset = apply_filters(queryset)
-            animals_list = list(queryset)
-            return sort_by_archive_date(animals_list)
-        elif animal_type == "Ewe":
-            queryset = Ewe.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            queryset = apply_filters(queryset)
-            animals_list = list(queryset)
-            return sort_by_archive_date(animals_list)
-        elif animal_type == "Ram":
-            queryset = Ram.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            queryset = apply_filters(queryset)
-            animals_list = list(queryset)
-            return sort_by_archive_date(animals_list)
-        elif animal_type == "Lamb":
-            # Отдельный архив ягнят:
-            # - только ярки/баранчики
-            # - без отбивки
-            # - младше 100 дней
-            # - независимо от архивных животных
-            lamb_cutoff_date = timezone.localdate() - timedelta(days=100)
-            archive_status_names = ARCHIVE_STATUS_NAMES
-
-            ewes_qs = Ewe.objects.filter(
-                animal_status__status_type__in=archive_status_names,
+        models_by_type = {"Maker": Maker, "Sheep": Sheep, "Ewe": Ewe, "Ram": Ram}
+        if animal_type == "Lamb":
+            models = (Ewe, Ram)
+            filters &= Q(
+                animal_status__status_type__in=ARCHIVE_STATUS_NAMES,
                 date_otbivka__isnull=True,
                 birth_date__isnull=False,
-                birth_date__gt=lamb_cutoff_date,
-            ).select_related('tag', 'animal_status', 'place')
-            rams_qs = Ram.objects.filter(
-                animal_status__status_type__in=archive_status_names,
-                date_otbivka__isnull=True,
-                birth_date__isnull=False,
-                birth_date__gt=lamb_cutoff_date,
-            ).select_related('tag', 'animal_status', 'place')
-
-            ewes_qs = apply_filters(ewes_qs)
-            rams_qs = apply_filters(rams_qs)
-
-            lambs = list(ewes_qs) + list(rams_qs)
-            return sort_by_archive_date(lambs)
+                birth_date__gt=timezone.localdate() - timedelta(days=100),
+            )
         else:
-            # Для общего архива объединяем все типы животных
-            makers_qs = Maker.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            sheep_qs = Sheep.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            ewes_qs = Ewe.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            rams_qs = Ram.objects.filter(is_archived=True).select_related('tag', 'animal_status', 'place')
-            
-            # Применяем фильтры к каждому queryset
-            makers_qs = apply_filters(makers_qs)
-            sheep_qs = apply_filters(sheep_qs)
-            ewes_qs = apply_filters(ewes_qs)
-            rams_qs = apply_filters(rams_qs)
-            
-            # Объединяем все QuerySet'ы в список
-            all_animals = list(makers_qs) + list(sheep_qs) + list(ewes_qs) + list(rams_qs)
-            
-            # Сортируем по дате архивирования
-            all_animals = sort_by_archive_date(all_animals)
-            
-            return all_animals
+            model = models_by_type.get(animal_type)
+            models = (model,) if model else models_by_type.values()
+            filters &= Q(is_archived=True)
+
+        animals = [
+            animal
+            for model in models
+            for animal in model.objects.filter(filters).select_related("tag", "animal_status", "place")
+        ]
+        return ArchiveActList(
+            animals,
+            date_from=params.get("archive_date_from"),
+            date_to=params.get("archive_date_to"),
+        )
+
+    def get_queryset(self):
+        return self._get_archive_list().animals
 
     def list(self, request, *args, **kwargs):
         """
@@ -7124,6 +6916,7 @@ def journals_menu(request):
 def journal_progeny(request):
     month, year, month_from, month_to = _get_month_year_filters(request)
     mother_tag_search = request.GET.get("mother_tag", "").strip()
+    lamb_tag_search = request.GET.get("lamb_tag", "").strip()
     abortion_only = _parse_checkbox_param(request.GET.get("abortion_only"))
     all_dead_only = _parse_checkbox_param(request.GET.get("all_dead_only"))
     has_dead_only = _parse_checkbox_param(request.GET.get("has_dead_only"))
@@ -7212,6 +7005,20 @@ def journal_progeny(request):
         ]
 
     children_map = _build_lambing_children_map(lambings)
+    lamb_tag_terms = tuple(term.casefold() for term in _split_multi_search_terms(lamb_tag_search))
+    if lamb_tag_terms:
+        # Match the lambing, keeping all its children in the row and its totals.
+        matching_keys = set()
+        for key, children in children_map.items():
+            for child in (*children["ewes"], *children["rams"]):
+                tag_number = child.tag.tag_number.casefold() if child.tag else ""
+                rshn_tag = (child.rshn_tag or "").casefold()
+                if any(term in tag_number or term in rshn_tag for term in lamb_tag_terms):
+                    matching_keys.add(key)
+                    break
+        lambings = [lambing for lambing in lambings if (
+            lambing.actual_lambing_date, _get_lambing_mother_key(lambing)
+        ) in matching_keys]
     if barren_only:
         lambings = [
             lambing
@@ -7420,6 +7227,7 @@ def journal_progeny(request):
         "selected_month_from": month_from,
         "selected_month_to": month_to,
         "selected_mother_tag": mother_tag_search,
+        "selected_lamb_tag": lamb_tag_search,
         "selected_abortion_only": abortion_only,
         "selected_all_dead_only": all_dead_only,
         "selected_has_dead_only": has_dead_only,
@@ -11605,6 +11413,12 @@ def archive_act_preview(request):
     """Возвращает автозаполняемые поля акта для выбранных животных."""
     selected_animals = request.data.get("animals", [])
     status_name = (request.data.get("status_name") or "").strip()
+    status_date = None
+    if request.data.get("status_date"):
+        try:
+            status_date = _parse_iso_date(str(request.data["status_date"]), "дату выбытия")
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     if not isinstance(selected_animals, list):
         return Response(
@@ -11637,7 +11451,7 @@ def archive_act_preview(request):
             errors.append(f"Животное {tag_number} не найдено")
             continue
 
-        results.append(build_archive_act_preview_item(animal, status_name))
+        results.append(build_archive_act_preview_item(animal, status_name, status_date))
 
     return Response(
         {
@@ -11654,7 +11468,7 @@ def archive_acts_api(request):
     """Возвращает список актов выбытия с учетом общих актов."""
     viewset = ArchiveViewSet()
     viewset.request = request
-    archive_rows = viewset._build_archive_act_rows(list(viewset.get_queryset()))
+    archive_rows = viewset._get_archive_list().act_rows()
 
     paginator = PaginationSetting()
     page = paginator.paginate_queryset(archive_rows, request)
@@ -11711,7 +11525,7 @@ def transfer_acts_api(request):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def transfer_act_download(request, act_number):
-    """Скачивает акт перевода по автоматически рассчитанному номеру."""
+    """Скачивает сохраненный акт по постоянному идентификатору."""
     response = transfer_act_response(act_number, user=request.user)
     if response is None:
         return Response(
@@ -11822,38 +11636,6 @@ def rejection_act_download(request, act_number):
     if response is None:
         return Response({"error": "Акт выбраковки не найден"}, status=status.HTTP_404_NOT_FOUND)
     return response
-
-
-@api_view(["POST"])
-@permission_classes([AllowAny])
-def manual_transfer_act_download(request):
-    """Скачивает акт перевода для только что выбранных животных без номера акта."""
-    try:
-        animals = request.data.get("animals") or []
-        old_place_id = request.data.get("old_place_id")
-        new_place_id = request.data.get("new_place_id")
-
-        if not animals:
-            return Response(
-                {"error": "Не переданы животные для акта перевода"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if not old_place_id or not new_place_id:
-            return Response(
-                {"error": "Не передано место отправления или назначения"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        return manual_transfer_act_response(
-            animals,
-            old_place_id,
-            new_place_id,
-            user=request.user,
-        )
-    except ValueError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-    except FileNotFoundError as exc:
-        return Response({"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(["GET"])
@@ -13290,6 +13072,7 @@ def bulk_place_move(request):
     place_id = request.data.get('place_id')
     confirm_group_place_move = bool(request.data.get('confirm_group_place_move'))
     preview_only = bool(request.data.get('preview_only'))
+    separate_act = _is_truthy_filter_value(request.data.get("separate_act"))
 
     if not place_id:
         return Response({'error': 'Выберите место назначения'}, status=status.HTTP_400_BAD_REQUEST)
@@ -13367,6 +13150,8 @@ def bulk_place_move(request):
 
     moved_count = 0
     moved_tags = []
+    act_key = uuid4() if separate_act else None
+    moved_at = timezone.now()
     with transaction.atomic():
         for animal in resolved_animals:
             if animal.place_id == target_place.id:
@@ -13379,6 +13164,8 @@ def bulk_place_move(request):
                 tag=animal.tag,
                 old_place=old_place,
                 new_place=target_place,
+                created_at=moved_at,
+                separate_act_key=act_key,
             )
             moved_count += 1
             moved_tags.append(animal.tag.tag_number if animal.tag else '-')
@@ -13413,6 +13200,10 @@ def bulk_place_move(request):
         'success': True,
         'moved_count': moved_count,
         'warnings': warnings,
+        'act_download_url': (
+            reverse("animals:transfer-act-download", kwargs={"act_number": f"separate-{act_key}"})
+            if moved_count and act_key else None
+        ),
     })
 
 

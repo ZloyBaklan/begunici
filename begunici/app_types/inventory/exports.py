@@ -18,6 +18,8 @@ from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.pagebreak import ColBreak, RowBreak
 from openpyxl.utils import get_column_letter
 
+from begunici.app_types.animals.excel_act_layout import fit_code_captions, write_text_block
+
 from .models import Product
 
 
@@ -291,12 +293,20 @@ def _sp55_template_header(sheet, reference):
 
 def _sp55_finish_print(workbook, reference_workbook, total_row):
     sheet = workbook.worksheets[0]
+    changed = fit_code_captions(sheet, ("AB5", "Z5:AC5"), ("AB6", "Z6:AC6"), ("AB7", "Z7:AC7"))
+    for row in range(total_row, total_row + 3):
+        label = sheet[f"G{row}"].value
+        if label:
+            write_text_block(sheet, f"A{row}:G{row}", label, f"G{row}", alignment=Alignment(
+                horizontal="right", vertical="center", indent=1,
+            ))
+            changed = True
     height = sum(sheet.row_dimensions[row].height or sheet.sheet_format.defaultRowHeight or 15
                  for row in range(1, total_row + 9))
     # A short act must not send just its final date/signature to the next page.
     # Long acts retain vertical pagination instead of shrinking to tiny text.
-    compact = total_row <= 32 and height <= 600
-    changed = _print_settings(sheet, f"A1:AF{total_row + 8}", fit_height=int(compact))
+    compact = total_row <= 32 and height <= 650
+    changed |= _print_settings(sheet, f"A1:AF{total_row + 8}", fit_height=int(compact))
     if len(workbook.worksheets) > 1:
         reverse, reference = workbook.worksheets[1], reference_workbook.worksheets[1]
         changed |= _print_settings(reverse, "A1:X22", fit_height=1)
@@ -322,6 +332,9 @@ def _sp55_finish_print(workbook, reference_workbook, total_row):
     for appendix in workbook.worksheets[2:]:
         if appendix.title in {"Животные", "Выход продукции", "Брак — не поступает"}:
             changed |= _print_settings(appendix, appendix.dimensions)
+            if appendix.title != "Животные" and appendix.max_row == 1 and appendix.sheet_state != "hidden":
+                appendix.sheet_state = "hidden"
+                changed = True
     return changed
 
 
@@ -332,7 +345,7 @@ def format_slaughter_workbook(workbook):
             or not str(sheet["K3"].value or "").startswith("УЧЕТНЫЙ ЛИСТ №")):
         return False
     total_row = next((row for row in range(25, sheet.max_row + 1)
-                      if str(sheet.cell(row, 7).value or "").strip() == "Итого"), None)
+                      if any(str(sheet.cell(row, col).value or "").strip() == "Итого" for col in (1, 7))), None)
     if total_row is None:
         return False
     reference_workbook = load_workbook(Path(settings.BASE_DIR) /

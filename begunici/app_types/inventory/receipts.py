@@ -94,15 +94,16 @@ def prepare_receipt(user, tag_ids, *, kind, document_id=None, expected_revision=
             snapshot=source["snapshot"], receipt=document,
         )
         snapshot = source["snapshot"]
+        live_weight = snapshot.get("live_weight")
         document.payload["animals"][str(case.pk)] = {
-            "weight": snapshot.get("live_weight") or snapshot.get("last_weight") or "",
+            "weight": live_weight if live_weight is not None else "",
             "carcass_weight": snapshot.get("carcass_weight") or "",
             "fatness": snapshot.get("fatness", ""), "comment": snapshot.get("vet_comment", ""),
         }
         if kind == "sp54":
             document.payload["outputs"].append({
                 "animal_id": case.pk, "product": "live", "quantity": 1,
-                "weight": snapshot.get("live_weight") or "", "rejected": False, "reason": "",
+                "weight": live_weight if live_weight is not None else "", "rejected": False, "reason": "",
             })
         elif snapshot.get("carcass_weight"):
             document.payload["outputs"].append({

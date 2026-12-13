@@ -191,6 +191,15 @@ class LambingCalendar {
         const type = this.eventColors[eventType] ? eventType : 'notes';
         return `var(--cal-${type.replaceAll('_', '-')}, ${this.eventColors[type]})`;
     }
+
+    splitWeighings(weighings) {
+        const pending = [];
+        const completed = [];
+        for (const weighing of weighings || []) {
+            (weighing.is_completed ? completed : pending).push(weighing);
+        }
+        return { pending, completed };
+    }
     
     renderCalendar() {
         const year = this.currentDate.getFullYear();
@@ -252,7 +261,7 @@ class LambingCalendar {
                     const hasNotes = this.notesData[currentDateStr];
                     const hasVet = this.vetData[currentDateStr];
                     const hasWeighing = this.weighingData && this.weighingData[currentDateStr];
-                    const hasOnlyCompletedWeighings = hasWeighing && hasWeighing.length > 0 && hasWeighing.every(item => item.is_completed);
+                    const { pending, completed } = this.splitWeighings(hasWeighing);
                     const hasShearing = this.isShearingDate(month, date);
                     const shearingReminders = (hasVet && hasVet.shearing_reminders) || [];
                     const ramRemovalReminders = (this.ramRemovalData && this.ramRemovalData[currentDateStr]) || [];
@@ -265,7 +274,8 @@ class LambingCalendar {
                     if (hasVet && hasVet.vet_treatments && hasVet.vet_treatments.length > 0) eventTypes.push('vet_treatments');
                     if (hasVet && hasVet.vet_expiring && hasVet.vet_expiring.length > 0) eventTypes.push('vet_expiring');
                     if (hasVet && hasVet.shearing_treatments && hasVet.shearing_treatments.length > 0) eventTypes.push('shearing_treatments');
-                    if (hasWeighing) eventTypes.push(hasOnlyCompletedWeighings ? 'weighing_completed' : 'weighing');
+                    if (pending.length) eventTypes.push('weighing');
+                    if (completed.length) eventTypes.push('weighing_completed');
                     if (hasShearing) eventTypes.push('shearing');
                     if (hasRamRemoval) eventTypes.push('ram_removal');
                     
@@ -275,7 +285,10 @@ class LambingCalendar {
                     if (hasVet && hasVet.vet_treatments) totalCount += hasVet.vet_treatments.length;
                     if (hasVet && hasVet.vet_expiring) totalCount += hasVet.vet_expiring.length;
                     if (hasVet && hasVet.shearing_treatments) totalCount += hasVet.shearing_treatments.length;
-                    if (hasWeighing) totalCount += hasWeighing.length;
+                    totalCount += pending.length + completed.length;
+                    if (pending.length || completed.length) {
+                        cell.title = `Взвешивания: не выполнено ${pending.length}, выполнено ${completed.length}`;
+                    }
                     if (hasShearing) totalCount += shearingReminders.length || 1;
                     totalCount += ramRemovalReminders.length;
                     
@@ -284,8 +297,7 @@ class LambingCalendar {
                         cell.classList.add('has-multiple-events');
                         
                         // Создаем градиент в зависимости от количества типов событий
-                        let gradientColors = [];
-                        let gradientPercentages = [];
+                        const gradientColors = [];
                         
                         const partSize = 100 / eventTypes.length;
                         
@@ -390,7 +402,7 @@ class LambingCalendar {
         let content = '';
 
         if (ramRemovalReminders.length > 0) {
-            content += '<h6 style="color: #6b563d;">Напоминание о снятии барана:</h6>';
+            content += this.renderEventHeading('Напоминание о снятии барана', 'ram_removal', ramRemovalReminders.length);
             content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
             ramRemovalReminders.forEach(reminder => {
                 content += `
@@ -407,13 +419,13 @@ class LambingCalendar {
         }
 
         if (hasShearing) {
+            const animals = (vetData && vetData.shearing_reminders) || [];
+            content += this.renderEventHeading('Напоминание о стрижке', 'shearing', animals.length || 1);
             content += `
-                <h6 style="color: #9b5cf6;">Напоминание:</h6>
                 <div class="list-group mb-3">
                     <div class="list-group-item">Произвести стрижку</div>
                 </div>
             `;
-            const animals = (vetData && vetData.shearing_reminders) || [];
             if (animals.length > 0) {
                 content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
                 animals.forEach(animal => {
@@ -435,7 +447,7 @@ class LambingCalendar {
         
         // Показываем роды
         if (lambings && lambings.length > 0) {
-            content += '<h6 class="text-danger">Ожидаемые роды:</h6>';
+            content += this.renderEventHeading('Ожидаемые роды', 'lambing', lambings.length);
             content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
             
             lambings.forEach(lambing => {
@@ -477,7 +489,7 @@ class LambingCalendar {
 
         // Показываем выполненную стрижку отдельно от обычных ветобработок
         if (vetData && vetData.shearing_treatments && vetData.shearing_treatments.length > 0) {
-            content += '<h6 style="color: #3b1d6d;">Стрижка:</h6>';
+            content += this.renderEventHeading('Стрижка', 'shearing_treatments', vetData.shearing_treatments.length);
             content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
 
             vetData.shearing_treatments.forEach(vet => {
@@ -505,7 +517,7 @@ class LambingCalendar {
         
         // Показываем ветобработки
         if (vetData && vetData.vet_treatments && vetData.vet_treatments.length > 0) {
-            content += '<h6 style="color: #ff9800;">Ветобработки:</h6>';
+            content += this.renderEventHeading('Ветобработки', 'vet_treatments', vetData.vet_treatments.length);
             content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
             
             vetData.vet_treatments.forEach(vet => {
@@ -534,7 +546,9 @@ class LambingCalendar {
         
         // Показываем истекающие ветобработки
         if (vetData && vetData.vet_expiring && vetData.vet_expiring.length > 0) {
-            content += '<h6 style="color: #ffeb3b;">Окончание срока действия ветобработки:</h6>';
+            content += this.renderEventHeading(
+                'Окончание срока действия ветобработки', 'vet_expiring', vetData.vet_expiring.length
+            );
             content += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
             
             vetData.vet_expiring.forEach(vet => {
@@ -562,7 +576,7 @@ class LambingCalendar {
         
         // Показываем заметки
         if (notes && notes.length > 0) {
-            content += '<h6 class="text-success">Заметки:</h6>';
+            content += this.renderEventHeading('Заметки', 'notes', notes.length);
             content += '<div class="list-group mb-3">';
             
             notes.forEach(note => {
@@ -576,56 +590,9 @@ class LambingCalendar {
             content += '</div>';
         }
         
-        // Показываем взвешивания
-        if (weighingData && weighingData.length > 0) {
-            // Группируем по типу взвешивания
-            const primaryWeighings = weighingData.filter(w => w.weighing_type === 'primary');
-            const secondaryWeighings = weighingData.filter(w => w.weighing_type === 'secondary');
-            const finalWeighings = weighingData.filter(w => w.weighing_type === 'final');
-
-            const renderWeighingList = (title, color, animals) => {
-                if (animals.length === 0) {
-                    return '';
-                }
-
-                const animalWord = animals.length === 1 ? 'животное' : 'животных';
-                let html = `<h6 style="color: ${color};">${title}: ${animals.length} ${animalWord}</h6>`;
-                html += '<div class="list-group mb-3" style="max-height: 300px; overflow-y: auto;">';
-
-                animals.forEach(animal => {
-                    const plannedDate = animal.original_weighing_date
-                        ? new Date(animal.original_weighing_date).toLocaleDateString('ru-RU')
-                        : 'Не указана';
-                    const completedHtml = animal.is_completed
-                        ? `<br><strong style="color: #003f8c;">Выполнено:</strong> ${animal.completed_date_display}: ${animal.completed_weight} кг`
-                        : '';
-
-                    html += `
-                        <div class="list-group-item">
-                            <div class="d-flex w-100 justify-content-between">
-                                <h6 class="mb-1">
-                                    <a href="${animal.url}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">
-                                        ${animal.display_name}
-                                    </a>
-                                </h6>
-                            </div>
-                            <small>
-                                Дата рождения: ${new Date(animal.birth_date).toLocaleDateString('ru-RU')}
-                                <br>Плановая дата: ${plannedDate}
-                                ${completedHtml}
-                            </small>
-                        </div>
-                    `;
-                });
-
-                html += '</div>';
-                return html;
-            };
-
-            content += renderWeighingList('Первичное взвешивание', '#007bff', primaryWeighings);
-            content += renderWeighingList('Вторичное взвешивание', '#0056b3', secondaryWeighings);
-            content += renderWeighingList('Заключительное взвешивание', '#0d6efd', finalWeighings);
-        }
+        const { pending, completed } = this.splitWeighings(weighingData);
+        content += this.renderWeighingSection('Невыполненные взвешивания', 'weighing', pending);
+        content += this.renderWeighingSection('Выполненные взвешивания', 'weighing_completed', completed);
         
         if (!content) {
             content = '<p>Нет событий на эту дату.</p>';
@@ -642,6 +609,56 @@ class LambingCalendar {
         
         modalBody.innerHTML = content;
         modal.show();
+    }
+
+    renderEventHeading(title, eventType, count) {
+        return `
+            <h6 class="calendar-event-heading">
+                <span class="legend-color flex-shrink-0" style="background-color: ${this.getEventColor(eventType)};" aria-hidden="true"></span>
+                <span>${this.escapeHtml(title)}:&nbsp;${count}</span>
+            </h6>
+        `;
+    }
+
+    renderWeighingSection(title, eventType, weighings) {
+        if (!weighings.length) return '';
+
+        const stageNames = {
+            primary: 'Первичное',
+            secondary: 'Вторичное',
+            final: 'Заключительное',
+        };
+        const stages = new Map(Object.entries(stageNames).map(([type, name]) => [type, { name, rows: [] }]));
+        for (const weighing of weighings) {
+            if (!stages.has(weighing.weighing_type)) {
+                stages.set(weighing.weighing_type, { name: weighing.weighing_type_display || 'Взвешивание', rows: [] });
+            }
+            stages.get(weighing.weighing_type).rows.push(weighing);
+        }
+
+        const dateLabel = value => value ? new Date(value).toLocaleDateString('ru-RU') : 'Не указана';
+        const stageLists = [...stages.values()].filter(stage => stage.rows.length).map(({ name, rows }) => `
+            <p class="small fw-semibold text-muted mb-1">${this.escapeHtml(name)}: ${rows.length}</p>
+            <div class="list-group mb-2 overflow-auto" style="max-height: 300px;">
+                ${rows.map(animal => `
+                    <div class="list-group-item">
+                        <a href="${this.escapeHtml(animal.url)}" class="fw-semibold">${this.escapeHtml(animal.display_name)}</a>
+                        <br><small>
+                            Дата рождения: ${dateLabel(animal.birth_date)}
+                            <br>Плановая дата: ${dateLabel(animal.original_weighing_date)}
+                            ${animal.is_completed ? `<br><strong>Выполнено:</strong> ${this.escapeHtml(animal.completed_date_display)}: ${this.escapeHtml(animal.completed_weight)} кг` : ''}
+                        </small>
+                    </div>
+                `).join('')}
+            </div>
+        `).join('');
+
+        return `
+            <section class="mb-3" data-calendar-weighings="${eventType}">
+                ${this.renderEventHeading(title, eventType, weighings.length)}
+                ${stageLists}
+            </section>
+        `;
     }
     
     escapeHtml(value) {

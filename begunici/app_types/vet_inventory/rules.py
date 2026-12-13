@@ -10,6 +10,7 @@ from begunici.app_types.inventory.validation import amount
 from .models import VetNorm, VetProduct, VetSettings
 from .permissions import require_treat
 from .services import audit, number, common_product_name, expense_group_key, expense_groups, expense_measure
+from . import quantities as q
 
 DOSE_UNITS = [("ml", "мл"), ("l", "л"), ("mg", "мг"), ("g", "г"), ("kg", "кг"),
               ("mcg", "мкг"), ("pcs", "шт."), ("dose", "доз")]
@@ -190,6 +191,15 @@ def save_rule(user, care_id, revision, product_id, mode, rate, bands, *,
     before = rule_data(rule) if rule else None
     if rule is None:
         rule = VetNorm(care=care, revision=0)
+    same_unit = rule.product_id == product.pk and rule.dose_basis == dose_basis and rule.dose_unit == dose_unit
+    if not same_unit or rule.rate != clean_rate:
+        rule.exact_rate = ""
+    if same_unit:
+        for rows, previous, key in ((clean_rows, rule.bands, "amount"), (clean_conditions_, rule.conditions, "rate")):
+            for row in rows:
+                match = next((old for old in previous if {k: v for k, v in old.items() if k != key + "_exact"} == row), None)
+                if match and match.get(key + "_exact"):
+                    row[key + "_exact"] = match[key + "_exact"]
     rule.product, rule.mode, rule.rate, rule.bands = product, mode, clean_rate, clean_rows
     rule.auto_variant = auto_variant
     rule.dose_basis, rule.dose_unit = dose_basis, dose_unit
@@ -281,6 +291,37 @@ def save_product_rules(user, care_id, group_id, rows, conditions):
             conditions=by_product[pk], separate=True)
 
 
+def convert_product_rules(conversion):
+    for rule in conversion.old.norms.select_for_update():
+        unit = rule.dose_unit or conversion.old.unit
+        basis = rule.dose_basis
+        physical_rate = basis == "product"
+        if not physical_rate:
+            try:
+                convert_dose(conversion.new, Decimal(1), basis, unit)
+            except ValidationError:
+                physical_rate = True
+        if physical_rate:
+            def scale(value):
+                old_amount = q.fraction(value) * q.fraction(convert_dose(conversion.old, Decimal(1), basis, unit))
+                return conversion.quantity(old_amount)
+
+            if rule.rate is not None:
+                value = scale(rule.exact_rate or rule.rate)
+                rule.rate, rule.exact_rate = q.displayed(value), q.exact_value(value)
+            rule.bands = [q.write({**row}, "amount", scale(q.read(row))) for row in rule.bands]
+            rule.conditions = [q.write({**row}, "rate", scale(q.read(row, "rate"))) for row in rule.conditions]
+            rule.dose_unit, rule.dose_basis = conversion.new.unit, "product"
+            if basis != "product" or expense_group_key(conversion.old) != expense_group_key(conversion.new):
+                rule.auto_variant = False
+        else:
+            rule.dose_unit = unit
+        rule.product = conversion.new
+        rule.revision += 1
+        rule.save(update_fields=["rate", "exact_rate", "bands", "conditions", "dose_basis", "dose_unit",
+                                 "auto_variant", "product", "revision"])
+
+
 def estimate_product(veterinary, product_id=None, weight=None):
     candidates = VetNorm.objects.select_related("product").filter(care_id=veterinary.veterinary_care_id)
     if product_id in (None, ""):
@@ -315,7 +356,7 @@ def estimate(veterinary, weight=None, product_id=None):
         raise ValidationError(WEIGHT_REQUIRED_MESSAGE, code="weight_required")
     if measured is not None:
         calculation.update(weight=number(measured), weight_source="manual")
-    rate = rule.rate
+    rate = q.fraction(rule.exact_rate) if rule.exact_rate else rule.rate
     if rule.conditions:
         age_required = any(Decimal(c["age_from"]) > 0 or c["age_to"] for c in rule.conditions)
         months = None
@@ -334,32 +375,39 @@ def estimate(veterinary, weight=None, product_id=None):
         if len(matches) > 1 or (not matches and rate is None):
             raise ValidationError("Возраст или вес не попали в условия нормы. Уточните данные или фактический расход.")
         if matches:
-            rate = Decimal(matches[0]["rate"])
+            rate = q.read(matches[0], "rate") if matches[0].get("rate_exact") else Decimal(matches[0]["rate"])
             calculation["matched_condition"] = matches[0]
     elif rule.mode == "bands":
         band = next((b for b in rule.bands if Decimal(b["from"]) <= measured
                      and (not b["to"] or measured < Decimal(b["to"]))), None)
         if band is None:
             raise ValidationError("Вес животного не попал в заданные диапазоны.")
-        rate = Decimal(band["amount"])
+        rate = q.read(band) if band.get("amount_exact") else Decimal(band["amount"])
     result = rate
+    fractional = not isinstance(result, Decimal)
     if rule.mode == "weight":
-        result *= measured
+        result *= q.fraction(measured) if fractional else measured
     elif rule.mode == "step":
         steps = (measured / rule.weight_step).to_integral_value(rounding=ROUND_CEILING)
         calculation["steps"] = number(steps)
-        result *= steps
-    calculation["dose_amount"] = number(result)
+        result *= q.fraction(steps) if fractional else steps
+    calculation["dose_amount"] = number(q.displayed(result) if fractional else result)
     if rule.auto_variant:
         units = automatic_units(rule.product)
         basis, unit, _factor = expense_measure(rule.product)
         dose_unit = rule.dose_unit or rule.product.unit
         if rule.dose_basis != basis or dose_unit not in dict(units):
             raise ValidationError("Проверьте основу и единицу автоматической нормы после изменения карточки препарата.")
-        result *= UNIT_FACTORS[dose_unit][1] / UNIT_FACTORS[unit][1]
-        calculation["group_expenses"] = [{"group": str(rule.product_id), "variant": "", "amount": number(result),
+        factor = UNIT_FACTORS[dose_unit][1] / UNIT_FACTORS[unit][1]
+        result *= q.fraction(factor) if fractional else factor
+        calculation["group_expenses"] = [{"group": str(rule.product_id), "variant": "", "amount": number(q.displayed(result) if fractional else result),
             "basis": basis, "unit": unit, "unit_label": dict(DOSE_UNITS)[unit], "name": common_product_name(rule.product)}]
         return rule.product, None, calculation
+    if fractional:
+        factor = convert_dose(rule.product, Decimal(1), rule.dose_basis, rule.dose_unit or rule.product.unit)
+        result = q.checked(result * q.fraction(factor), "Расчётный расход")
+        q.write(calculation, "quantity", result)
+        return rule.product, q.displayed(result), calculation
     result = convert_dose(rule.product, result, rule.dose_basis, rule.dose_unit or rule.product.unit)
     result = result.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
     if result == 0 and rate > 0:

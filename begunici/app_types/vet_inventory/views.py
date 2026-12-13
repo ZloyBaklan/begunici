@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.db.models import Sum, Q
+from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -21,6 +21,9 @@ from .permissions import (
 from . import services
 from .models import VetDocument, VetMovement, VetOrder, VetProduct, VetVersion, VetNorm, VetTreatment
 from . import rules, treatments
+from .unit_conversion import load_conversions, project_totals
+from .catalog_edits import document_lines
+from . import quantities as q
 
 
 def page(request, template, **context):
@@ -119,19 +122,23 @@ def editor_rows(request, products, initial=None, show_available=False):
     rows = []
     for product in products:
         for row in values.get(product.pk, [{}]):
+            default_size = services.number(product.package_size) if product.package_size else ""
+            size = row.get("package_size", default_size if not row else "")
             rows.append({"product": product,
                      "available": stock.get(product.pk, (Decimal(0), Decimal(0)))[0],
                      "amount": row.get("amount", ""), "packages": row.get("packages", ""),
-                     "package_size": row.get("package_size", services.number(product.package_size) if product.package_size and not row else "")})
+                     "package_size": size,
+                     "exact_size": row.get("package_size_exact") or (product.exact_package_size if size == default_size else "")})
     return rows
 
 
 def posted_product_details(request, product=None):
     unit = request.POST.get("unit")
     concentration_unit = services.DEFAULT_CONCENTRATION_UNITS.get(unit, "")
-    if product and product.concentration_unit and (
-            product.unit == unit or not product.concentration_unit.startswith("percent_")):
+    if product and product.concentration_unit:
         concentration_unit = product.concentration_unit
+    elif product and unit == "pcs":
+        concentration_unit = "percent_wv"
     return {
         "package_size": request.POST.get("package_size", getattr(product, "package_size", None)),
         "concentration": request.POST.get("concentration", getattr(product, "concentration", None)),
@@ -154,12 +161,13 @@ def product_form_options(product=None):
 @access_required()
 def home(request):
     today = timezone.localdate()
-    actual = {row["product_id"]: -row["amount"] for row in
-              VetMovement.objects.filter(document__kind__in=["consume", "treatment"], document__state="posted", document__date=today)
-              .values("product_id").annotate(amount=Sum("amount"))}
-    written_off = {row["product_id"]: -row["amount"] for row in
-                   VetMovement.objects.filter(document__kind="writeoff", document__state="posted", document__date=today)
-                   .values("product_id").annotate(amount=Sum("amount"))}
+    movements = VetMovement.objects.filter(document__state="posted", document__date=today)
+    conversions = load_conversions()
+    def totals(rows):
+        amounts = {pk: -amount for pk, (amount, _) in services.movement_totals(rows).items()}
+        return {pk: q.displayed(amount) for pk, amount in project_totals(amounts, conversions).items()}
+    actual = totals(movements.filter(document__kind__in=["consume", "treatment"]))
+    written_off = totals(movements.filter(document__kind="writeoff"))
     stock = services.stock_rows(include_retired=actual.keys() | written_off.keys())
     for row in stock:
         row["actual"] = actual.get(row["id"], Decimal(0))
@@ -180,7 +188,9 @@ def orders(request):
             return redirect("vet_inventory:order", pk=order.pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    entries = [{"order": order, "progress": services.order_progress(order)} for order in VetOrder.objects.order_by("-pk")]
+    conversions = load_conversions()
+    entries = [{"order": order, "progress": services.order_progress(order, conversions=conversions)}
+               for order in VetOrder.objects.order_by("-pk")]
     return page(request, "orders", orders=entries, rows=editor_rows(request, products),
                 form=request.POST, token=request.POST.get("token") or uuid.uuid4())
 
@@ -189,8 +199,10 @@ def orders(request):
 @access_required()
 def order_detail(request, pk):
     order = get_object_or_404(VetOrder, pk=pk)
-    can_add_receipt = VetProduct.objects.active().filter(pk__in=[line["product"] for line in order.lines]).exists()
-    return page(request, "order", order=order, progress=services.order_progress(order),
+    progress = services.order_progress(order, show_current=True)
+    receipt_rows = progress.get("original_rows", progress["rows"]) if progress["complete"] else progress["rows"]
+    can_add_receipt = VetProduct.objects.active().filter(pk__in=[line["product"] for line in receipt_rows]).exists()
+    return page(request, "order", order=order, progress=progress,
                 documents=order.vetdocument_set.all(), can_add_receipt=can_add_receipt)
 
 
@@ -202,17 +214,15 @@ def document_new(request, kind, order_id=None):
     if request.method == "POST":
         require_document_editor(request.user, kind)
     order = get_object_or_404(VetOrder, pk=order_id) if kind == "receipt" else None
+    order_rows = services.order_progress(order)["rows"] if order else []
     products = VetProduct.objects.active()
     if order:
-        products = products.filter(pk__in=[r["product"] for r in order.lines])
+        products = products.filter(pk__in=[row["product"] for row in order_rows])
     products = list(products)
-    initial = ([{"product": r["product"], "amount": str(r["missing"]), "packages": str(r["missing_packages"])}
-                for r in services.order_progress(order)["rows"]] if order else [])
-    if order:
-        for row, original in zip(initial, order.lines):
-            row["package_size"] = original.get("package_size", "")
-    if kind == "writeoff":
-        initial = []
+    initial = [{"product": row["product"], "amount": services.number(row["missing"]),
+                "packages": services.number(row["missing_packages"]), "package_size": row.get("package_size", ""),
+                "package_size_exact": row.get("package_size_exact", "")}
+               for row in order_rows if not row["covered"]]
     if request.method == "POST":
         try:
             document = services.create_document(request.user, kind, request.POST.get("date"), request.POST.get("number"),
@@ -236,7 +246,7 @@ def document_detail(request, pk):
     version = document.versions.first()
     products = VetProduct.objects.active()
     if document.order_id:
-        products = products.filter(pk__in=[r["product"] for r in document.order.lines])
+        products = products.filter(pk__in=services.order_product_ids(document.order))
     products = list(products)
     if request.method == "POST":
         action = request.POST.get("action")
@@ -262,9 +272,13 @@ def document_detail(request, pk):
             return redirect("vet_inventory:document", pk=pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
+    lines = document_lines(document, version)
+    original_lines = version.payload["lines"]
     return page(request, "document", document=document, version=version,
+                document_lines=lines, original_lines=original_lines if lines != original_lines else None,
                 can_edit_document=can_edit_document(request.user, document.kind),
-                can_reverse_units=not document.movements.filter(product__retired_at__isnull=False).exists(),
+                can_reverse_units=not VetProduct.objects.filter(pk__in=[row["product"] for row in lines],
+                                                               retired_at__isnull=False).exists(),
                 **(physical_editor(request, products, version.payload["lines"])
                    if document.kind in {"consume", "writeoff"} else {}),
                 reasons=services.WRITEOFF_REASONS, show_available=document.kind == "writeoff",
@@ -285,7 +299,13 @@ def writeoffs(request):
 @access_required()
 def writeoff_print(request, pk):
     version = get_object_or_404(VetVersion.objects.select_related("document", "created_by"), pk=pk, document__kind="writeoff")
-    return render(request, "vet_inventory/writeoff_print.html", {"version": version, "document": version.document})
+    lines = document_lines(version.document, version)
+    raw_lines = version.payload["lines"]
+    original = request.GET.get("original") == "1"
+    return render(request, "vet_inventory/writeoff_print.html", {
+        "version": version, "document": version.document, "lines": raw_lines if original else lines,
+        "original": original, "has_projection": lines != raw_lines,
+    })
 
 
 @require_GET
@@ -359,12 +379,12 @@ def product_edit(request, pk):
         try:
             saved = services.update_product(request.user, pk, request.POST.get("revision"), request.POST.get("name"),
                 request.POST.get("category"), request.POST.get("unit"),
-                automatic_name=True, unit_factor=request.POST.get("unit_factor"), **posted_product_details(request, product))
+                automatic_name=True, unit_factor=request.POST.get("unit_factor"),
+                **posted_product_details(request, product))
             request._inventory_logged = True
-            if saved.pk != pk:
-                messages.success(request, "Единица изменена, остаток пересчитан")
+            if product.unit != saved.unit or product.pk != saved.pk:
                 return redirect("inventory_catalog:vet-product-edit", pk=saved.pk)
-            messages.success(request, "Номенклатура изменена. Ранее оформленные документы сохранены без изменений.")
+            messages.success(request, "Номенклатура изменена")
             return redirect("inventory_catalog:vet-products")
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
@@ -375,7 +395,7 @@ def product_edit(request, pk):
         "concentration": services.number(product.concentration) if product.concentration else "",
     }
     restrictions = services.product_restrictions(product)
-    restrictions["size_locked"] = bool(product.base_name and restrictions["size_locked"])
+    restrictions["size_locked"] = False
     _, content_unit, content_multiplier = services.physical_measure(product)
     content_label = dict(services.CATALOG_UNITS)[content_unit] if content_unit in {"g", "ml"} else ""
     return page(request, "product_edit", product=product, form=values,
@@ -479,6 +499,9 @@ def treatment_list(request):
         entries = entries.filter(Q(snapshot__tag__icontains=query) | Q(snapshot__care__icontains=query)
                                  | Q(product__name__icontains=query) | Q(calculation__group_expenses__0__name__icontains=query))
     pagination = paginate_settings(request, entries)
+    conversions = load_conversions()
+    for entry in pagination["page_obj"]:
+        entry.projected_expense = treatments.projected_expense(entry, conversions)
     return page(request, "treatments", entries=pagination["page_obj"], query=query, state=state, tag=tag, **pagination)
 
 
@@ -511,6 +534,7 @@ def treatment_detail(request, pk):
     source = Veterinary.objects.filter(pk=entry.source_id).only("veterinary_care_id").first()
     weight_requirements = {str(rule.product_id): bool(rules.requires_weight(rule)) for rule in
         VetNorm.objects.filter(care_id=source.veterinary_care_id, auto_variant=False, dose_basis="product")} if source else {}
+    entry.projected_expense = treatments.projected_expense(entry, load_conversions())
     return page(request, "treatment", entry=entry, form=values, products=products, documents=documents,
         **physical_editor(request, products, initial, single=True, weight_requirements=weight_requirements),
         requires_stock=treatments.requires_stock(entry),

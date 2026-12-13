@@ -89,7 +89,10 @@ def source_info(animal):
     weights = getattr(animal.tag, "inventory_weights", None)
     if weights is None:
         weights = list(WeightRecord.objects.filter(tag=animal.tag).order_by("-weight_date", "-id"))
-    latest_weight = weights[0] if weights else None
+    if animal.is_archived:
+        latest_weight = next((record for record in weights if archive_date and record.weight_date <= archive_date), None)
+    else:
+        latest_weight = weights[0] if weights else None
     animal_type = animal.get_animal_type().lower()
     snapshot = {field.name: getattr(animal, field.attname) for field in animal._meta.concrete_fields}
     snapshot.update({

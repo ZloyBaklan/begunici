@@ -2,14 +2,17 @@ from copy import copy
 from io import BytesIO
 from pathlib import Path
 import re
+from textwrap import wrap
 from urllib.parse import quote
 
 from django.conf import settings
 from django.http import HttpResponse
 from django.utils import timezone
+from openpyxl.worksheet.pagebreak import RowBreak
 
 from begunici.app_types.veterinary.vet_models import StatusHistory, Tag, WeightRecord
 
+from .excel_act_layout import ensure_merged_cell_width, paginate_with_footer, set_print_layout
 from .models import ArchiveAct, Ewe, Maker, Ram, Sheep, SheepBodyConditionRecord
 from .age_utils import get_age_delta
 
@@ -37,7 +40,6 @@ ARCHIVE_ACT_TEMPLATES = {
         "filename": "prodaja.xlsx",
         "reason": "Реализация в живом весе",
         "row": 20,
-        "row_span": 2,
         "layout": "sale",
     },
 }
@@ -127,14 +129,10 @@ def find_animal(animal_type, tag_number):
         return None
 
 
-def get_latest_live_weight_record(tag):
-    record = WeightRecord.objects.filter(tag=tag).order_by("-weight_date", "-id").first()
-    return record
-
-
-def get_latest_live_weight(tag):
-    record = get_latest_live_weight_record(tag)
-    return record.weight if record else None
+def get_latest_live_weight_record(tag, as_of):
+    if not tag or not as_of:
+        return None
+    return WeightRecord.objects.filter(tag=tag, weight_date__lte=as_of).order_by("-weight_date", "-id").first()
 
 
 def get_archive_status_date(animal):
@@ -236,10 +234,12 @@ def get_latest_body_condition_record(tag):
     )
 
 
-def build_archive_act_preview_item(animal, status_name=None):
+def build_archive_act_preview_item(animal, status_name=None, status_date=None):
     status_name = status_name or (animal.animal_status.status_type if animal.animal_status else "")
-    archive_date = get_archive_status_date(animal) or timezone.localdate()
-    latest_weight_record = get_latest_live_weight_record(animal.tag)
+    archive_date = status_date or get_archive_status_date(animal)
+    if archive_date is None and not animal.is_archived:
+        archive_date = timezone.localdate()
+    latest_weight_record = get_latest_live_weight_record(animal.tag, archive_date)
     live_weight = latest_weight_record.weight if latest_weight_record else None
     latest_body_condition = get_latest_body_condition_record(animal.tag)
     latest_body_condition_index = latest_body_condition.condition_index if latest_body_condition else None
@@ -295,7 +295,11 @@ def get_archive_act_context(animal, user=None, act=None):
         return None
 
     status_date = (act.status_date if act else None) or get_archive_status_date(animal)
-    live_weight = (act.live_weight if act and act.live_weight is not None else None) or get_latest_live_weight(animal.tag)
+    if act and act.live_weight is not None:
+        live_weight = act.live_weight
+    else:
+        record = get_latest_live_weight_record(animal.tag, status_date)
+        live_weight = record.weight if record else None
     animal_type = animal.get_animal_type()
     responsible_person = get_responsible_person_for_user(user)
 
@@ -398,6 +402,8 @@ def write_archive_act_row(sheet, context, row=None):
         sheet[f"Z{row}"] = context["config"]["reason"]
         sheet[f"AA{row}"] = context["diagnosis"]
         sheet[f"AI{row}"] = context.get("responsible_person") or ""
+        wrap_archive_act_row(sheet, row, {"C": 24, "J": 10, "K": 13, "L": 20, "Z": 22, "AA": 35, "AI": 24},
+                             numeric_columns=("O", "S"))
         return
 
     sheet[f"A{row}"] = context["animal_group"]
@@ -410,6 +416,26 @@ def write_archive_act_row(sheet, context, row=None):
     sheet[f"AE{row}"] = context["config"]["reason"]
     sheet[f"AH{row}"] = context["diagnosis"]
     sheet[f"AJ{row}"] = context.get("responsible_person") or ""
+    ensure_merged_cell_width(sheet, sheet[f"M{row}"], 7)
+    ensure_merged_cell_width(sheet, sheet[f"Q{row}"], 9)
+    wrap_archive_act_row(sheet, row, {"G": 16, "M": 10, "N": 8, "Q": 12, "AE": 16, "AH": 11, "AJ": 23})
+
+
+def wrap_archive_act_row(sheet, row, columns, *, numeric_columns=("T", "U")):
+    lines = 1
+    for column in ("A", *columns, *numeric_columns):
+        cell = sheet[f"{column}{row}"]
+        if not cell.value:
+            continue
+        alignment = copy(cell.alignment)
+        alignment.wrap_text = True
+        alignment.vertical = "center"
+        cell.alignment = alignment
+        if column in columns:
+            lines = max(lines, sum(max(1, len(wrap(line, width=columns[column]))) for line in str(cell.value).splitlines()))
+    default = sheet.sheet_format.defaultRowHeight or 15
+    current = sheet.row_dimensions[row].height or default
+    sheet.row_dimensions[row].height = max(current, min(409, lines * 11 + 4))
 
 
 def _get_archive_row_merge_ranges(sheet, row, row_span):
@@ -418,6 +444,34 @@ def _get_archive_row_merge_ranges(sheet, row, row_span):
         for merged in sheet.merged_cells.ranges
         if row <= merged.min_row and merged.max_row < row + row_span
     ]
+
+
+def _prepare_sale_data_row(sheet, row):
+    # A single physical row prevents a print break inside an animal's record.
+    stub = row + 1
+    data_merges = _get_archive_row_merge_ranges(sheet, row, 2)
+    footer_merges = [copy(merged) for merged in sheet.merged_cells.ranges if merged.min_row > stub]
+    moved_dimensions = [(i, copy(dim)) for i, dim in sheet.row_dimensions.items() if i > stub]
+    default = sheet.sheet_format.defaultRowHeight or 15
+    height = sum(sheet.row_dimensions[i].height or default for i in (row, stub))
+    for merged in (*data_merges, *footer_merges):
+        sheet.unmerge_cells(str(merged))
+    for i, _ in moved_dimensions:
+        del sheet.row_dimensions[i]
+    del sheet.row_dimensions[stub]
+    sheet.delete_rows(stub)
+    for i, dim in moved_dimensions:
+        dim.index = i - 1
+        sheet.row_dimensions[dim.index] = dim
+    for merged in footer_merges:
+        merged.shift(row_shift=-1)
+        sheet.merge_cells(str(merged))
+    for merged in data_merges:
+        if merged.min_col < merged.max_col:
+            sheet.merge_cells(start_row=row, end_row=row, start_column=merged.min_col, end_column=merged.max_col)
+    sheet.row_dimensions[row].height = height
+    sheet.row_breaks = RowBreak()
+    ensure_merged_cell_width(sheet, sheet[f"K{row}"], 11)
 
 
 def _copy_row_layout(sheet, source_row, target_row):
@@ -511,25 +565,27 @@ def generate_archive_act_workbook(animal, user=None):
     workbook = load_workbook(template_path)
     sheet = workbook.active
     start_row = context["config"]["row"]
-    row_span = context["config"].get("row_span", 1)
-    _prepare_rows_for_archive_act(sheet, start_row, len(contexts), row_span=row_span)
-    inserted_rows_count = max(len(contexts) - 1, 0) * row_span
+    sale = context["config"].get("layout") == "sale"
+    if sale:
+        _prepare_sale_data_row(sheet, start_row)
+    _prepare_rows_for_archive_act(sheet, start_row, len(contexts))
+    inserted_rows_count = max(len(contexts) - 1, 0)
 
     write_act_number(sheet, context)
     write_archive_sender(sheet, context)
     download_date = timezone.localdate()
-    if context["config"].get("layout") == "sale":
+    if sale:
         write_status_date_parts(
             sheet,
             context["status_date"],
             cells=_shift_cell_references(("AO8", "AQ8", "AR8"), start_row, inserted_rows_count),
         )
         for offset, row_context in enumerate(contexts):
-            write_archive_act_row(sheet, row_context, row=start_row + offset * row_span)
+            write_archive_act_row(sheet, row_context, row=start_row + offset)
         write_date_parts(
             sheet,
             download_date,
-            cells=_shift_cell_references(("G34", "I34", "P34"), start_row, inserted_rows_count),
+            cells=_shift_cell_references(("G33", "I33", "P33"), start_row, inserted_rows_count),
         )
     else:
         write_status_date_parts(
@@ -538,7 +594,7 @@ def generate_archive_act_workbook(animal, user=None):
             cells=_shift_cell_references(("AN7", "AO7", "AP7"), start_row, inserted_rows_count),
         )
         for offset, row_context in enumerate(contexts):
-            write_archive_act_row(sheet, row_context, row=start_row + offset * row_span)
+            write_archive_act_row(sheet, row_context, row=start_row + offset)
         write_date_parts(
             sheet,
             download_date,
@@ -546,6 +602,15 @@ def generate_archive_act_workbook(animal, user=None):
         )
 
 
+    last_column, template_last_row, header_row = ("AR", 34, 19) if sale else ("AP", 27, 14)
+    last_row = template_last_row + inserted_rows_count
+    set_print_layout(sheet, f"A1:{last_column}{last_row}",
+                     header_rows=f"{header_row}:{header_row}", single_page=len(contexts) <= 3)
+    if sale and len(contexts) > 3:
+        paginate_with_footer(
+            sheet, first_data_row=start_row, last_data_row=start_row + inserted_rows_count,
+            last_row=last_row, title_rows=(header_row, header_row), scale=85,
+        )
     output = BytesIO()
     workbook.save(output)
     output.seek(0)

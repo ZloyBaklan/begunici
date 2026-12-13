@@ -57,7 +57,8 @@
                             <a href="{% url 'inventory_catalog:vet-product-edit' row.id %}">{{ row.display_name }}</a>
                             {% if row.retired %}<small class="text-muted">До смены единицы</small>{% endif %}
                         </td>
-                        <td><span class="text-nowrap">{{ row.measured_available|vet_quantity }} {{ row.measured_unit }}</span>
+                        <td><span class="text-nowrap">{% if row.is_approximate %}≈ {% endif %}{{ row.measured_available|vet_quantity }} {{ row.measured_unit }}</span>
+                            {% if row.exact_label %}<small class="text-muted">{{ row.exact_label }}</small>{% endif %}
                             <small class="text-muted">Количество препарата</small>
                         </td>
                         <td>

@@ -10,6 +10,8 @@ from begunici.app_types.animals.models_user_log import UserActionLog
 from begunici.app_types.veterinary.vet_models import Tag, Place
 from begunici.app_types.vet_inventory.models import VetSettings, VetDocument
 from begunici.app_types.vet_inventory.services import normalize_lines, add_version, apply_movements, audit, number, text, valid_date
+from begunici.app_types.vet_inventory.unit_conversion import load_conversions, project_lines
+from begunici.app_types.vet_inventory import quantities as q
 from .models import Episode, Event, Dose
 from .permissions import require_manage, require_admit
 
@@ -190,12 +192,26 @@ def add_care(user, selections, date, note, rows, mode, token):
                        f"{event.date:%d.%m.%Y}; {note}; расход: {consumption or 'без препаратов'}", event_id=event.pk)
 
 
-def totals(episode):
+def totals(episode, *, conversions=None):
     result = {}
     for dose in Dose.objects.filter(event__episode=episode).order_by("pk"):
         line = result.setdefault(dose.product_id, {"product": dose.product_id, "name": dose.name, "unit": dose.unit, "quantity": Decimal(0)})
         line["quantity"] += dose.quantity
-    return [{"product": r["product"], "name": r["name"], "unit": r["unit"], "amount": number(r["quantity"]), "packages": "0"} for r in result.values()]
+    lines = [{"product": r["product"], "name": r["name"], "unit": r["unit"],
+              "amount": number(r["quantity"]), "packages": "0"} for r in result.values()]
+    if episode.closed_on or not lines:
+        return lines
+    if conversions is None:
+        conversions = load_conversions()
+    if not any(row["product"] in conversions for row in lines):
+        return lines
+    projected = {}
+    for row in project_lines(lines, conversions):
+        if row["product"] in projected:
+            previous = projected[row["product"]]
+            q.write(row, "amount", q.checked(q.read(previous) + q.read(row), "Итоговый расход лечения"))
+        projected[row["product"]] = row
+    return list(projected.values())
 
 
 def post_clinical_expense(user, episode):
@@ -233,12 +249,12 @@ def close_episode(user, pk, revision, outcome, closed_on, rows, reason, status_i
     outcome = text(outcome, "Исход лечения", 4000)
     if not episode.diagnosis.strip():
         raise ValidationError("Перед завершением укажите диагноз в данных поступления.")
-    expected = totals(episode)
     VetSettings.objects.select_for_update().get(pk=1)
-    confirmed = normalize_lines(rows, allow_empty=True)
+    expected = totals(episode)
+    confirmed = normalize_lines(rows, allow_empty=True, preserve=expected)
     reason = text(reason, "Причина корректировки расхода", 2000, False)
     def quantities(lines):
-        return {r["product"]: Decimal(r["amount"]) for r in lines}
+        return {r["product"]: q.read(r) for r in lines}
     if quantities(expected) != quantities(confirmed) and not reason:
         raise ValidationError("Расход изменён. Укажите причину корректировки.")
     if archive is not None and not isinstance(archive, dict):

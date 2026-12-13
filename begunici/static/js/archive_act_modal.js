@@ -590,6 +590,7 @@
     async function loadPreview() {
         const preview = document.getElementById("archive-act-preview");
         const statusName = getSelectedStatusName();
+        const statusDate = document.getElementById("archive-status-date")?.value || "";
         if (!preview || !hasTemplate(statusName)) return;
 
         if (!selectedAnimals.length) {
@@ -612,6 +613,7 @@
                 body: JSON.stringify({
                     animals: selectedAnimals,
                     status_name: statusName,
+                    status_date: statusDate,
                 }),
             });
 
@@ -622,6 +624,8 @@
             }
 
             const data = await response.json();
+            if (getSelectedStatusName() !== statusName ||
+                (document.getElementById("archive-status-date")?.value || "") !== statusDate) return;
             const results = data.results || [];
             storeLatestBodyCondition(results);
             applyBodyConditionDefault(results);
@@ -1012,6 +1016,9 @@
     document.addEventListener("change", (event) => {
         if (event.target?.id === "archive-status-select") {
             toggle();
+        }
+        if (event.target?.id === "archive-status-date") {
+            loadPreview();
         }
         if (event.target?.id === "archive-act-fatness") {
             event.target.dataset.userChanged = "true";

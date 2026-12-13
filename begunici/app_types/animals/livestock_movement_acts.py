@@ -1,7 +1,12 @@
 import calendar
+from bisect import bisect_right
 from collections import defaultdict
+from copy import copy
+from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from io import BytesIO
+from operator import itemgetter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -10,8 +15,9 @@ from django.db.models import F
 from django.http import HttpResponse
 from django.utils import timezone
 
-from begunici.app_types.veterinary.vet_models import StatusHistory
+from begunici.app_types.veterinary.vet_models import StatusHistory, WeightRecord
 
+from .excel_act_layout import ensure_merged_cell_width
 from .models import ARCHIVE_STATUS_NAMES, ArchiveAct, Ewe, Lambing, Maker, Ram, Sheep
 
 
@@ -34,6 +40,13 @@ ARCHIVE_STATUS_COLUMNS = {
     "Вынужденная прирезка": "AF",
     "Убой на мясо": "AH",
     "Падеж": "AJ",
+}
+
+ARCHIVE_MASS_COLUMNS = {
+    "Реализация в живом весе": "AE",
+    "Вынужденная прирезка": "AG",
+    "Убой на мясо": "AI",
+    "Падеж": "AK",
 }
 
 ANIMAL_MODELS = (
@@ -313,6 +326,24 @@ def increment(counter, group_key, amount=1):
         counter[group_key] += amount
 
 
+def build_weight_history_map(tag_ids, through_date):
+    weights = defaultdict(list)
+    records = (
+        WeightRecord.objects.filter(tag_id__in=tag_ids, weight_date__lte=through_date)
+        .order_by("tag_id", "weight_date", "id")
+        .values_list("tag_id", "weight_date", "weight")
+    )
+    for tag_id, weight_date, weight in records.iterator():
+        weights[tag_id].append((weight_date, weight))
+    return weights
+
+
+@dataclass
+class MovementMass:
+    kg: Decimal = Decimal(0)
+    measured: int = 0
+
+
 def build_livestock_movement_group(year, month):
     period_start = date(year, month, 1)
     period_end = month_end_date(year, month)
@@ -339,6 +370,7 @@ def build_livestock_movement_group(year, month):
         effective_period_end,
     )
     archived_tag_ids_in_period = {tag_id for tag_id, _, _ in archive_events}
+    weight_history = build_weight_history_map(tag_ids, effective_period_end)
 
     counts = {
         "beginning": defaultdict(int),
@@ -347,6 +379,25 @@ def build_livestock_movement_group(year, month):
         "archive": defaultdict(lambda: defaultdict(int)),
         "ending": defaultdict(int),
     }
+    masses = defaultdict(lambda: defaultdict(MovementMass))
+
+    def record_mass(movement, group_key, animal, event_date):
+        if not group_key:
+            return
+        records = weight_history.get(animal.tag_id, ())
+        index = bisect_right(records, event_date, key=itemgetter(0))
+        if not index:
+            return
+        weight_date, weight = records[index - 1]
+        if animal.birth_date and weight_date < animal.birth_date:
+            return
+        total = masses[movement][group_key]
+        total.kg += weight
+        total.measured += 1
+
+    def record_movement(movement, group_key, animal, event_date):
+        increment(counts[movement], group_key)
+        record_mass(movement, group_key, animal, event_date)
 
     for animal_type, animal in animals:
         if not animal.tag_id:
@@ -376,7 +427,7 @@ def build_livestock_movement_group(year, month):
                 year,
                 sheep_first_lambing_map,
             )
-            increment(counts["beginning"], beginning_group)
+            record_movement("beginning", beginning_group, animal, begin_snapshot_date)
 
         if active_at_end and (not animal.birth_date or animal.birth_date <= effective_period_end):
             ending_group = classify_animal_group(
@@ -386,14 +437,14 @@ def build_livestock_movement_group(year, month):
                 year,
                 sheep_first_lambing_map,
             )
-            increment(counts["ending"], ending_group)
+            record_movement("ending", ending_group, animal, effective_period_end)
 
         born_in_period = animal.birth_date and period_start <= animal.birth_date <= effective_period_end
         if born_in_period:
             birth_group = classify_animal_group(
                 animal_type, animal, animal.birth_date, year, sheep_first_lambing_map,
             )
-            increment(counts["incoming_groups"], birth_group)
+            record_movement("incoming_groups", birth_group, animal, animal.birth_date)
 
         if animal_type in {"Ram", "Ewe"}:
             weaning_date = normalize_date(animal.date_otbivka)
@@ -409,8 +460,8 @@ def build_livestock_movement_group(year, month):
                         animal_type, animal, weaning_date, year, sheep_first_lambing_map,
                     )
                     if from_group != to_group:
-                        increment(counts["outgoing_groups"], from_group)
-                        increment(counts["incoming_groups"], to_group)
+                        record_movement("outgoing_groups", from_group, animal, weaning_date)
+                        record_movement("incoming_groups", to_group, animal, weaning_date)
             continue
 
         if born_in_period:
@@ -420,8 +471,9 @@ def build_livestock_movement_group(year, month):
             continue
 
         if active_at_beginning and active_at_end and beginning_group and ending_group and beginning_group != ending_group:
-            increment(counts["outgoing_groups"], beginning_group)
-            increment(counts["incoming_groups"], ending_group)
+            first_lambing_date = sheep_first_lambing_map[animal.id].actual_lambing_date
+            record_movement("outgoing_groups", beginning_group, animal, first_lambing_date)
+            record_movement("incoming_groups", ending_group, animal, first_lambing_date)
 
     for tag_id, status_name, archive_date in archive_events:
         animal_info = animal_by_tag_id.get(tag_id)
@@ -439,6 +491,7 @@ def build_livestock_movement_group(year, month):
             status_name = animal.animal_status.status_type if animal.animal_status else ""
         if status_name in ARCHIVE_STATUS_COLUMNS:
             counts["archive"][archive_group][status_name] += 1
+            record_mass(status_name, archive_group, animal, archive_date)
 
     return {
         "year": year,
@@ -448,6 +501,7 @@ def build_livestock_movement_group(year, month):
         "effective_period_end": effective_period_end,
         "act_date": act_date,
         "counts": counts,
+        "masses": masses,
     }
 
 
@@ -456,6 +510,21 @@ def set_count_cell(sheet, cell, value, blank_zero=False):
         sheet[cell] = ""
     else:
         sheet[cell] = int(value or 0)
+
+
+def set_mass_cell(cell, head_count, *totals):
+    measured = sum(total.measured for total in totals)
+    cell.value = mass = sum(total.kg for total in totals) if measured else None
+    if 0 < measured < head_count:
+        suffix = f" ({measured} г. из {head_count})"
+        digits = "0" if mass == mass.to_integral_value() else "0.00"
+        cell.number_format = f'{digits}"{suffix}"'
+        alignment = copy(cell.alignment)
+        alignment.horizontal = "center"
+        alignment.wrap_text = False
+        alignment.shrink_to_fit = True
+        cell.alignment = alignment
+        ensure_merged_cell_width(cell.parent, cell, max(12, (len(str(mass)) + len(suffix)) * 0.68))
 
 
 def fill_split_date(sheet, day_cell, month_cell, year_cell, value):
@@ -470,13 +539,28 @@ def fill_footer_date(sheet, value):
     sheet["N35"] = str(value.year)[-2:]
 
 
+def fill_report_title(sheet, number):
+    from openpyxl.styles import Alignment
+
+    title_style = copy(sheet["S5"]._style)
+    subtitle_style = copy(sheet["Q6"]._style)
+    subtitle_text = sheet["Q6"].value.strip()
+    sheet.unmerge_cells("S5:U5")
+    for row, value, style in ((5, f"ОТЧЕТ № {number}", title_style), (6, subtitle_text, subtitle_style)):
+        sheet.merge_cells(f"O{row}:AC{row}")
+        cell = sheet[f"O{row}"]
+        cell.value = value
+        cell._style = style
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+
 def fill_livestock_movement_sheet(sheet, group):
     from .act_numbering import report_number
     counts = group["counts"]
-    sheet.unmerge_cells("S5:U5")
-    sheet.merge_cells("S5:AG5")
+    masses = group["masses"]
     number = report_number("sp51", f"{group['year']}-{group['month']}", group["act_date"])
-    sheet["S5"] = f"ОТЧЕТ № {number}"
+    fill_report_title(sheet, number)
+    sheet["G9"] = sheet["G9"].value.rstrip()
 
     sheet["S7"] = MONTH_NAMES.get(group["month"], str(group["month"]))
     sheet["W7"] = str(group["year"])[-2:]
@@ -487,7 +571,8 @@ def fill_livestock_movement_sheet(sheet, group):
         beginning_count = counts["beginning"].get(group_key, 0)
         incoming_count = counts["incoming_groups"].get(group_key, 0)
         outgoing_count = counts["outgoing_groups"].get(group_key, 0)
-        archive_total = sum(counts["archive"].get(group_key, {}).values())
+        archive_counts = counts["archive"].get(group_key, {})
+        archive_total = sum(archive_counts.values())
         ending_count = counts["ending"].get(group_key, 0)
 
         set_count_cell(sheet, f"C{row}", beginning_count)
@@ -500,7 +585,7 @@ def fill_livestock_movement_sheet(sheet, group):
             set_count_cell(
                 sheet,
                 f"{column}{row}",
-                counts["archive"].get(group_key, {}).get(status_name, 0),
+                archive_counts.get(status_name, 0),
                 blank_zero=True,
             )
 
@@ -508,9 +593,18 @@ def fill_livestock_movement_sheet(sheet, group):
         set_count_cell(sheet, f"AM{row}", outgoing_count + archive_total, blank_zero=True)
         set_count_cell(sheet, f"AQ{row}", ending_count)
 
-        # Весовые колонки в СП-51 пока намеренно не заполняем.
-        for column in ("F", "J", "L", "N", "P", "Q", "S", "U", "X", "AA", "AC", "AE", "AG", "AI", "AK", "AN", "AS"):
+        for column in ("L", "N", "P", "Q", "U", "AA", "AC"):
             sheet[f"{column}{row}"] = ""
+        set_mass_cell(sheet[f"F{row}"], beginning_count, masses["beginning"][group_key])
+        set_mass_cell(sheet[f"AS{row}"], ending_count, masses["ending"][group_key])
+        set_mass_cell(sheet[f"J{row}"], incoming_count, masses["incoming_groups"][group_key])
+        set_mass_cell(sheet[f"S{row}"], incoming_count, masses["incoming_groups"][group_key])
+        outgoing_mass = masses["outgoing_groups"][group_key]
+        set_mass_cell(sheet[f"X{row}"], outgoing_count, outgoing_mass)
+        for status_name, column in ARCHIVE_MASS_COLUMNS.items():
+            set_mass_cell(sheet[f"{column}{row}"], archive_counts.get(status_name, 0), masses[status_name][group_key])
+        set_mass_cell(sheet[f"AN{row}"], outgoing_count + archive_total, outgoing_mass,
+                      *(masses[status][group_key] for status in ARCHIVE_MASS_COLUMNS))
 
 
 def generate_livestock_movement_act_workbook(year, month):
@@ -527,6 +621,8 @@ def generate_livestock_movement_act_workbook(year, month):
     workbook = load_workbook(template_path)
     sheet = workbook.active
     fill_livestock_movement_sheet(sheet, group)
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth = sheet.page_setup.fitToHeight = 1
 
     if hasattr(workbook, "calculation"):
         workbook.calculation.fullCalcOnLoad = True

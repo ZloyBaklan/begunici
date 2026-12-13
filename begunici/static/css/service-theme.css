@@ -40,6 +40,10 @@ body .statistics-container{background:none!important;border:0!important;box-shad
 body .navigation-section{margin:0 0 26px;padding:0!important;background:none!important;border:0!important}
 body .navigation-section .row{--bs-gutter-x:12px;--bs-gutter-y:8px}.navigation-section .row>div{flex:1 1 250px}
 body .navigation-section .btn{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left;background:var(--paper)!important;color:var(--fg)!important;padding:14px 16px!important;font-weight:570}
+.navigation-section .btn.justify-content-center {
+    justify-content: center;
+    text-align: center;
+}
 .navigation-section .btn:hover{border-color:var(--rule)!important}
 .navigation-section .row:has(> .home-one-c) .btn { height: 100%; }
 @media (min-width: 651px) and (max-width: 991px) {
@@ -428,7 +432,7 @@ html[data-mode] .table > tbody > tr > td.animal-status-cell {
     gap: 12px;
 }
 .choice-grid > div { display: flex; width: auto; min-width: 0; }
-.choice-grid .btn, .animal-directories .btn, #animal-management-links .btn {
+.choice-grid .btn, .animal-directories .btn {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -442,8 +446,51 @@ html[data-mode] .table > tbody > tr > td.animal-status-cell {
 .animal-directories .card-body .row { --bs-gutter-x: 10px; row-gap: 8px; }
 .animal-directories .card-body .row > div { display: flex; }
 .animal-directories .btn { min-height: 40px; margin: 0 !important; }
-#animal-management-links { justify-content: flex-start !important; gap: 8px !important; }
-#animal-management-links .btn { min-height: 38px; padding-inline: 14px; }
+.animal-tools {
+    --menu-surface: color-mix(in srgb, var(--paper) 95%, var(--accent));
+    padding: 14px 12px 8px;
+    background: var(--menu-surface);
+    border: 1px solid var(--hair);
+    border-radius: 9px;
+    text-align: center;
+}
+.animal-tools h2 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 600;
+    text-wrap: balance;
+}
+#animal-management-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+#animal-management-links .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--button-line);
+    border-radius: 5px;
+    font-size: 15px;
+    font-weight: 550;
+    line-height: 1.35;
+    text-align: center;
+    text-decoration: none;
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 1199.98px) {
+    #animal-management-links {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        max-width: 850px;
+        margin-inline: auto;
+    }
+}
 @media (max-width: 991.98px) {
     .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -451,7 +498,14 @@ html[data-mode] .table > tbody > tr > td.animal-status-cell {
     .animal-directories { row-gap: 12px; }
 }
 @media (max-width: 575.98px) {
+    .animal-tools { padding: 14px 6px 6px; }
+    .animal-tools h2 { margin-bottom: 10px; }
+    #animal-management-links {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #animal-management-links .btn {
+        padding: 7px 4px;
+    }
     .choice-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .choice-grid .btn { min-height: 44px; }
-    #animal-management-links .btn { flex: 1 1 9rem; }
 }

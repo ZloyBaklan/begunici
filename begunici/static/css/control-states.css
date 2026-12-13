@@ -92,7 +92,7 @@
     --control-hover-bg:var(--paper);
   }
   :where(.theme-picker [aria-pressed=false]){--control-line:transparent}
-  :where(.navigation-section .btn, .choice-grid .btn, .animal-directories .btn, #animal-management-links .btn) {
+  :where(.navigation-section .btn, .choice-grid .btn, .animal-directories .btn) {
     --control-bg: var(--choice-bg);
     --control-fg: var(--fg);
     --control-line: var(--button-line);
@@ -102,24 +102,12 @@
     --control-down-fg: var(--fg);
   }
   #animal-management-links .btn {
-    --control-bg: #eaf3fa;
-    --control-fg: #294d6a;
-    --control-line: #9ab5c9;
-    --control-hover-bg: #dcebf6;
-    --control-hover-fg: #203f57;
-    --control-hover-line: #658ba6;
-    --control-down-bg: #cddfeb;
-    --control-down-fg: #203f57;
-  }
-  :root[data-mode=dark] #animal-management-links .btn {
-    --control-bg: #25323c;
-    --control-fg: #c9dfee;
-    --control-line: #526d80;
-    --control-hover-bg: #304351;
-    --control-hover-fg: #edf5fa;
-    --control-hover-line: #819eaf;
-    --control-down-bg: #384f60;
-    --control-down-fg: #edf5fa;
+    --control-bg: var(--menu-surface);
+    --control-fg: color-mix(in srgb, var(--fg) 40%, var(--accent));
+    --control-hover-bg: var(--tint);
+    --control-hover-fg: var(--accent);
+    --control-down-bg: var(--quiet);
+    --control-down-fg: var(--fg);
   }
   .btn-export {
     --control-fg: var(--export-ink);

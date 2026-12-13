@@ -16,6 +16,7 @@ from begunici.app_types.animals.models import ARCHIVE_STATUS_NAMES, ARCHIVE_DEAT
 from begunici.app_types.animals.age_utils import animal_age_reference_date, format_age, preload_archive_age_dates
 from begunici.app_types.animals.status_logic import get_animal_status_validation_error
 from begunici.app_types.vet_inventory.services import stock_rows
+from begunici.app_types.vet_inventory.catalog_edits import document_lines
 from .models import Episode
 from .permissions import access_required, can_admit, can_manage
 from . import services
@@ -201,8 +202,13 @@ def detail(request, pk):
     journal_url = safe_return_url(request.GET.get("return_url"), default_journal)
     if urlsplit(journal_url).path != reverse("clinical:journal"):
         journal_url = default_journal
+    confirmed_expense = episode.expense_confirmed
+    if expense_document := episode.expense_document:
+        if version := expense_document.versions.first():
+            confirmed_expense = document_lines(expense_document, version)
     return render(request, "clinical/detail.html", context(request, episode=episode, animal=animal, snapshot=episode_snapshot(episode, animal), totals=services.totals(episode), previous=previous, statuses=statuses, places=Place.objects.order_by("sheepfold"), death_reasons=ARCHIVE_DEATH_REASONS, archive_statuses=list(ARCHIVE_STATUS_NAMES), products=stock_rows() if can_manage(request.user) and not episode.closed_on else [], condition_choices=SheepBodyConditionRecord.CONDITION_CHOICES, latest_condition=condition.condition_index if condition else None,
-        journal_url=journal_url, detail_url=episode_url(pk, journal_url), display_events=list(episode.events.all())))
+        journal_url=journal_url, detail_url=episode_url(pk, journal_url), display_events=list(episode.events.all()),
+        confirmed_expense=confirmed_expense))
 
 
 @require_GET

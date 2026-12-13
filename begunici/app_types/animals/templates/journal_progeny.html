@@ -26,7 +26,7 @@
                         Экспорт
                     </a>
                 </div>
-                <div class="col-md-2">
+                <div class="col-6 col-md-3">
                     <label for="month" class="form-label">Месяц</label>
                     <select class="form-select" id="month" name="month">
                         <option value="">Все</option>
@@ -35,7 +35,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-2">
+                <div class="col-6 col-md-3">
                     <label for="month_from" class="form-label">Месяц с</label>
                     <select class="form-select" id="month_from" name="month_from">
                         <option value="">Любой</option>
@@ -44,7 +44,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-2">
+                <div class="col-6 col-md-3">
                     <label for="month_to" class="form-label">Месяц по</label>
                     <select class="form-select" id="month_to" name="month_to">
                         <option value="">Любой</option>
@@ -53,7 +53,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-2">
+                <div class="col-6 col-md-3">
                     <label for="year" class="form-label">Год</label>
                     <select class="form-select" id="year" name="year">
                         <option value="">Все</option>
@@ -62,16 +62,17 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-2">
+                <div class="col-sm-6 col-lg-4">
                     <label for="mother_tag" class="form-label">Бирка / РСХН матери</label>
                     <input type="text" class="form-control" id="mother_tag" name="mother_tag" value="{{ selected_mother_tag }}" placeholder="Введите бирку или РСХН">
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label d-none d-md-block">&nbsp;</label>
-                    <div class="d-flex gap-2">
-                        <button type="submit" class="btn btn-primary flex-fill">Применить</button>
-                        <a href="{% url 'animals:journal-progeny' %}" class="btn btn-secondary flex-fill">Сбросить</a>
-                    </div>
+                <div class="col-sm-6 col-lg-4">
+                    <label for="lamb_tag" class="form-label">Бирка / РСХН ягнёнка</label>
+                    <input type="text" class="form-control" id="lamb_tag" name="lamb_tag" value="{{ selected_lamb_tag }}" placeholder="Введите бирку или РСХН">
+                </div>
+                <div class="col-12 col-lg-4 d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary">Применить</button>
+                    <a href="{% url 'animals:journal-progeny' %}" class="btn btn-secondary">Сбросить</a>
                 </div>
                 <div class="col-12">
                     <div class="d-flex flex-wrap gap-3 align-items-center">
