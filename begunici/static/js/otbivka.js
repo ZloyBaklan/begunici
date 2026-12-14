@@ -68,7 +68,8 @@ async function fetchOtbivka(page = 1, query = '', dateFrom = '', dateTo = '') {
             url += `&date_to=${encodeURIComponent(dateTo)}`;
         }
         
-        const response = await apiRequest(url);
+        const response = await apiRequest(url)
+            .finally(globalThis.serviceLoading?.begin('#otbivka-list'));
         
         if (response && response.results) {
             renderOtbivka(response.results);

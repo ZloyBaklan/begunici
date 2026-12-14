@@ -195,6 +195,7 @@ async function updateCalendar() {
 
 // Загружает данные для недели
 async function loadWeekData() {
+    const finish = globalThis.serviceLoading?.begin('#weekCalendar');
     try {
         // Находим понедельник для currentDate
         const today = new Date(currentDate.getTime());
@@ -228,11 +229,14 @@ async function loadWeekData() {
         updateWeekHeader(weekDays);
     } catch (error) {
         console.error('Ошибка загрузки данных недели:', error);
+    } finally {
+        finish?.();
     }
 }
 
 // Загружает данные для месяца
 async function loadMonthData() {
+    const finish = globalThis.serviceLoading?.begin('#monthCalendar');
     try {
         const year = currentDate.getFullYear();
         const month = currentDate.getMonth() + 1;
@@ -249,6 +253,8 @@ async function loadMonthData() {
         updateMonthHeader();
     } catch (error) {
         console.error('Ошибка загрузки данных месяца:', error);
+    } finally {
+        finish?.();
     }
 }
 

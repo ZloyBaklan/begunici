@@ -236,6 +236,7 @@ html[data-mode=dark] :is(.text-primary,.text-info,.link-primary) { color:var(--a
 html[data-mode=dark] .text-danger { color:#f1aaae!important; }
 html[data-mode=dark] .text-success { color:#a9d2b9!important; }
 html[data-mode=dark] .text-warning { color:#e7c787!important; }
+html[data-mode=light] #current-vet-treatments-table td:first-child.text-warning { color:#8e6700!important; }
 html[data-mode=dark] :is(.form-control,.form-select):disabled { background-color:var(--quiet)!important; color:var(--secondary)!important; }
 html[data-mode=dark] .one-c-table [data-one-c-line] > td { background:var(--paper); }
 html[data-mode=dark] .one-c-table [data-one-c-line].one-c-line-error > td { background:#38292b; }
@@ -305,18 +306,28 @@ html[data-mode=dark] .bf-herd-composition li { background:var(--quiet); border-c
 .internal-header-nav a { position: relative; border-radius: 4px; text-decoration: none; }
 
 /* The event fills also feed the legend and the segments of mixed days. */
-html[data-mode=dark] {
-    --cal-lambing: #653840;
-    --cal-notes: #315440;
-    --cal-vet-treatments: #62432c;
-    --cal-vet-expiring: #5b5129;
-    --cal-weighing: #324e6b;
-    --cal-weighing-completed: #293d59;
-    --cal-shearing: #59446b;
-    --cal-shearing-treatments: #423456;
-    --cal-ram-removal: #50473c;
+:root {
+    --cal-lambing: #e8a7ad;
+    --cal-notes: #afd4b8;
+    --cal-vet-treatments: #e3b685;
+    --cal-vet-expiring: #f1e391;
+    --cal-weighing: #9ec5ec;
+    --cal-weighing-completed: #7696be;
+    --cal-shearing: #d0b8ea;
+    --cal-shearing-treatments: #a189b8;
+    --cal-ram-removal: #e3d4bb;
 }
-html[data-mode=dark] .calendar-table td[class*="has-"] { color: #f5f4f1; }
+html[data-mode=dark] {
+    --cal-lambing: #603b41;
+    --cal-notes: #365144;
+    --cal-vet-treatments: #604736;
+    --cal-vet-expiring: #544c30;
+    --cal-weighing: #3d5267;
+    --cal-weighing-completed: #293a50;
+    --cal-shearing: #564664;
+    --cal-shearing-treatments: #3e334f;
+    --cal-ram-removal: #4d463a;
+}
 html[data-mode=dark] .calendar-table { --bs-table-border-color: var(--hair); border-color: var(--hair); }
 html[data-mode=dark] :is(.calendar-table, .feed-calendar-table, .feed-totals-table) > tbody { border-top: 1px solid var(--hair); }
 html[data-mode=dark] .calendar-legend .legend-color { border-color: #747477; border-radius: 3px; }
@@ -406,7 +417,8 @@ html[data-mode=dark] .form-select {
 }
 /* Keep the exact user-defined status colour visible beside a readable label. */
 html[data-mode] .table > tbody > tr > td.animal-status-cell {
-    background: var(--paper) linear-gradient(var(--animal-status-color), var(--animal-status-color)) left center / 4px 100% no-repeat;
+    background: var(--paper) linear-gradient(var(--animal-status-color), var(--animal-status-color)) left center / 8px 100% no-repeat;
+    padding-inline-start: calc(.7rem + 4px);
     color: var(--fg) !important;
     box-shadow: none;
 }

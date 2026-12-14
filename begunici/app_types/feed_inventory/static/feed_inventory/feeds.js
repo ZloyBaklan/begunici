@@ -36,6 +36,7 @@
             activeRequest = request;
             const url = new URL(calendar.dataset.dayUrl, location.origin);
             url.searchParams.set('day', link.dataset.feedCalendarDate);
+            const finish = globalThis.serviceLoading?.begin(calendar);
             try {
                 const response = await fetch(url, {signal: request.signal, cache: 'no-store', credentials: 'same-origin'});
                 if (!response.ok || response.redirected) throw new Error('Не удалось загрузить сохранённый итог');
@@ -50,6 +51,8 @@
                 panel.scrollIntoView({block: 'nearest'});
             } catch (error) {
                 if (activeRequest === request && error.name !== 'AbortError') location.assign(link.href);
+            } finally {
+                finish?.();
             }
         });
     }

@@ -511,7 +511,8 @@ async function loadActiveGroups() {
             url += `&father_tag=${encodeURIComponent(groupFatherTagFilter)}`;
         }
 
-        const response = await apiRequest(url);
+        const response = await apiRequest(url)
+            .finally(globalThis.serviceLoading?.begin('#active-groups-table'));
         const groups = response.results || response;
         const tableBody = document.getElementById('active-groups-table');
         tableBody.innerHTML = '';
@@ -1085,7 +1086,8 @@ async function loadActiveLambings() {
             url += `&father_tag=${encodeURIComponent(fatherTagFilter)}`;
         }
         
-        const response = await apiRequest(url);
+        const response = await apiRequest(url)
+            .finally(globalThis.serviceLoading?.begin('#active-lambings-table'));
         console.log('Ответ API:', response);
         
         const lambings = response.results || response;

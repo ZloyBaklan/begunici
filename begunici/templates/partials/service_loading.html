@@ -1,0 +1,26 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/service-loading.css' %}">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+        <filter id="service-loading-graphite" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+            <feColorMatrix type="matrix" values="0 0 0 0 .94  -.91 .91 0 0 .94  -.94 .94 0 0 .94  0 -1.133 0 1.133 0"/>
+        </filter>
+    </defs>
+</svg>
+<template id="service-loading-template">
+    <div class="service-loading" role="status" aria-atomic="true">
+        <div class="service-loading-content">
+            <div class="service-loading-mark" aria-hidden="true">
+                <svg class="service-loading-logo" viewBox="227 139 570 460">
+                    <image width="1024" height="1024" href="{% static 'img/logo.png' %}"/>
+                </svg>
+                <svg class="service-loading-ring" viewBox="0 0 100 100">
+                    <circle cx="50" cy="50" r="48"/>
+                    <circle class="service-loading-arc" cx="50" cy="50" r="48" pathLength="100"/>
+                </svg>
+            </div>
+            <span>Загружаем данные…</span>
+        </div>
+    </div>
+</template>
+<script defer src="{% static 'js/service-loading.js' %}"></script>

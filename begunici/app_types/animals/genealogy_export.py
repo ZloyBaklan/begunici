@@ -2,7 +2,10 @@ from io import BytesIO
 import re
 from urllib.parse import quote
 
-from django.http import HttpResponse
+from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -140,13 +143,31 @@ def genealogy_export_excel(request):
         return Response({
             "error": "Некоторые выбранные животные удалены или перенесены в архив. Обновите выбор"
         }, status=400)
+    return genealogy_workbook_response([active[tag_id] for tag_id in tag_ids], catalog)
+
+
+@login_required
+@require_safe
+@never_cache
+def animal_genealogy_download(request, animal_type, tag_number):
+    if not any(code == animal_type for _, code, _ in ANIMAL_TYPES):
+        raise Http404
+    catalog = load_animal_catalog(include_archived=True)
+    animal = next((row for row in catalog
+                   if row["animal_type"] == animal_type and row["tag__tag_number"] == tag_number), None)
+    if animal is None:
+        raise Http404
+    return genealogy_workbook_response([animal], catalog)
+
+
+def genealogy_workbook_response(animals, catalog):
     exact, folded = build_parent_lookup(catalog)
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Генеалогия"
     sheet.append(GENEALOGY_HEADERS)
-    for tag_id in tag_ids:
-        sheet.append(build_genealogy_row(active[tag_id], exact, folded))
+    for animal in animals:
+        sheet.append(build_genealogy_row(animal, exact, folded))
     for row in sheet.iter_rows():
         for cell in row:
             if isinstance(cell.value, str):
@@ -170,8 +191,8 @@ def genealogy_export_excel(request):
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     filename = "genealogy.xlsx"
-    if len(tag_ids) == 1:
-        tag_number = active[tag_ids[0]]["tag__tag_number"]
+    if len(animals) == 1:
+        tag_number = animals[0]["tag__tag_number"]
         safe_tag = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", tag_number).strip(" .") or "animal"
         filename = f"genealogy_{safe_tag}.xlsx"
     fallback_name = filename if filename.isascii() else "genealogy.xlsx"

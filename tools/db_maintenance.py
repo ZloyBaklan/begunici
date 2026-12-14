@@ -349,6 +349,35 @@ def apply(info):
     print("Технический пароль PostgreSQL установлен. TCP-подключение проверено.")
 
 
+def release_tables(info, raw, *, check_only):
+    """Resolve the approved graph only for pinned farm/dev checks or offline recovery."""
+    project = info["Config"]["Labels"]["com.docker.compose.project"]
+    recovery = bool(re.fullmatch(r"begunici_dr_[a-f0-9]{32}", project))
+    records = [s for s in raw.decode("utf-8-sig").splitlines()
+               if re.match(r"^\s*(?:export\s+)?WEB_IMAGE(?:[=\s]|$)", s)]
+    # A local, mutable image must never authorize grants on unexpected tables.
+    pattern = "sha256:" if recovery else "begunici-web:(?:farm|dev)-"
+    if not recovery and (not check_only or not any(re.search(pattern, s) for s in records)):
+        return None
+    match = len(records) == 1 and re.fullmatch("WEB_IMAGE=(" + pattern + "([a-f0-9]{64}))", records[0])
+    db_roles.require(match and "WEB_IMAGE" not in os.environ,
+                     "Проверьте закреплённый WEB_IMAGE и переопределения оболочки.")
+    if __package__:
+        from . import verify_transition as vt
+    else:
+        import verify_transition as vt
+    # Preserve the fixed table fingerprint for the original one-off transition.
+    if not recovery and sql(info["Id"], "SELECT count(*) FROM public.django_migrations;") == "125":
+        vt.check_history(info["Id"], upgraded=False)
+        return None
+    image = "sha256:" + match[2]
+    db_roles.require(docker("image", "inspect", "--format", "{{.Id}}", match[1]).decode().strip() == image,
+                     "Проверьте ID образа приложения.")
+    history, tables = vt.image_release(image, docker)
+    vt.check_release_history(info["Id"], history)
+    return tables
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -394,7 +423,10 @@ def main():
     elif args.action == "prepare":
         prepare()
     elif args.action in {"roles", "check-roles"}:
-        db_roles.configure(info, ENV.read_bytes(), sql, docker, check_only=args.action == "check-roles",
+        raw = ENV.read_bytes()
+        check_only = args.action == "check-roles"
+        db_roles.configure(info, raw, sql, docker, check_only=check_only,
+                           tables=release_tables(info, raw, check_only=check_only),
                            tunnel_port=tunnel_port() if getattr(args, "db_tunnel", False) else None)
     else:
         apply(info)

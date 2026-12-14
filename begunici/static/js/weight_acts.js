@@ -146,7 +146,8 @@ async function fetchWeightActs(page = 1) {
     setFilterParams(params);
     setUrlParams(params);
 
-    const response = await apiRequest(`/animals/api/acts/weight/?${params.toString()}`);
+    const response = await apiRequest(`/animals/api/acts/weight/?${params.toString()}`)
+        .finally(globalThis.serviceLoading?.begin('#weight-acts-list'));
     populateYearFilter(response.years || []);
     displayWeightActs(response.results || []);
     updatePagination(response);

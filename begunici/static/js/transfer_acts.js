@@ -153,7 +153,8 @@ async function fetchTransferActs(page = 1) {
     setFilterParams(params);
     setUrlParams(params);
 
-    const response = await apiRequest(`/animals/api/acts/transfer/?${params.toString()}`);
+    const response = await apiRequest(`/animals/api/acts/transfer/?${params.toString()}`)
+        .finally(globalThis.serviceLoading?.begin('#transfer-acts-list'));
     populateYearFilter(response.years || []);
     displayTransferActs(response.results || []);
     updatePagination(response);

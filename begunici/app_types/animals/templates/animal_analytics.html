@@ -1,256 +1,185 @@
 {% extends 'base.html' %}
 {% load static clinical_tags %}
 
+{% block title %}Аналитика · {{ animal.tag.tag_number }}{% endblock %}
+
 {% block content %}
+<link rel="stylesheet" href="{% static 'css/animal-history.css' %}?v=2">
 <div id="analytics-detail" data-tag-number="{{ animal.tag.tag_number }}" data-animal-type="{{ animal_type }}">
-    <div class="container-fluid">
-        <div class="row mb-4">
-            <div class="col-12">
-                <h1 class="mb-3">Аналитика: {{ animal.tag.tag_number }}</h1>
+    <h1>Аналитика: {{ animal.tag.tag_number }}</h1>
+
+    {% clinical_history animal %}
+    <div id="animal-history-error" class="alert alert-warning" role="alert" hidden>
+        Не удалось загрузить аналитику.
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-2" onclick="location.reload()">Повторить</button>
+    </div>
+    <div id="animal-history">
+        <section id="weight-chart-card" class="card collapsed">
+            <div class="card-header">
+                <h5 class="card-title mb-0">График изменения веса</h5>
+                <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="toggle-weight-chart-btn"
+                        aria-controls="weight-chart" aria-expanded="false">Развернуть</button>
             </div>
-        </div>
-
-        {% clinical_history animal %}
-        <!-- График веса -->
-        <div class="row">
-            <div class="col-12 mb-4">
-                <div id="weight-chart-card" class="card collapsed">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="card-title mb-0">График изменения веса</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="text-end mb-2">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="toggle-weight-chart-btn">Развернуть</button>
-                        </div>
-                        <div class="weight-chart-container">
-                            <canvas id="weight-chart" style="width: 100% !important; height: 100% !important;"></canvas>
-                        </div>
-                    </div>
+            <div class="card-body">
+                <div class="weight-chart-container">
+                    <canvas id="weight-chart" aria-label="Изменение веса в килограммах" role="img"></canvas>
                 </div>
+                <p id="weight-chart-message" class="text-muted mb-0" hidden></p>
             </div>
-        </div>
+        </section>
 
-        <div class="row">
-            <div class="col-lg-6">
-                <!-- Календарь ветобработок -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">История ветобработок</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>Дата обработки</th>
-                                        <th>Класс</th>
-                                        <th>Препарат</th>
-                                        <th>Цель</th>
-                                        <th>Комментарий</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="vet-calendar">
-                                    <!-- Заполняется через JS -->
-                                </tbody>
-                            </table>
-                        </div>
-                        <div id="vet-calendar-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
-
-                <!-- История статусов -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">История статусов</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>Дата изменения</th>
-                                        <th>Старый статус</th>
-                                        <th>Новый статус</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="status-history-list">
-                                    <!-- Заполняется через JS -->
-                                </tbody>
-                            </table>
-                        </div>
-                        <div id="status-history-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
-
-                <!-- История перемещений -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">История перемещений</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>Дата и время</th>
-                                        <th>Старое место</th>
-                                        <th>Новое место</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="place-history"></tbody>
-                            </table>
-                        </div>
-                        <div id="place-history-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
-
-                <!-- История примечаний -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">История примечаний</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>Дата</th>
-                                        <th>Было</th>
-                                        <th>Стало</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="note-history"></tbody>
-                            </table>
-                        </div>
-                        <div id="note-history-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
+        {% if animal_type == 'maker' or animal_type == 'ram' %}
+        <section class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">Плодовитость и первоокоты</h5>
+                <label for="male-fertility-year" class="ms-auto">Год</label>
+                <select id="male-fertility-year" class="form-select form-select-sm w-auto"></select>
             </div>
-
-            <div class="col-lg-6">
-                <!-- Список детей -->
-                <div class="card mb-4">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="card-title mb-0">Список детей</h5>
-                        <span class="badge bg-secondary" id="children-count">0</span>
-                    </div>
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <label>
-                                <input type="checkbox" id="hide-archived-children"> Скрыть архивных детей
-                            </label>
-                        </div>
-                        <div class="table-responsive">
-                            <table class="table table-striped" id="children-table">
-                                <thead>
-                                    <tr>
-                                        <th>Бирка</th>           
-                                        <th>Тип животного</th>
-                                        <th>Возраст</th>
-                                        <th>Первый вес</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="children-list"></tbody>
-                            </table>
-                        </div>
-                        <div id="children-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
-
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">История упитанности</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>Дата</th>
-                                        <th>Индекс</th>
-                                        <th>Расшифровка</th>
-                                        <th>Примечание</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="body-condition-history-list"></tbody>
-                            </table>
-                        </div>
-                        <div id="body-condition-page-numbers" class="mt-3"></div>
-                    </div>
-                </div>
-
-                {% if animal_type == 'maker' or animal_type == 'ram' %}
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h5 class="card-title mb-0">Плодовитость и первоокоты</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="row g-2 align-items-end mb-3">
-                            <div class="col-auto">
-                                <label for="male-fertility-year" class="form-label mb-1">Год</label>
-                                <select id="male-fertility-year" class="form-select form-select-sm"></select>
-                            </div>
-                        </div>
-                        <div class="mb-2">
-                            <strong>Плодовитость:</strong>
-                            <span id="male-fertility-value">-</span>
-                        </div>
-                        <div>
-                            <strong>Количество первоокотов:</strong>
-                            <span id="male-first-lambings-value">0</span>
-                        </div>
-                    </div>
-                </div>
-                {% endif %}
+            <div class="card-body d-flex flex-wrap gap-3 justify-content-between">
+                <div><strong>Плодовитость:</strong> <span id="male-fertility-value">-</span></div>
+                <div><strong>Количество первоокотов:</strong> <span id="male-first-lambings-value">0</span></div>
             </div>
+        </section>
+        {% endif %}
+
+        <div class="history-grid">
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">История ветобработок</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" aria-label="История ветобработок">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Дата обработки</th>
+                                    <th scope="col">Класс</th>
+                                    <th scope="col">Препарат</th>
+                                    <th scope="col">Цель</th>
+                                    <th scope="col">Комментарий</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vet-calendar"></tbody>
+                        </table>
+                    </div>
+                    <div id="vet-calendar-page-numbers"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">Список детей</h5><span class="badge bg-secondary" id="children-count">0</span>
+                    <label class="children-filter">
+                        <input type="checkbox" id="hide-archived-children"> Скрыть архивных детей
+                    </label>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" id="children-table" aria-label="Список детей">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Бирка</th>
+                                    <th scope="col">Тип животного</th>
+                                    <th scope="col">Возраст</th>
+                                    <th scope="col">Первый вес</th>
+                                </tr>
+                            </thead>
+                            <tbody id="children-list"></tbody>
+                        </table>
+                    </div>
+                    <div id="children-page-numbers"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">История статусов</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" aria-label="История статусов">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Дата изменения</th>
+                                    <th scope="col">Старый статус</th>
+                                    <th scope="col">Новый статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="status-history-list"></tbody>
+                        </table>
+                    </div>
+                    <div id="status-history-page-numbers"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">История перемещений</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" aria-label="История перемещений">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Дата и время</th>
+                                    <th scope="col">Старое место</th>
+                                    <th scope="col">Новое место</th>
+                                </tr>
+                            </thead>
+                            <tbody id="place-history"></tbody>
+                        </table>
+                    </div>
+                    <div id="place-history-page-numbers"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">История примечаний</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" aria-label="История примечаний">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Дата</th>
+                                    <th scope="col">Было</th>
+                                    <th scope="col">Стало</th>
+                                </tr>
+                            </thead>
+                            <tbody id="note-history"></tbody>
+                        </table>
+                    </div>
+                    <div id="note-history-page-numbers"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">История упитанности</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" aria-label="История упитанности">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Дата</th>
+                                    <th scope="col">Индекс</th>
+                                    <th scope="col">Расшифровка</th>
+                                    <th scope="col">Примечание</th>
+                                </tr>
+                            </thead>
+                            <tbody id="body-condition-history-list"></tbody>
+                        </table>
+                    </div>
+                    <div id="body-condition-page-numbers"></div>
+                </div>
+            </section>
         </div>
     </div>
 </div>
 
 <script src="{% static 'vendor/chart/dist/chart.umd.js' %}"></script>
-<script type="module" src="{% static 'js/animal_analytics.js' %}?v=pager2-text2"></script>
-
-
-<style>
-/* Стили для пагинации */
-
-
-
-
-
-
-#weight-chart-card {
-    width: 100%;
-}
-
-#weight-chart-card.collapsed {
-    max-width: 760px;
-    margin-left: 0;
-    margin-right: auto;
-}
-
-#weight-chart-card.expanded {
-    max-width: 100%;
-}
-
-.weight-chart-container {
-    position: relative;
-    width: 100%;
-    transition: height 0.2s ease-out;
-}
-
-#weight-chart-card.collapsed .weight-chart-container {
-    height: 300px;
-}
-
-#weight-chart-card.expanded .weight-chart-container {
-    height: 500px;
-}
-
-.note-history-text {
-    max-width: 260px;
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-</style>
+<script type="module" src="{% static 'js/animal_history.js' %}?v=2"
+        onerror="document.getElementById('animal-history').hidden = true; document.getElementById('animal-history-error').hidden = false"></script>
 {% endblock %}

@@ -149,7 +149,8 @@ async function refreshFactual() {
     message('');
     setBusy(true);
     try {
-        const factual = await apiRequest(`${root.dataset.factualUrl}?barn_number=${state.barn}`);
+        const factual = await apiRequest(`${root.dataset.factualUrl}?barn_number=${state.barn}`)
+            .finally(globalThis.serviceLoading?.begin('#calculator-composition'));
         applyFactual(factual);
     } catch (error) {
         renderComposition(state.config.empty_composition);
@@ -335,7 +336,8 @@ form.addEventListener('input', event => {
 async function initialize() {
     setBusy(true);
     try {
-        state.config = await apiRequest(root.dataset.configUrl);
+        state.config = await apiRequest(root.dataset.configUrl)
+            .finally(globalThis.serviceLoading?.begin('#calculator-form'));
         state.barn = String(state.config.profiles[0].barn_number);
         renderTabs();
         await applySelection();

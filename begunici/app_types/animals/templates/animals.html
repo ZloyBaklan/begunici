@@ -148,39 +148,39 @@
                     <div class="calendar-legend mt-2" role="region" aria-label="Обозначения событий календаря" tabindex="0">
                         <div class="calendar-legend-track">
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-lambing, #dc3545);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-lambing);"></span>
                                 <small>Ожидаемые роды</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-ram-removal, #ead8b8);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-ram-removal);"></span>
                                 <small>Напоминание о снятии барана</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-notes, #57ad68);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-notes);"></span>
                                 <small>Заметки</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-weighing, #007bff);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-weighing);"></span>
                                 <small>Невыполненные взвешивания</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-weighing-completed, #003f8c);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-weighing-completed);"></span>
                                 <small>Выполненные взвешивания</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-shearing, #9b5cf6);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-shearing);"></span>
                                 <small>Напоминание о стрижке</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-shearing-treatments, #3b1d6d);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-shearing-treatments);"></span>
                                 <small>Стрижка</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-vet-treatments, #d9902f);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-vet-treatments);"></span>
                                 <small>Ветобработка</small>
                             </div>
                             <div class="legend-item">
-                                <span class="legend-color" style="background-color: var(--cal-vet-expiring, #ffeb3b);"></span>
+                                <span class="legend-color" style="background-color: var(--cal-vet-expiring);"></span>
                                 <small>Окончание срока действия ветобработки</small>
                             </div>
                         </div>
@@ -226,119 +226,37 @@
 }
 
 .calendar-table td.other-month {
-    color: #ccc;
-    background-color: #f8f9fa;
+    color: var(--secondary);
+    background-color: var(--quiet);
 }
 
-.calendar-table td.has-lambing {
-    background-color: var(--cal-lambing, #dc3545) !important;
-    color: white;
+.calendar-table td[class*="has-"] {
+    color: var(--fg) !important;
     font-weight: bold;
 }
 
-.calendar-table td.has-notes {
-    background-color: var(--cal-notes, #57ad68) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-vet-treatment {
-    background-color: var(--cal-vet-treatments, #d9902f) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-vet-expiring {
-    background-color: var(--cal-vet-expiring, #ffeb3b) !important;
-    color: black;
-    font-weight: bold;
-}
-
-.calendar-table td.has-weighing {
-    background-color: var(--cal-weighing, #007bff) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-weighing-completed {
-    background-color: var(--cal-weighing-completed, #003f8c) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-shearing {
-    background-color: var(--cal-shearing, #9b5cf6) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-shearing-treatment {
-    background-color: var(--cal-shearing-treatments, #3b1d6d) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-ram-removal {
-    background-color: var(--cal-ram-removal, #ead8b8) !important;
-    color: #3f3529;
-    font-weight: bold;
-}
-
-.calendar-table td.has-multiple-events {
-    position: relative;
-}
+.calendar-table td.has-lambing { background-color: var(--cal-lambing) !important; }
+.calendar-table td.has-notes { background-color: var(--cal-notes) !important; }
+.calendar-table td.has-vet-treatment { background-color: var(--cal-vet-treatments) !important; }
+.calendar-table td.has-vet-expiring { background-color: var(--cal-vet-expiring) !important; }
+.calendar-table td.has-weighing { background-color: var(--cal-weighing) !important; }
+.calendar-table td.has-weighing-completed { background-color: var(--cal-weighing-completed) !important; }
+.calendar-table td.has-shearing { background-color: var(--cal-shearing) !important; }
+.calendar-table td.has-shearing-treatment { background-color: var(--cal-shearing-treatments) !important; }
+.calendar-table td.has-ram-removal { background-color: var(--cal-ram-removal) !important; }
 
 .calendar-table td.has-multiple-events .lambing-count {
-    background-color: rgba(0, 0, 0, 0.7);
-    color: white;
+    background-color: var(--paper);
+    color: var(--fg);
+    border: 1px solid var(--hair);
     border-radius: 3px;
     padding: 1px 3px;
     font-size: 0.7em;
 }
 
-.calendar-table td.has-both {
-    background: linear-gradient(45deg, #dc3545 50%, #28a745 50%) !important;
-    color: white;
-    font-weight: bold;
-}
-
-.calendar-table td.has-lambing:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-notes:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-weighing:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-weighing-completed:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-shearing:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-vet-treatment:hover,
-.calendar-table td.has-vet-expiring:hover,
-.calendar-table td.has-shearing-treatment:hover,
-.calendar-table td.has-ram-removal:hover {
-    filter: brightness(0.95);
-}
-
-.calendar-table td.has-both:hover {
-    background: linear-gradient(45deg, #c82333 50%, #218838 50%) !important;
-}
-
-.calendar-table td:hover {
-    background-color: #e9ecef;
-}
-
-.calendar-table td.has-lambing:hover {
-    filter: brightness(0.95);
+@media (hover: hover) {
+    .calendar-table td[class*="has-"]:hover { filter: brightness(.96); }
+    .calendar-table td:not([class*="has-"]):hover { background-color: var(--quiet); }
 }
 
 .day-number {
@@ -403,6 +321,6 @@
 }
 </style>
 
-<script src="{% static 'js/calendar.js' %}?v=5.4-text2"></script>
+<script src="{% static 'js/calendar.js' %}?v=5.5-muted-theme"></script>
 {% endblock %}
 

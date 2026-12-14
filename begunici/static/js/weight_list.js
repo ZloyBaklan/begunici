@@ -99,7 +99,8 @@
             total.textContent = '0';
             noData.hidden = true;
             errorBox.hidden = true;
-            loading.hidden = false;
+            const finish = globalThis.serviceLoading?.begin(rows);
+            loading.hidden = Boolean(finish);
             document.getElementById('weight-results').setAttribute('aria-busy', 'true');
             try {
                 const response = await fetch(`${root.dataset.apiUrl}?${params}`, {
@@ -125,6 +126,7 @@
                 errorBox.textContent = error.message;
                 errorBox.hidden = false;
             } finally {
+                finish?.();
                 if (id === requestId) {
                     loading.hidden = true;
                     document.getElementById('weight-results').setAttribute('aria-busy', 'false');

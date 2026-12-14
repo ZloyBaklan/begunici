@@ -5,3 +5,7 @@
     <link rel="stylesheet" href="{% static 'css/service-pager.css' %}" media="screen">
     <link rel="stylesheet" href="{% static 'css/admin-theme.css' %}" media="screen">
 {% endblock %}
+{% block footer %}
+    {{ block.super }}
+    {% include "partials/service_loading.html" %}
+{% endblock %}

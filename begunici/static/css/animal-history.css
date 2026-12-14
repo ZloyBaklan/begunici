@@ -1,0 +1,112 @@
+/* Keep the table, its heading and its pager aligned with the adjacent card. */
+#animal-history:not([hidden]),
+#animal-history .history-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+}
+
+#analytics-detail > .card.mb-4 {
+    margin-bottom: 18px !important;
+}
+
+#analytics-detail .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 56px;
+    padding: 11px 16px;
+}
+
+#analytics-detail .card-body {
+    padding: 16px;
+}
+
+#animal-history .children-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 0 auto;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+#animal-history #children-count {
+    background: var(--quiet) !important;
+    color: var(--fg) !important;
+    font-variant-numeric: tabular-nums;
+}
+
+#animal-history .archived-child {
+    color: #a43539;
+    cursor: pointer;
+}
+
+[data-mode=dark] #animal-history .archived-child {
+    color: #ffa9ac;
+}
+
+#animal-history .history-grid .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+#animal-history .table-responsive,
+#animal-history .table,
+#animal-history .service-pager {
+    margin: 0;
+}
+
+#animal-history .table th {
+    vertical-align: middle;
+    line-height: 1.35;
+    padding-block: 8px;
+}
+
+#animal-history .table tbody {
+    border-top: 1px solid var(--hair);
+}
+
+#animal-history .note-history-text {
+    max-width: 260px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#animal-history [id$="-page-numbers"] {
+    margin-top: auto;
+}
+
+#animal-history .weight-chart-container {
+    position: relative;
+    height: clamp(200px, 23vw, 260px);
+}
+
+#weight-chart-card.expanded .weight-chart-container {
+    height: clamp(360px, 60vh, 550px);
+}
+
+@media (min-width: 1100px) {
+    #animal-history .history-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #animal-history .history-grid thead tr {
+        height: 56px;
+    }
+}
+
+@media (max-width: 540px) {
+    #animal-history .children-filter {
+        width: 100%;
+        margin-left: 0;
+        min-height: 32px;
+    }
+
+    #analytics-detail .card-header,
+    #analytics-detail .card-body {
+        padding: 12px;
+    }
+}

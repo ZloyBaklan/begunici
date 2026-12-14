@@ -10,8 +10,12 @@ import subprocess
 import sys
 import time
 
-from db_maintenance import ENV, docker, fingerprint, verified_image_id
-from verify_transition import check_history
+if __package__:
+    from .db_maintenance import ENV, docker, fingerprint, verified_image_id
+    from .verify_transition import check_release_history, check_release_tables, image_release
+else:
+    from db_maintenance import ENV, docker, fingerprint, verified_image_id
+    from verify_transition import check_release_history, check_release_tables, image_release
 
 PGDATA = "/var/lib/postgresql/data"
 NAME = re.compile(r"(?:auto_backup_\d{4}-\d\d-\d\d|backup_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)_([0-9a-f]{64})\.sql\.age")
@@ -67,6 +71,7 @@ def recover(args):
     volume = tag + "-data"
     print("New isolated volume:", volume, flush=True)
     require(not docker("volume", "ls", "-q", "--filter", f"name=^{volume}$").strip(), "Existing volume.")
+    history, tables = image_release(args.web_id, docker)
     docker("volume", "create", "--label", "begunici.recovery=" + tag, volume)
     info = json.loads(docker("volume", "inspect", volume))[0]
     require(info["Labels"].get("begunici.recovery") == tag and info["Driver"] == "local"
@@ -103,11 +108,13 @@ def recover(args):
         result = fingerprint(cid, database="recovery_check")
         print(json.dumps(result), flush=True)
         require(expected is None or expected == result, "Recovered fingerprint mismatch. Keep isolated.")
+        check_release_history(cid, history, database="recovery_check")
+        check_release_tables(cid, tables, database="recovery_check")
         docker("exec", cid, "psql", "-X", "-w", "-U", "admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                "-c", "ALTER DATABASE recovery_check RENAME TO begunici")
-        check_history(cid, upgraded=True)
+        launch(*common, "-e", "PGOPTIONS=-cdefault_transaction_read_only=on",
+               args.web_id, "python", "manage.py", "migrate", "--check", "--noinput", env=env)
         require(fingerprint(cid) == result, "Fingerprint changed.")
-        launch(*common, args.web_id, "python", "manage.py", "migrate", "--check", "--noinput", env=env)
     finally:
         if cid:
             docker("stop", "-t", "120", cid)

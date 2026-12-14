@@ -214,3 +214,4 @@ volumes:
     # Local cutovers can keep the previous data volume intact for rollback.
     name: "${BEGUNICI_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME}_pgdata}"
   encrypted_backups:
+    name: "${BEGUNICI_BACKUP_VOLUME:-${COMPOSE_PROJECT_NAME}_encrypted_backups}"

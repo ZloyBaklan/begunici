@@ -80,7 +80,8 @@ async function fetchProgenyActs(page = 1) {
     params.set("page_size", String(pageSize));
     setUrlParams(params);
 
-    const response = await apiRequest(`/animals/api/acts/progeny/?${params.toString()}`);
+    const response = await apiRequest(`/animals/api/acts/progeny/?${params.toString()}`)
+        .finally(globalThis.serviceLoading?.begin('#progeny-acts-list'));
     displayProgenyActs(response.results || []);
     updatePagination(response);
 }

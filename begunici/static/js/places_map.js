@@ -665,7 +665,8 @@ async function loadBarnsSelector() {
     
     try {
         // Получаем все места
-        const places = await loadAllPages('/veterinary/api/place/?page_size=100');
+        const places = await loadAllPages('/veterinary/api/place/?page_size=100')
+            .finally(globalThis.serviceLoading?.begin('#barns-list'));
         
         // Группируем места по овчарням БЕЗ подсчета животных
         const barnGroups = groupPlacesByBarn(places);
@@ -767,7 +768,8 @@ async function loadSpecificBarn(barnNumber) {
         console.log(`Загружаем статистику для овчарни ${barnNumber}`);
         
         // Используем новый быстрый API для получения статистики
-        const barnStats = await apiRequest(`/veterinary/api/barn/${barnNumber}/statistics/`);
+        const barnStats = await apiRequest(`/veterinary/api/barn/${barnNumber}/statistics/`)
+            .finally(globalThis.serviceLoading?.begin('#barn-content'));
         
         console.log(`Получена статистика:`, barnStats);
         

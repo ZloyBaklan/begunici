@@ -108,6 +108,12 @@ def expected_bindings(farm, tunnel):
             valid = False
         require(valid, ".env: expected two distinct private IPv4 farm addresses")
         expected["web"] = {(str(ip), "8000") for ip in addresses} | {("127.0.0.1", "8000")}
+        expected["web_lan2"] = value("FARM_LAN_IP_2")
+        overlay = ROOT / "docker-compose.override.yml"
+        if overlay.is_file():
+            contents = overlay.read_text(encoding="utf-8-sig")
+            if "${FARM_LAN_IP_2" in contents:
+                expected["web_split"] = ":8000:8001" in contents
     if tunnel:
         port = value("DB_LOCAL_PORT", "54320")
         require(re.fullmatch("[1-9][0-9]{0,4}", port) and int(port) <= 65535 and not (farm and port == "8000"),
@@ -137,7 +143,20 @@ def check_container(name, item, args, bindings):
         expected = {"8000/tcp"}
     if name == "db" and name in bindings:
         expected = {"5432/tcp"}
+    split = None
     for ports in (host["PortBindings"] or {}, item["NetworkSettings"]["Ports"] or {}):
+        if name == "web" and name in bindings and not args.https:
+            uses_second = bool(ports.get("8001/tcp"))
+            require((split is None or split == uses_second)
+                    and uses_second == bindings.get("web_split", uses_second),
+                    "web: inconsistent port mappings")
+            split = uses_second
+            actual = sorted((key, b["HostIp"], b["HostPort"])
+                            for key, entries in ports.items() for b in entries or [])
+            wanted = sorted(("8001/tcp" if split and ip == bindings["web_lan2"] else "8000/tcp", ip, port)
+                            for ip, port in bindings["web"])
+            require(actual == wanted, "web: unexpected address or host port")
+            continue
         require({port for port, entries in ports.items() if entries} == expected,
                 f"{name}: published ports")
         if name in bindings:
@@ -205,15 +224,22 @@ def free_space(item, path, args):
     return mib
 
 
-def check(args):
+def check(args, *, local_preflight=None):
     bindings = expected_bindings(args.farm, args.db_tunnel)
     services = inventory(args)
     web, db = services["web"], services["db"]
     # Config.Image is just a tag. An old bot can use that tag with different dependencies.
     require(re.fullmatch("sha256:[0-9a-f]{64}", web["Image"]), "web: invalid image ID")
+    # Only the updater's local preflight may reconcile an earlier web-only rebuild.
+    # CLI monitoring and the post-update check always require identical images.
+    prior = {}
+    if local_preflight is not None:
+        require(not (args.farm or args.db_tunnel or args.storefront or args.https)
+                and set(services) == {"db", "web", "backup", "feed-calendar"}, "Unexpected local services")
+        prior = local_preflight(services)
     for name, item in services.items():
         if name not in {"db", "proxy"}:
-            require(item["Image"] == web["Image"], f"{name}: image differs from web")
+            require(item["Image"] == prior.get(name, web["Image"]), f"{name}: image differs from web")
         check_container(name, item, args, bindings)
     check_database_credentials(services)
     env = dict(s.split("=", 1) for s in web["Config"]["Env"])
@@ -238,7 +264,7 @@ def check(args):
     print(f"OK services={len(services)} pg_free_mib={pg_free} backup_free_mib={backup_free}")
 
 
-def main(argv=None):
+def main(argv=None, *, local_preflight=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("https", "backup", "cloud", "storefront", "sync", "farm", "db-tunnel"):
         parser.add_argument("--" + flag, action="store_true")
@@ -258,7 +284,7 @@ def main(argv=None):
     if args.offline and not args.farm:
         parser.error("--offline requires --farm")
     try:
-        check(args)
+        check(args, local_preflight=local_preflight)
     except Alarm as error:
         print(f"ALARM {error}", file=sys.stderr)
         return 1

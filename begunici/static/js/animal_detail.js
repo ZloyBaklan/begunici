@@ -444,7 +444,8 @@ function updateCarcassWeightDisplay(animal) {
 
 async function loadAnimalDetails(animalType, tagNumber) {
     try {
-        const animal = await apiRequest(`/animals/${animalType}/${tagNumber}/api/`, 'GET');
+        const animal = await apiRequest(`/animals/${animalType}/${tagNumber}/api/`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#dorper-display'));
         console.log(`Данные ${animalType}:`, animal); // Отладка данных
         document.getElementById('tag').value = animal.tag.tag_number;
         document.getElementById('birth_date').value = animal.birth_date ? formatDateToInput(animal.birth_date) : ''; // Преобразуем дату
@@ -605,7 +606,8 @@ async function loadCurrentVetTreatments() {
 
     try {
         console.log(`Загружаем текущие ветобработки для ${animalType} ${tagNumber}`);
-        const response = await apiRequest(`/animals/${animalType}/${tagNumber}/current_vet_treatments/`, 'GET');
+        const response = await apiRequest(`/animals/${animalType}/${tagNumber}/current_vet_treatments/`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#current-vet-treatments-table'));
         console.log('Текущие ветобработки:', response);
 
         const tableBody = document.getElementById('current-vet-treatments-body');
@@ -673,12 +675,12 @@ function createVetTreatmentRow(treatment) {
     }
 
     row.innerHTML = `
+        <td class="${remainingClass}">${remainingText}</td>
         <td>${treatment.veterinary_care?.care_type || 'Не указан'}</td>
         <td>${treatment.veterinary_care?.medication || 'Нет препарата'}</td>
         <td>${treatment.veterinary_care?.purpose || 'Нет цели'}</td>
         <td>${careDate.toLocaleDateString('ru-RU')}</td>
         <td>${expiryDate.toLocaleDateString('ru-RU')}</td>
-        <td class="${remainingClass}">${remainingText}</td>
         <td class="text-muted" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${treatment.comments || 'Нет комментария'}">${treatment.comments || 'Нет комментария'}</td>
         <td>
             <button class="btn btn-sm btn-outline-secondary" onclick="hideVetTreatment(${treatment.id})">
@@ -1718,7 +1720,8 @@ async function loadLambings() {
     }
 
     try {
-        const lambings = await apiRequest(`/animals/lambing/by-animal/?animal_type=${animalType}&tag_number=${tagNumber}`, 'GET');
+        const lambings = await apiRequest(`/animals/lambing/by-animal/?animal_type=${animalType}&tag_number=${tagNumber}`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#lambing-history-list'));
         displayLambings(lambings);
     } catch (error) {
         console.error('Ошибка загрузки окотов:', error);
@@ -1737,7 +1740,8 @@ async function loadFatherLambings() {
     }
 
     try {
-        const lambings = await apiRequest(`/animals/lambing/by-father/?animal_type=${animalType}&tag_number=${tagNumber}`, 'GET');
+        const lambings = await apiRequest(`/animals/lambing/by-father/?animal_type=${animalType}&tag_number=${tagNumber}`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#father-lambing-history-list'));
         displayFatherLambings(lambings);
     } catch (error) {
         console.error('Ошибка загрузки истории окотов как отец:', error);
@@ -1759,7 +1763,8 @@ async function loadLambingGroups() {
     }
 
     try {
-        const groups = await apiRequest(`/animals/lambing-group/by-animal/?animal_type=${animalType}&tag_number=${tagNumber}&is_active=true`, 'GET');
+        const groups = await apiRequest(`/animals/lambing-group/by-animal/?animal_type=${animalType}&tag_number=${tagNumber}&is_active=true`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#active-lambing-groups-list'));
         displayLambingGroups(groups, groupsList, false);
     } catch (error) {
         console.error('Ошибка загрузки активных групп:', error);
@@ -1782,7 +1787,8 @@ async function loadFatherLambingGroups() {
     }
 
     try {
-        const groups = await apiRequest(`/animals/lambing-group/by-father/?animal_type=${animalType}&tag_number=${tagNumber}&is_active=true`, 'GET');
+        const groups = await apiRequest(`/animals/lambing-group/by-father/?animal_type=${animalType}&tag_number=${tagNumber}&is_active=true`, 'GET')
+            .finally(globalThis.serviceLoading?.begin('#father-active-lambing-groups-list'));
         displayLambingGroups(groups, groupsList, true);
     } catch (error) {
         console.error('Ошибка загрузки активных групп как отец:', error);

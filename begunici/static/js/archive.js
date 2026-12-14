@@ -213,7 +213,8 @@ async function fetchArchive(page = 1) {
         });
 
         currentPage = page;
-        const response = await apiRequest(`/animals/archive/?${requestParams.toString()}`);
+        const response = await apiRequest(`/animals/archive/?${requestParams.toString()}`)
+            .finally(globalThis.serviceLoading?.begin('#archive-list'));
 
         if (response && response.results) {
             displayArchive(response.results);

@@ -13,7 +13,7 @@ PASSWORDS = {"admin": "DB_PASSWORD", "app": "DB_APP_PASSWORD",
              "backup": "DB_BACKUP_PASSWORD", "migrate": "DB_MIGRATE_PASSWORD"}
 LOGINS = ("begunici_app", "begunici_backup", "begunici_migrate")
 MARKER = "Begunici service role v1 (begunici.public)"
-# Both supported Django histories (125 and 128) have the same 100 tables.
+# The two original Django histories (125 and 128) have the same 100 tables.
 # Additional manual_backup_* copies are read for complete dumps, never reassigned.
 SCHEMA = "1bdc8869cef063d4f6622db879e624a485dd7bec37e64bb22a6bd182aa6210b9"
 
@@ -127,9 +127,25 @@ SELECT CASE WHEN count(*)=0 THEN 'empty'
                                             OR roleid IN (SELECT oid FROM managed))
  THEN 'managed' ELSE 'foreign' END FROM managed;
 """
+
+
 # Fail before granting access to any unknown installation. The public CREATE and
 # TEMP defaults can only be tightened here if no other login would be affected.
-PREFLIGHT = f"""
+def preflight(tables=None):
+    """Only image_release may supply a table list, never the live installation."""
+    digest = SCHEMA
+    # Allow an empty database only for the original bootstrap procedure.
+    nonempty = "EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r') AND"
+    if tables is not None:
+        require(isinstance(tables, (tuple, list)) and len(tables) >= 100
+                and all(isinstance(t, str) and re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", t)
+                        and not t.startswith("manual_backup_") for t in tables)
+                and len(set(tables)) == len(tables) and "django_migrations" in tables,
+                "Проверьте список таблиц из закреплённого образа.")
+        digest = hashlib.sha256(",".join(sorted(tables)).encode("ascii")).hexdigest()
+        require(len(tables) > 100 or digest == SCHEMA, "Не совпадают таблицы исходного выпуска.")
+        nonempty = ""
+    return f"""
 DO $pre$
 BEGIN
  IF EXISTS (SELECT FROM pg_roles WHERE rolcanlogin AND rolname NOT IN
@@ -142,13 +158,16 @@ BEGIN
  OR EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace
              AND (proname <> 'animals_capture_rejection_change' OR prokind <> 'f' OR pronargs <> 0 OR prosecdef
                OR proowner NOT IN (SELECT oid FROM pg_roles WHERE rolname IN ('admin','begunici_migrate'))))
- OR (EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r')
-    AND (SELECT encode(sha256(convert_to(string_agg(relname,',' ORDER BY relname COLLATE "C"),'UTF8')),'hex')
+ OR ({nonempty}
+        (SELECT encode(sha256(convert_to(string_agg(relname,',' ORDER BY relname COLLATE "C"),'UTF8')),'hex')
           FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
-          AND relname !~ '^manual_backup_') IS DISTINCT FROM '{SCHEMA}')
+          AND relname !~ '^manual_backup_') IS DISTINCT FROM '{digest}')
  THEN RAISE EXCEPTION 'Unexpected database layout or other logins'; END IF;
 END $pre$;
 """
+
+
+PREFLIGHT = preflight()
 GRANTS = """
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE TEMPORARY ON DATABASE begunici FROM PUBLIC;
@@ -184,6 +203,42 @@ BEGIN
    END IF;
  END LOOP;
 END $dml$;
+"""
+
+# Called by the owner inside the same transaction that created these objects.
+# Pass only the difference between the two verified release graphs. Bind the
+# list outside the dollar-quoted block so no name can become executable SQL.
+NEW_OBJECT_GRANTS = """
+SELECT set_config('begunici.new_tables', array_to_json(%s::text[])::text, true);
+DO $grant$
+DECLARE tbl text; obj oid; seq text;
+BEGIN
+ IF current_database() <> 'begunici' OR current_user <> 'begunici_migrate'
+ THEN RAISE EXCEPTION 'Unexpected migration connection'; END IF;
+ FOR tbl IN SELECT json_array_elements_text(current_setting('begunici.new_tables')::json)
+ LOOP
+   SELECT oid INTO STRICT obj FROM pg_class
+     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+       AND relowner = 'begunici_migrate'::regrole AND relname::text = tbl
+       AND NOT has_table_privilege('begunici_app',oid,'SELECT')
+       AND NOT has_table_privilege('begunici_backup',oid,'SELECT')
+       AND tbl ~ '^[a-z_][a-z0-9_]{0,62}$' AND tbl !~ '^manual_backup_' AND tbl <> 'django_migrations';
+   EXECUTE 'GRANT SELECT ON TABLE public.' || quote_ident(tbl) || ' TO begunici_backup';
+   EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.' || quote_ident(tbl) || ' TO begunici_app';
+   FOR seq IN SELECT s.relname FROM pg_depend d JOIN pg_class s ON s.oid = d.objid
+       WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+         AND d.refobjid = obj AND d.refobjsubid > 0 AND d.deptype IN ('a','i')
+         AND s.relnamespace = 'public'::regnamespace AND s.relkind = 'S'
+         AND s.relowner = 'begunici_migrate'::regrole AND s.relname !~ '^manual_backup_'
+         AND NOT has_sequence_privilege('begunici_app',s.oid,'SELECT')
+         AND NOT has_sequence_privilege('begunici_backup',s.oid,'SELECT')
+         AND s.relname <> 'django_migrations_id_seq'
+   LOOP
+     EXECUTE 'GRANT SELECT ON SEQUENCE public.' || quote_ident(seq) || ' TO begunici_backup';
+     EXECUTE 'GRANT SELECT, USAGE ON SEQUENCE public.' || quote_ident(seq) || ' TO begunici_app';
+   END LOOP;
+ END LOOP;
+END $grant$;
 """
 
 VERIFY = """
@@ -252,9 +307,10 @@ def check_ports(info, tunnel_port=None):
                 "Проверьте адрес и порт БД. Для настройки ролей отключите публикацию.")
 
 
-def configure(info, raw, sql, docker, *, check_only, tunnel_port=None):
+def configure(info, raw, sql, docker, *, check_only, tunnel_port=None, tables=None):
     require(check_only or tunnel_port is None, "Изменение ролей с открытым портом запрещено.")
     check_ports(info, tunnel_port)
+    layout = preflight(tables)
     values = read_secrets(raw)
     container = info["Id"]
     require("POSTGRES_PASSWORD=" + values["admin"] in info["Config"]["Env"],
@@ -266,12 +322,12 @@ def configure(info, raw, sql, docker, *, check_only, tunnel_port=None):
     if state == "managed":
         check_connections(container, values, docker)
     if check_only:
-        sql(container, "BEGIN READ ONLY;\n" + PREFLIGHT + VERIFY + "COMMIT;")
+        sql(container, "BEGIN READ ONLY;\n" + layout + VERIFY + "COMMIT;")
     else:
         bootstrap = create_logins(values) if state == "empty" else ""
         try:
             sql(container, "BEGIN; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='90s';\n"
-                + PREFLIGHT + bootstrap + GRANTS + VERIFY + "COMMIT;")
+                + layout + bootstrap + GRANTS + VERIFY + "COMMIT;")
         except RuntimeError:
             raise RuntimeError("Настройка ролей не подтверждена. Проверьте состав схемы, наличие других "
                                "логинов и блокировок. Оставьте службы остановленными.") from None

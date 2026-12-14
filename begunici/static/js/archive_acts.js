@@ -133,7 +133,8 @@ async function fetchArchiveActs(page = 1) {
     }
     setUrlParams(params);
 
-    const response = await apiRequest(`/animals/api/acts/archive/?${params.toString()}`);
+    const response = await apiRequest(`/animals/api/acts/archive/?${params.toString()}`)
+        .finally(globalThis.serviceLoading?.begin('#archive-acts-list'));
     displayArchiveActs(response.results || []);
     updatePagination(response);
 }

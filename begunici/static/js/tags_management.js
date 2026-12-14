@@ -57,7 +57,8 @@ async function loadTemporaryTags() {
 
     tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Загрузка...</td></tr>';
     try {
-        const tags = await apiRequest("/animals/api/tags/temporary/");
+        const tags = await apiRequest("/animals/api/tags/temporary/")
+            .finally(globalThis.serviceLoading?.begin('#temporary-tags-list'));
         if (!tags.length) {
             tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Временных бирок нет</td></tr>';
             return;
@@ -123,7 +124,8 @@ async function loadRetaggingAnimals() {
 
     tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Загрузка...</td></tr>';
     try {
-        const animals = await apiRequest("/animals/api/tags/retagging/");
+        const animals = await apiRequest("/animals/api/tags/retagging/")
+            .finally(globalThis.serviceLoading?.begin('#retagging-animals-list'));
         if (!animals.length) {
             tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Животных на перебиркование нет</td></tr>';
             return;

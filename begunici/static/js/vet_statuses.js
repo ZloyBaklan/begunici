@@ -91,7 +91,8 @@ async function fetchStatuses(page = 1, searchQuery = null) {
             searchQuery = searchInput ? searchInput.value : '';
         }
         
-        const response = await apiRequest(url);
+        const response = await apiRequest(url)
+            .finally(globalThis.serviceLoading?.begin('#status-list'));
         console.log('Statuses response:', response);
         
         let statuses = Array.isArray(response) ? response : (response.results || []);

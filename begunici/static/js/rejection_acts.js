@@ -52,7 +52,8 @@ document.addEventListener("DOMContentLoaded", () => {
         root.setAttribute("aria-busy", "true");
         showMessage("Загрузка...");
         try {
-            const response = await apiRequest(`${root.dataset.listUrl}?${params}`);
+            const response = await apiRequest(`${root.dataset.listUrl}?${params}`)
+                .finally(globalThis.serviceLoading?.begin('#rejection-acts-list'));
             if (currentRequest !== requestId) return;
             params.set("page", String(response.page));
             window.history.replaceState({}, "", `${window.location.pathname}?${params}`);

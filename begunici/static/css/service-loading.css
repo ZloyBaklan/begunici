@@ -1,0 +1,109 @@
+.service-loading {
+    --loader-edge: #d9dfe3;
+    --loader-arc: #bf201c;
+    --loader-veil: rgb(244 246 247 / 78%);
+    --loader-blend: multiply;
+    --loader-filter: none;
+    position: fixed;
+    z-index: 1090;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    user-select: none;
+    background: var(--loader-veil);
+    backdrop-filter: blur(3px);
+    color: var(--fg, var(--body-fg, #1a2228));
+    font: 500 15px/1.35 "Segoe UI", Arial, sans-serif;
+    text-align: center;
+    animation: service-loading-in 130ms ease-out;
+}
+:is(html[data-mode=dark], html[data-theme=dark]) .service-loading {
+    --loader-edge: #414141;
+    --loader-arc: #ee6560;
+    --loader-veil: rgb(18 18 18 / 80%);
+    --loader-blend: normal;
+    --loader-filter: url(#service-loading-graphite);
+}
+@media (prefers-color-scheme: dark) {
+    html[data-theme=auto] .service-loading {
+        --loader-edge: #414141;
+        --loader-arc: #ee6560;
+        --loader-veil: rgb(18 18 18 / 80%);
+        --loader-blend: normal;
+        --loader-filter: url(#service-loading-graphite);
+    }
+}
+.service-loading-content {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+}
+.service-loading-mark {
+    display: grid;
+    place-items: center;
+    width: 84px;
+    aspect-ratio: 1;
+}
+.service-loading-mark > svg { grid-area: 1/1; overflow: hidden; }
+.service-loading-logo { width: 62%; margin-top: 4%; mix-blend-mode: var(--loader-blend); }
+.service-loading-logo image { filter: var(--loader-filter); }
+.service-loading-ring { width: 100%; fill: none; stroke: var(--loader-edge); stroke-width: 1.6; }
+.service-loading-arc {
+    stroke: var(--loader-arc);
+    stroke-linecap: round;
+    stroke-width: 2.55;
+    stroke-dasharray: 27 73;
+    transform-origin: 50% 50%;
+    transform: rotate(-122deg);
+    animation: service-loading-turn 1.4s linear infinite, service-loading-sweep 1.4s ease-in-out infinite;
+}
+@keyframes service-loading-turn { to { transform: rotate(238deg); } }
+@keyframes service-loading-sweep { 50% { stroke-dasharray: 10 90; } }
+@keyframes service-loading-in { from { opacity: 0; } }
+
+.service-loading-host { position: relative; min-height: 108px; }
+.service-loading-host > .service-loading {
+    position: absolute;
+    z-index: 4;
+    overflow: hidden;
+    border-radius: inherit;
+    font-size: 14px;
+}
+.service-loading-host .service-loading-content { gap: 8px; }
+.service-loading-host .service-loading-mark { width: 56px; }
+.service-loading-host > .service-loading .service-loading-content { position: absolute; }
+.service-loading-host > .service-loading .service-loading-content span { white-space: nowrap; }
+.service-loading-host > .statistics-loading,
+.service-loading-host > .loading { visibility: hidden; }
+#barn-feed-loading.service-loading-host > .service-loading { background: transparent; backdrop-filter: none; }
+#barns-list.service-loading-host + #barn-feed-loading { display: none; }
+/* On phones the end of the card list is below the fold. Use the spare space
+   next to the heading without moving the buttons under a user's finger. */
+@media (max-width: 700px) {
+    #barns-selector:has(> #barn-feed-loading.service-loading-host) { position: relative; }
+    #barn-feed-loading.service-loading-host {
+        position: absolute;
+        top: -8px;
+        right: 0;
+        width: 40px;
+        height: 40px;
+        min-height: 0;
+    }
+    #barn-feed-loading .service-loading-mark { width: 38px; }
+    #barn-feed-loading .service-loading-content span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+body:has(> .service-loading) .service-loading-host > .service-loading { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+    .service-loading, .service-loading-arc { animation: none; }
+}
+@media print {
+    .service-loading { display: none !important; }
+    .service-loading-host { min-height: 0; }
+}

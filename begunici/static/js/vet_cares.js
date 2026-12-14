@@ -161,7 +161,8 @@ async function fetchCares(page = 1, searchQuery = document.getElementById("care-
     try {
         const params = new URLSearchParams({page, page_size: pageSize});
         if (searchQuery.trim()) params.set("text", searchQuery.trim());
-        const response = await apiRequest(`/veterinary/api/care/?${params}`);
+        const response = await apiRequest(`/veterinary/api/care/?${params}`)
+            .finally(globalThis.serviceLoading?.begin('#care-list'));
         if (request !== listRequest) return;
         if (page === 'last') page = Math.max(1, Math.ceil(response.count / pageSize));
         const startIndex = (page - 1) * pageSize;

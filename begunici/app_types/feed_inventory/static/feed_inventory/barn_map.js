@@ -106,6 +106,7 @@
     });
     const refresh = async () => {
         const version = ++refreshVersion;
+        const finish = globalThis.serviceLoading?.begin('#barn-feed-loading', 'Загружаем сводку по овчарням…');
         try {
             const response = await fetch(config.dataset.url, {credentials:'same-origin', cache:'no-store'});
             if (!response.ok) throw new Error('Не удалось обновить кормовую сводку. Обновите карту.');
@@ -123,6 +124,8 @@
             decorate();
         } catch (error) {
             if (version === refreshVersion) config.replaceChildren(element('p', error.message, 'text-warning'));
+        } finally {
+            finish?.();
         }
     };
     new MutationObserver(decorate).observe(list,{childList:true,subtree:true});

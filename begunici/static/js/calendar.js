@@ -10,18 +10,6 @@ class LambingCalendar {
             'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
             'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
         ];
-        this.eventColors = {
-            lambing: '#dc3545',
-            notes: '#57ad68',
-            vet_treatments: '#d9902f',
-            vet_expiring: '#ffeb3b',
-            weighing: '#007bff',
-            weighing_completed: '#003f8c',
-            shearing: '#9b5cf6',
-            shearing_treatments: '#3b1d6d',
-            ram_removal: '#ead8b8'
-        };
-        
         this.init();
     }
     
@@ -35,7 +23,7 @@ class LambingCalendar {
             this.loadVetData(),
             this.loadWeighingData(),
             this.loadRamRemovalData()
-        ]).then(() => {
+        ]).finally(globalThis.serviceLoading?.begin('.calendar-container')).then(() => {
             // После загрузки всех данных рендерим календарь
             this.renderCalendar();
         }).catch(error => {
@@ -60,7 +48,7 @@ class LambingCalendar {
                     this.loadVetData(),
                     this.loadWeighingData(),
                     this.loadRamRemovalData()
-                ]);
+                ]).finally(globalThis.serviceLoading?.begin('.calendar-container'));
                 this.renderCalendar();
             });
         }
@@ -75,7 +63,7 @@ class LambingCalendar {
                     this.loadVetData(),
                     this.loadWeighingData(),
                     this.loadRamRemovalData()
-                ]);
+                ]).finally(globalThis.serviceLoading?.begin('.calendar-container'));
                 this.renderCalendar();
             });
         }
@@ -90,7 +78,7 @@ class LambingCalendar {
                     this.loadVetData(),
                     this.loadWeighingData(),
                     this.loadRamRemovalData()
-                ]);
+                ]).finally(globalThis.serviceLoading?.begin('.calendar-container'));
                 this.renderCalendar();
             });
         }
@@ -188,8 +176,7 @@ class LambingCalendar {
     }
 
     getEventColor(eventType) {
-        const type = this.eventColors[eventType] ? eventType : 'notes';
-        return `var(--cal-${type.replaceAll('_', '-')}, ${this.eventColors[type]})`;
+        return `var(--cal-${eventType.replaceAll('_', '-')})`;
     }
 
     splitWeighings(weighings) {
@@ -313,8 +300,6 @@ class LambingCalendar {
                         
                         // Применяем градиент как фон
                         cell.style.background = `linear-gradient(to right, ${gradientColors.join(', ')})`;
-                        cell.style.color = 'white';
-                        cell.style.fontWeight = 'bold';
                         
                         cell.innerHTML += `<div class="lambing-count">${totalCount}</div>`;
                     } else if (eventTypes.length === 1) {

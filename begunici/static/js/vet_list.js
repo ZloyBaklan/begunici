@@ -311,7 +311,8 @@ async function loadVetList() {
     const vetList = document.getElementById('vet-list');
     
     // Показываем индикатор загрузки
-    loading.style.display = 'block';
+    const finish = globalThis.serviceLoading?.begin(vetList);
+    loading.style.display = finish ? 'none' : 'block';
     noData.style.display = 'none';
     vetList.innerHTML = '';
     
@@ -350,6 +351,8 @@ async function loadVetList() {
         loading.style.display = 'none';
         noData.style.display = 'block';
         document.getElementById('total-count').textContent = '0';
+    } finally {
+        finish?.();
     }
 }
 

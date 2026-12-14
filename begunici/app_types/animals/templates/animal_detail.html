@@ -141,9 +141,12 @@
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
                         <h5 class="card-title mb-0">Основная информация</h5>
-                        {% if has_animal_certificate %}
-                            <a class="btn btn-sm btn-outline-secondary ms-auto" href="{% url 'animals:animal-certificate' animal_type=animal_type tag_number=animal.tag.tag_number %}">Скачать свидетельство</a>
-                        {% endif %}
+                        <div class="d-flex flex-wrap justify-content-end gap-2 ms-auto">
+                            <a class="btn btn-sm btn-outline-secondary" href="{% url 'animals:animal-genealogy' animal_type=animal_type tag_number=animal.tag.tag_number %}">Таблица генеалогии</a>
+                            {% if has_animal_certificate %}
+                                <a class="btn btn-sm btn-outline-secondary" href="{% url 'animals:animal-certificate' animal_type=animal_type tag_number=animal.tag.tag_number %}">Скачать свидетельство</a>
+                            {% endif %}
+                        </div>
                     </div>
                     <div class="card-body">
                         <div class="table-responsive">
@@ -208,7 +211,7 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label for="birth_date" class="form-label">Дата рождения:</label>
-                                    <input type="date" id="birth_date" value="{{ animal.birth_date }}" class="form-control">
+                                    <input type="date" id="birth_date" value="{{ animal.birth_date|date:'Y-m-d'|default:'' }}" class="form-control">
                                 </div>
                                 <div class="col-md-6">
                                     <label for="place" class="form-label">Овчарня:</label>
@@ -326,12 +329,12 @@
                             <table class="table table-striped" id="current-vet-treatments-table">
                                 <thead>
                                     <tr>
+                                        <th>Дней осталось</th>
                                         <th>Класс</th>
                                         <th>Препарат</th>
                                         <th>Цель</th>
                                         <th>Дата обработки</th>
                                         <th>Дата окончания</th>
-                                        <th>Дней осталось</th>
                                         <th>Комментарий</th>
                                         <th>Действия</th>
                                     </tr>
@@ -1001,6 +1004,6 @@
 {% include 'includes/archive_modal.html' %}
 
 <script src="{% static 'js/archive_act_modal.js' %}?v=20261212-weight"></script>
-<script src="{% static 'js/animal_detail.js' %}?v=animal-blood-labels-pager2"></script>
+<script src="{% static 'js/animal_detail.js' %}?v=animal-vet-days-first"></script>
 <script src="{% static 'clinical/card.js' %}?v=20261102"></script>
 {% endblock %}

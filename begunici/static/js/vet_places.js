@@ -111,7 +111,8 @@ async function fetchPlaces(page = 1, searchBarn = document.getElementById("searc
         const params = new URLSearchParams({page, page_size: pageSize});
         if (searchBarn.trim()) params.set("barn", searchBarn.trim());
         if (searchSection.trim()) params.set("section", searchSection.trim());
-        const response = await apiRequest(`/veterinary/api/place/?${params}`);
+        const response = await apiRequest(`/veterinary/api/place/?${params}`)
+            .finally(globalThis.serviceLoading?.begin('#place-list'));
         if (request !== listRequest) return;
         if (page === 'last') page = Math.max(1, Math.ceil(response.count / pageSize));
         const startIndex = (page - 1) * pageSize;

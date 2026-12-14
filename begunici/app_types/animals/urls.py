@@ -2,7 +2,7 @@ from django.urls import path, include
 from django.views.generic import TemplateView
 from rest_framework.routers import DefaultRouter
 from .animal_certificates import animal_certificate_download
-from .genealogy_export import genealogy_animals_api, genealogy_export_excel
+from .genealogy_export import animal_genealogy_download, genealogy_animals_api, genealogy_export_excel
 from .selection_status import active_selection
 from .views import (
     MakerViewSet,
@@ -148,6 +148,7 @@ urlpatterns = [
         "sheep/<str:tag_number>/info/", SheepDetailView.as_view(), name="sheep-detail"
     ),
     path("<str:animal_type>/<str:tag_number>/certificate/", animal_certificate_download, name="animal-certificate"),
+    path("<str:animal_type>/<str:tag_number>/genealogy/", animal_genealogy_download, name="animal-genealogy"),
     path(
         "main_archive/",
         ArchiveView.as_view(),

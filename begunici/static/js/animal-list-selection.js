@@ -46,7 +46,8 @@ export function createAnimalListSelection({endpoint, rowSelector, selection, sav
             sync();
         }
         const version = ++pageVersion;
-        const response = await apiRequest(`${endpoint}?${params}`);
+        const response = await apiRequest(`${endpoint}?${params}`)
+            .finally(globalThis.serviceLoading?.begin('#select-all'));
         if (version !== pageVersion) return null;
         total = Number(response.count ?? response.results?.length ?? response.length ?? 0);
         if (matchingKeys?.size !== total) matchingKeys = null;
