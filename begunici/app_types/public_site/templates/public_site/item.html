@@ -1,0 +1,28 @@
+{% load static i18n %}
+<article class="item product-card {% if with_photo %}with-photo{% else %}without-photo{% endif %}" data-index="{{ card.number|stringformat:'02d' }}">
+  {% if with_photo %}
+    <div class="item-photo">
+      <img src="{% if card.photo_url %}{{ card.photo_url }}{% else %}{% static card.image %}{% endif %}"
+           {% if card.thumbnail and not card.photo_url %}
+             srcset="{% static card.thumbnail %} 360w, {% static card.image %} 1024w"
+             sizes="(max-width: 740px) 104px, (max-width: 920px) 120px, 84px"
+           {% endif %}
+           alt="{{ card.name }}" decoding="async"{% if card.number > 4 %} loading="lazy"{% endif %}>
+    </div>
+  {% endif %}
+  <div class="item-info">
+    <h2>{{ card.name }}</h2>
+    {% if card.description %}<p class="description">{{ card.description }}</p>{% endif %}
+    <div class="meta">
+      <span class="stock">Наличие: много</span>
+      <span class="weight">Упаковка: {{ card.packaging }}</span>
+    </div>
+    <div class="price product-price">
+      {% if card.product.unit_price is not None %}
+        <strong>{% language 'ru' %}{{ card.product.unit_price|floatformat:"-2g" }}{% endlanguage %} ₽ / {{ card.product.get_price_unit_display }}</strong>
+      {% else %}
+        <a class="inline" href="{% url 'public_site:contacts' %}#order" aria-label="Уточнить цену — {{ card.name }}">Уточнить цену</a>
+      {% endif %}
+    </div>
+  </div>
+</article>

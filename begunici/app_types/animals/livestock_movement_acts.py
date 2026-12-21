@@ -11,14 +11,15 @@ from pathlib import Path
 from urllib.parse import quote
 
 from django.conf import settings
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import HttpResponse
 from django.utils import timezone
 
-from begunici.app_types.veterinary.vet_models import StatusHistory, WeightRecord
+from begunici.app_types.veterinary.vet_models import StatusHistory, Tag, WeightRecord
 
 from .excel_act_layout import ensure_merged_cell_width
 from .models import ARCHIVE_STATUS_NAMES, ArchiveAct, Ewe, Lambing, Maker, Ram, Sheep
+from .progeny_classification import PROGENY_TYPES, is_unweaned_progeny, progeny_end_date
 
 
 TEMPLATE_FILENAME = "sp-51.xlsx"
@@ -141,8 +142,34 @@ def build_status_history_map(tag_ids):
     return history_map
 
 
+def is_currently_active(animal):
+    status_name = animal.animal_status.status_type if animal.animal_status else ""
+    return not animal.is_archived and status_name not in ARCHIVE_STATUS_NAMES
+
+
+def _restored_archive_tags(tag_ids):
+    if not tag_ids:
+        return set()
+
+    active = Q()
+    for _, model in ANIMAL_MODELS:
+        relation = model._meta.model_name
+        active |= (
+            Q(**{f"{relation}__is_archived": False})
+            & ~Q(**{f"{relation}__animal_status__status_type__in": ARCHIVE_STATUS_NAMES})
+        )
+    return set(Tag.objects.filter(active, pk__in=tag_ids).values_list("pk", flat=True))
+
+
+def reporting_status_history(animal, histories):
+    if is_currently_active(animal):
+        # Preserve the audit trail, but do not use cancelled exits as herd statuses.
+        return [row for row in histories if not row.new_status or row.new_status.status_type not in ARCHIVE_STATUS_NAMES]
+    return histories
+
+
 def get_latest_archive_events(tag_ids=None, *, history_map=None, acts_only=False):
-    """Select one exit per tag across all dates, preferring acts to status history."""
+    """Select one uncancelled exit per tag, preferring acts to status history."""
     if tag_ids is not None:
         tag_ids = set(tag_ids)
         if not tag_ids:
@@ -189,7 +216,8 @@ def get_latest_archive_events(tag_ids=None, *, history_map=None, acts_only=False
                     and history.old_status_id != history.new_status_id):
                 latest_events[tag_id] = (tag_id, status_name, history_date)
 
-    return [latest_events[tag_id] for tag_id in sorted(latest_events)]
+    restored = _restored_archive_tags(latest_events)
+    return [latest_events[tag_id] for tag_id in sorted(latest_events.keys() - restored)]
 
 
 def build_archive_dates_map(tag_ids, history_map, *, archive_events=None):
@@ -201,7 +229,7 @@ def build_archive_dates_map(tag_ids, history_map, *, archive_events=None):
 def get_status_name_on_date(animal, history_map, as_of_date):
     tag_id = animal.tag_id
     latest_history = None
-    for history in history_map.get(tag_id, []):
+    for history in reporting_status_history(animal, history_map.get(tag_id, ())):
         history_date = normalize_date(history.change_date)
         if history_date and history_date <= as_of_date:
             latest_history = history
@@ -214,42 +242,14 @@ def get_status_name_on_date(animal, history_map, as_of_date):
     return animal.animal_status.status_type if animal.animal_status else ""
 
 
-def is_active_on_date(animal, history_map, archive_dates_map, as_of_date):
+def is_active_on_date(animal, archive_dates_map, as_of_date):
     if animal.birth_date and animal.birth_date > as_of_date:
         return False
-
-    tag_id = animal.tag_id
-    archive_dates = archive_dates_map.get(tag_id, [])
-    if archive_dates and as_of_date < min(archive_dates):
-        return True
-    current_status_name = animal.animal_status.status_type if animal.animal_status else ""
-
-    if animal.is_archived or current_status_name in ARCHIVE_STATUS_NAMES:
-        if not archive_dates:
-            return False
-        if any(archive_date <= as_of_date for archive_date in archive_dates):
-            return False
+    if is_currently_active(animal):
         return True
 
-    latest_history = None
-    for history in history_map.get(tag_id, []):
-        history_date = normalize_date(history.change_date)
-        if history_date and history_date <= as_of_date:
-            latest_history = history
-        elif history_date and history_date > as_of_date:
-            break
-
-    if latest_history:
-        status_name = latest_history.new_status.status_type if latest_history.new_status else ""
-        return status_name not in ARCHIVE_STATUS_NAMES
-
-    if archive_dates and min(archive_dates) > as_of_date:
-        return True
-
-    if archive_dates and min(archive_dates) <= as_of_date:
-        return False
-
-    return current_status_name not in ARCHIVE_STATUS_NAMES
+    archive_dates = archive_dates_map.get(animal.tag_id, ())
+    return bool(archive_dates and as_of_date < min(archive_dates))
 
 
 def build_sheep_first_lambing_map():
@@ -280,13 +280,6 @@ def was_sheep_ewe_on_date(animal, as_of_date, sheep_first_lambing_map):
         mother_category == Lambing.MOTHER_CATEGORY_EWE
         and as_of_date < first_lambing.actual_lambing_date
     )
-
-
-def is_unweaned_progeny(animal_type, animal, as_of_date):
-    if animal_type not in {"Ram", "Ewe"}:
-        return False
-    weaning_date = normalize_date(animal.date_otbivka)
-    return not weaning_date or as_of_date < weaning_date
 
 
 def get_year_group(prefix, birth_date, report_year):
@@ -405,13 +398,11 @@ def build_livestock_movement_group(year, month):
 
         active_at_beginning = is_active_on_date(
             animal,
-            history_map,
             archive_dates_map,
             begin_snapshot_date,
         )
         active_at_end = is_active_on_date(
             animal,
-            history_map,
             archive_dates_map,
             effective_period_end,
         )
@@ -446,22 +437,18 @@ def build_livestock_movement_group(year, month):
             )
             record_movement("incoming_groups", birth_group, animal, animal.birth_date)
 
-        if animal_type in {"Ram", "Ewe"}:
-            weaning_date = normalize_date(animal.date_otbivka)
-            if (weaning_date and period_start <= weaning_date <= effective_period_end
-                    and (not animal.birth_date or animal.birth_date < weaning_date)):
-                before_weaning = weaning_date - timedelta(days=1)
+        if animal_type in PROGENY_TYPES:
+            transfer_date = progeny_end_date(animal_type, animal)
+            if (transfer_date and period_start <= transfer_date <= effective_period_end
+                    and animal.birth_date < transfer_date):
+                before_transfer = transfer_date - timedelta(days=1)
                 # Include a transfer before a same-day exit, but not after an earlier exit.
-                if is_active_on_date(animal, history_map, archive_dates_map, before_weaning):
-                    from_group = classify_animal_group(
-                        animal_type, animal, before_weaning, year, sheep_first_lambing_map,
-                    )
+                if is_active_on_date(animal, archive_dates_map, before_transfer):
                     to_group = classify_animal_group(
-                        animal_type, animal, weaning_date, year, sheep_first_lambing_map,
+                        animal_type, animal, transfer_date, year, sheep_first_lambing_map,
                     )
-                    if from_group != to_group:
-                        record_movement("outgoing_groups", from_group, animal, weaning_date)
-                        record_movement("incoming_groups", to_group, animal, weaning_date)
+                    record_movement("outgoing_groups", "progeny", animal, transfer_date)
+                    record_movement("incoming_groups", to_group, animal, transfer_date)
             continue
 
         if born_in_period:

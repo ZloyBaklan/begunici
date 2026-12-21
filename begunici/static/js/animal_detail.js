@@ -19,6 +19,7 @@ const API_ERROR_FIELD_LABELS = {
     archive_act_number: 'Номер акта',
     archive_act_weight_date: 'Дата дополнительного веса',
     birth_date: 'Дата рождения',
+    birth_type: 'Тип рождения',
     carcass_weight: 'Вес туши',
     condition_index: 'Индекс упитанности',
     dead_lambs_count: 'Мертвые ягнята',
@@ -328,25 +329,17 @@ async function loadSelectOptions(selectId, apiEndpoint, selectedId = null) {
             return;
         }
 
-        let selectedOptionFound = false;
-        items.forEach(item => {
-            const option = document.createElement('option');
-            option.value = item.id;
-            option.textContent = item.status_type || item.sheepfold;
-            if (item.id === selectedId) {
-                option.selected = true;
-                selectedOptionFound = true;
-            }
-            select.appendChild(option);
-        });
-
-        if (selectId === 'animal_status' && selectedId && !selectedOptionFound) {
-            const keepCurrentOption = document.createElement('option');
-            keepCurrentOption.value = '';
-            keepCurrentOption.textContent = 'Оставить текущий статус';
-            keepCurrentOption.selected = true;
-            select.insertBefore(keepCurrentOption, select.firstChild);
+        if (selectId === 'animal_status') {
+            const keepCurrent = selectedId && !items.some(item => item.id === selectedId);
+            animalStatuses.fill(select, items, {
+                selectedId,
+                placeholder: keepCurrent ? 'Оставить текущий статус' : null,
+            });
+            return;
         }
+        items.forEach(item => {
+            select.add(new Option(item.sheepfold, item.id, false, item.id === selectedId));
+        });
     } catch (error) {
         console.error(`Ошибка загрузки ${selectId}:`, error);
     }
@@ -782,6 +775,14 @@ async function saveAnimalDetails() {
         needs_retagging: Boolean(document.getElementById('needs_retagging')?.checked),
     };
 
+    const birthType = document.getElementById('birth_type');
+    if (birthType && !birthType.disabled) {
+        if (!birthType.reportValidity()) return;
+        if (birthType.value !== birthType.defaultValue) {
+            data.birth_type = birthType.value === '' ? null : birthType.valueAsNumber;
+        }
+    }
+
     const treatmentField = document.getElementById('is_in_treatment');
     if (treatmentField && !treatmentField.disabled) data.is_in_treatment = treatmentField.checked;
 
@@ -898,28 +899,14 @@ async function loadArchiveStatuses() {
     try {
         const response = await apiRequest('/veterinary/api/status/?page_size=100', 'GET');
         const statuses = response.results || response;
-        const archiveStatuses = statuses.filter((status) =>
-            ['Падеж', 'Вынужденная прирезка', 'Реализация в живом весе', 'Убой на мясо'].includes(status.status_type)
-        );
-
         const statusSelect = document.getElementById('archive-status-select');
         if (!statusSelect) return;
-
-        statusSelect.innerHTML = '';
-
-        if (archiveStatuses.length === 0) {
-            alert('Нет статусов для переноса в архив. Создайте необходимые статусы.');
+        animalStatuses.fill(statusSelect, statuses, {archiveOnly: true});
+        if (!statusSelect.options.length) {
+            alert('Нет доступных статусов для переноса в архив.');
             closeArchiveModal();
             return;
         }
-
-        archiveStatuses.forEach((status) => {
-            const option = document.createElement('option');
-            option.value = status.id;
-            option.textContent = status.status_type;
-            statusSelect.appendChild(option);
-        });
-
         statusSelect.onchange = toggleArchiveActNumberField;
         toggleArchiveActNumberField();
     } catch (error) {
@@ -1431,11 +1418,15 @@ async function updateParents() {
     try {
         // Отправляем запрос на обновление родителей
         // Пустые строки преобразуем в null для удаления родителя
-        await apiRequest(`/animals/${animalType}/${tagNumber}/update_parents/`, 'PATCH', {
+        const result = await apiRequest(`/animals/${animalType}/${tagNumber}/update_parents/`, 'PATCH', {
             mother_tag_number: motherTagNumber || null,
             father_tag_number: fatherTagNumber || null,
         });
 
+        document.getElementById('inbreeding-display').textContent = result.inbreeding_display;
+        document.getElementById('birth-type-display').textContent = result.birth_type_display;
+        document.getElementById('birth-type-field').hidden = !result.can_edit_birth_type;
+        document.getElementById('birth_type').disabled = !result.can_edit_birth_type;
         alert('Родители успешно обновлены!');
 
         // Перезагружаем данные о родителях, чтобы обновить поля ввода с новыми значениями
@@ -1549,16 +1540,7 @@ async function openEweRamConversionModal() {
             animalType === 'ewe' ? 'Преобразование ярки в баранчика' : 'Преобразование баранчика в ярку'
         );
 
-        statusSelect.innerHTML = '';
-        (preview.status_options || []).forEach(statusOption => {
-            const option = document.createElement('option');
-            option.value = statusOption.id;
-            option.textContent = statusOption.status_type;
-            if (String(statusOption.id) === String(preview.default_status_id)) {
-                option.selected = true;
-            }
-            statusSelect.appendChild(option);
-        });
+        animalStatuses.fill(statusSelect, preview.status_options || [], {selectedId: preview.default_status_id});
 
         const hasConflicts = Boolean(preview.conflicts?.has_conflicts);
         if (warningBlock) {
@@ -3045,12 +3027,8 @@ async function loadStatusesForLamb(formElement) {
         if (!animalType) return;
 
         const statuses = await getLambStatusesForAnimalType(animalType);
-        statuses.forEach(status => {
-            const option = document.createElement('option');
-            option.value = status.id;
-            option.textContent = status.status_type;
-            select.appendChild(option);
-        });
+        if (getLambAnimalTypeByGender(formElement.querySelector('.lamb-gender')?.value) !== animalType) return;
+        animalStatuses.fill(select, statuses, {placeholder: 'Выберите статус'});
 
         applyDefaultLambStatus(formElement);
     } catch (error) {

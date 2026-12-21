@@ -22,7 +22,7 @@
         <div class="card-body">
             <form method="get" class="row g-3 align-items-end">
                 <div class="col-12 d-flex justify-content-end">
-                    <a href="{% url 'animals:journal-progeny' %}?{% if base_query %}{{ base_query }}&{% endif %}export=1" class="btn btn-success btn-export">
+                    <a href="{% url 'animals:journal-progeny' %}?{% if base_query %}{{ base_query }}&amp;{% endif %}export=1" class="btn btn-success btn-export">
                         Экспорт
                     </a>
                 </div>
@@ -77,24 +77,16 @@
                 <div class="col-12">
                     <div class="d-flex flex-wrap gap-3 align-items-center">
                         <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="all_dead_only" name="all_dead_only" value="1" {% if selected_all_dead_only %}checked{% endif %}>
-                            <label class="form-check-label" for="all_dead_only">Все дети мертвые</label>
-                        </div>
-                        <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="abortion_only" name="abortion_only" value="1" {% if selected_abortion_only %}checked{% endif %}>
                             <label class="form-check-label" for="abortion_only">Аборт</label>
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="has_dead_only" name="has_dead_only" value="1" {% if selected_has_dead_only %}checked{% endif %}>
-                            <label class="form-check-label" for="has_dead_only">Есть мертвые ягнята</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="barren_only" name="barren_only" value="1" {% if selected_barren_only %}checked{% endif %}>
-                            <label class="form-check-label" for="barren_only">Яловая</label>
+                            <label class="form-check-label" for="has_dead_only">Есть мертворожденные</label>
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="last_lambing_only" name="last_lambing_only" value="1" {% if selected_last_lambing_only %}checked{% endif %}>
-                            <label class="form-check-label" for="last_lambing_only">Только последние окоты матерей</label>
+                            <label class="form-check-label" for="last_lambing_only">Только последние окоты</label>
                         </div>
                     </div>
                 </div>
@@ -106,7 +98,7 @@
         <strong>Итого:</strong>
         ярок — {{ totals.ewes_count }},
         баранчиков — {{ totals.rams_count }},
-        мертвых — {{ totals.dead_count }},
+        мертворожденные — {{ totals.dead_count }},
         средний живой вес ярок — {{ totals.avg_ewe_weight_display }},
         средний живой вес баранчиков — {{ totals.avg_ram_weight_display }}
     </div>
@@ -118,7 +110,7 @@
                     <thead class="table-light">
                         <tr>
                             <th rowspan="2" style="width: 70px;">№</th>
-                            <th rowspan="2">Бирка матери</th>
+                            <th rowspan="2">Инвентарный номер овцематки (ярки)</th>
                             <th rowspan="2">Половозр. гр. матери</th>
                             <th rowspan="2">Дата окота</th>
                             <th rowspan="2">Родилось всего</th>
@@ -189,7 +181,7 @@
                 </table>
             </div>
 
-            {% service_pager page_obj %}
+            {% service_pager page_obj base_query %}
         </div>
     </div>
 </div>

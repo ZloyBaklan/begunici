@@ -16,7 +16,11 @@ from .vet_models import (
 
 # Сериализатор для статусов
 class StatusSerializer(serializers.ModelSerializer):
-    
+    color = serializers.RegexField(
+        r"^#[0-9a-fA-F]{6}$", required=False,
+        error_messages={"invalid": "Выберите цвет статуса."},
+    )
+
     class Meta:
         model = Status
         fields = ["id", "status_type", "color"]
@@ -48,45 +52,24 @@ class StatusSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
-        # Создаем список изменений для лога
-        changes = []
-        
-        # Проверяем изменения полей
-        old_status_type = instance.status_type
-        new_status_type = validated_data.get("status_type", instance.status_type)
-        if old_status_type != new_status_type:
-            changes.append(f"Название: {old_status_type} → {new_status_type}")
-        
         old_color = instance.color
         new_color = validated_data.get("color", instance.color)
-        if old_color != new_color:
-            changes.append(f"Цвет: {old_color} → {new_color}")
-        
-        # Обновляем поля
-        instance.status_type = new_status_type
+        if old_color == new_color:
+            return instance
+
         instance.color = new_color
-        instance.save()
-        
-        # Создаем подробный лог изменений
-        if changes:
+        instance.save(update_fields=["color"])
+        request = self.context.get("request")
+        if request and request.user.is_authenticated:
             from begunici.app_types.animals.models_user_log import UserActionLog
-            from django.contrib.auth.models import AnonymousUser
-            import pytz
-            
-            # Получаем текущий запрос из контекста (если доступен)
-            request = self.context.get('request')
-            if request and not isinstance(request.user, AnonymousUser):
-                moscow_tz = pytz.timezone('Europe/Moscow')
-                
-                changes_text = "; ".join(changes)
-                UserActionLog.objects.create(
-                    user=request.user,
-                    action_type="Редактирование статуса",
-                    object_type="Статус",
-                    object_id=instance.status_type,  # Используем название статуса как ID
-                    description=f"Изменения статуса '{instance.status_type}': {changes_text}"
-                )
-        
+
+            UserActionLog.objects.create(
+                user=request.user,
+                action_type="Редактирование статуса",
+                object_type="Статус",
+                object_id=instance.status_type,
+                description=f"Изменения статуса '{instance.status_type}': Цвет: {old_color} → {new_color}",
+            )
         return instance
 
     def validate_status_type(self, value):
@@ -95,17 +78,8 @@ class StatusSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Статус больше не используется. Выберите «Реализация в живом весе»."
             )
-        # Получаем текущий экземпляр, если он существует
-        instance = getattr(self, "instance", None)
-        if instance:
-            # Если текущий объект имеет то же значение, пропускаем проверку
-            if instance.status_type == value:
-                return value
-        # Если объект новый или значение изменено, проверяем на уникальность
-        if Status.objects.filter(status_type=value).exists():
-            raise serializers.ValidationError(
-                "Статус с таким названием уже существует."
-            )
+        if self.instance and self.instance.status_type != value:
+            raise serializers.ValidationError("Название системного статуса изменить нельзя.")
         return value
 
 
@@ -385,7 +359,7 @@ class PlaceMovementSerializer(serializers.ModelSerializer):
 class TagSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
-        fields = "__all__"
+        fields = ("id", "tag_number", "animal_type", "issue_date")
 
     def update(self, instance, validated_data):
         new_tag_number = validated_data.get("tag_number", instance.tag_number)

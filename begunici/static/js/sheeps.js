@@ -1,4 +1,4 @@
-import {animalRow, appendAnimalLink} from "./animal-table.js";
+import {animalRow, appendAnimalLink} from "./animal-table.js?v=status-groups1";
 import {createAnimalListSelection} from "./animal-list-selection.js";
 import {
     addRshnPresenceFilter,
@@ -413,14 +413,7 @@ async function loadStatuses() {
         // API возвращает пагинированные данные, берем массив из results
         const statuses = response.results || response;
         const select = document.getElementById('animal_status');
-        select.innerHTML = '<option value="">Выберите статус</option>';
-        
-        statuses.forEach(status => {
-            const option = document.createElement('option');
-            option.value = status.id;
-            option.textContent = status.status_type;
-            select.appendChild(option);
-        });
+        animalStatuses.fill(select, statuses, {placeholder: 'Выберите статус'});
     } catch (error) {
         console.error('Ошибка загрузки статусов:', error);
     }
@@ -632,23 +625,14 @@ async function loadArchiveStatuses() {
         const response = await apiRequest('/veterinary/api/status/?page_size=100');
         // API возвращает пагинированные данные, берем массив из results
         const statuses = response.results || response;
-        const archiveStatuses = statuses.filter(status => ['Падеж', 'Вынужденная прирезка', 'Реализация в живом весе', 'Убой на мясо'].includes(status.status_type));
-
         const statusSelect = document.getElementById('archive-status-select');
-        statusSelect.innerHTML = '';
-
-        if (archiveStatuses.length === 0) {
-            alert('Нет статусов для переноса в архив. Создайте необходимые статусы.');
+        if (!statusSelect) return;
+        animalStatuses.fill(statusSelect, statuses, {archiveOnly: true});
+        if (!statusSelect.options.length) {
+            alert('Нет доступных статусов для переноса в архив.');
             closeArchiveModal();
             return;
         }
-
-        archiveStatuses.forEach(status => {
-            const option = document.createElement('option');
-            option.value = status.id;
-            option.text = status.status_type;
-            statusSelect.add(option);
-        });
         statusSelect.onchange = toggleArchiveActNumberField;
         toggleArchiveActNumberField();
     } catch (error) {

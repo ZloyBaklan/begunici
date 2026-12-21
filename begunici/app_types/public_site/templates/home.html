@@ -1,145 +1,74 @@
 {% extends "base_public.html" %}
 {% load static %}
-
 {% block title %}Ферма Бегуницы{% endblock %}
-
 {% block content %}
-
-<section class="hero mb-5">
-
-  <div class="hero-media has-image"
-     style="background-image: url(&quot;{% static 'img/farm-wall.png' %}&quot;);">
-
-    <div class="hero-content">
-      <div class="hero-title">Ферма «Бегуницы»</div>
-      <div class="hero-kicker">
-        <span class="dot"></span>
-        <span>Австралийский Дорпер • фермерское хозяйство</span>
-      </div>
-
-      
-
-      <div class="hero-subtitle">
-        Разведение, натуральное мясо, племенная продажа,
-        ответственное фермерство и полный контроль качества.
-      </div>
-
-    </div>
-
-    <div class="hero-logo">
-      <img src="{% static 'img/logo.png' %}" alt="Логотип Ферма Бегуницы">
-    </div>
+<section class="opening">
+  <div class="farm-photo">
+    <img src="{% static 'storefront/images/white-ram.webp' %}" alt="Портрет дорпера в контуре сердца со знака фермы" decoding="async">
+    <svg class="heart" aria-hidden="true" viewBox="0 0 600 560" fill="none" stroke="currentColor" stroke-linecap="round">
+      <path d="M296 109 C164 -24 27 66 27 199 C27 332 185 422 268 491 M307 109 C443 -21 579 61 574 204 C567 333 437 400 339 488" stroke-width="12"></path>
+    </svg>
   </div>
-</section>
-
-<section class="mb-5">
-  <h2 class="section-title">Почему мы</h2>
-  <div class="section-rule"></div>
-
-  <div class="row g-4 mt-1">
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-icon feature-icon-green"><i class="fa-solid fa-seedling" aria-hidden="true"></i></div>
-        <div class="feature-title">Натуральное кормление</div>
-        <p class="feature-text">
-          Животные выращиваются без интенсивных промышленных технологий и гормонов роста.
-        </p>
-      </div>
-    </div>
-
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-icon medical"><i class="fa-solid fa-briefcase-medical"></i></div>
-        <div class="feature-title">Ветеринарный контроль</div>
-        <p class="feature-text">
-          Постоянный мониторинг состояния животных и прозрачный учёт всех процедур.
-        </p>
-      </div>
-    </div>
-
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-truck"></i></div>
-        <div class="feature-title">Поставка под заказ</div>
-        <p class="feature-text">
-          Работаем напрямую с покупателями и партнёрами, без лишних посредников.
-        </p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="mb-5">
-  <h2 class="section-title">Основные направления</h2>
-  <div class="section-rule"></div>
-
-  <div class="row g-4 mt-1">
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-title">Мясо дорпер</div>
-        <p class="feature-text">Высокое качество мяса с минимальным содержанием жира.</p>
-        <a href="{% url 'public_site:products' %}" class="text-decoration-none" style="color: var(--brand-red); font-weight: 800;">
-          Подробнее →
+  <div class="opening-inner">
+    <div class="opening-type">
+      <h1>Ферма <em>«Бегуницы»</em>
+      </h1>
+      <p class="lead">Мясо ягнёнка и племенные дорперы из Волосовского района Ленинградской области</p>
+      <div class="hero-actions">
+        <a href="{% url 'public_site:products' %}">Мясная продукция<i aria-hidden="true"></i>
         </a>
-      </div>
-    </div>
-
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-title">Племенное разведение</div>
-        <p class="feature-text">Работа с породой дорпер и контроль генетических линий.</p>
-        <a href="{% url 'public_site:tribe' %}" class="text-decoration-none" style="color: var(--brand-red); font-weight: 800;">
-          Подробнее →
-        </a>
-      </div>
-    </div>
-
-    <div class="col-md-4">
-      <div class="feature-card">
-        <div class="feature-title">Сотрудничество</div>
-        <p class="feature-text">Готовы к партнёрству с фермами, магазинами и переработчиками.</p>
-        <a href="{% url 'public_site:contacts' %}" class="text-decoration-none" style="color: var(--brand-red); font-weight: 800;">
-          Связаться →
+        <a href="{% url 'public_site:tribe' %}">Для разведения<i aria-hidden="true"></i>
         </a>
       </div>
     </div>
   </div>
 </section>
-
-
-<section id="map" class="mb-5">
-  <h2 class="section-title">Где мы находимся</h2>
-  <div class="section-rule"></div>
-
-  <div class="feature-card mt-3">
-    <div class="mb-3">
-      <div class="fw-bold">
-        Россия, Ленинградская область, Волосовский район
-      </div>
-      <div class="text-muted small">
-        (59.571908, 29.186340)
-      </div>
-    </div>
-
-    <div class="ratio ratio-16x9">
-      <iframe
-        src="https://yandex.ru/map-widget/v1/?ll=29.186340%2C59.571908&z=14&pt=29.186340%2C59.571908%2Cpm2rdm"
-        frameborder="0"
-        loading="lazy">
-      </iframe>
-    </div>
-
-    <div class="mt-2">
-      <a class="text-decoration-none"
-         href="https://yandex.ru/maps/?ll=29.186340%2C59.571908&z=14"
-         target="_blank" rel="noopener">
-        Открыть в Яндекс.Картах →
-      </a>
-    </div>
+<section class="section reasons" aria-label="О ферме">
+  <div class="features">
+    <article>
+      <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 25C8 18 14 14 22 9M6 22C1 8 15 7 28 4c0 11-2 23-19 20M13 16l1-5M13 16l6 1"></path>
+      </svg>
+      <h3>Натуральное кормление</h3>
+      <p>Выращиваем животных без гормонов роста</p>
+    </article>
+    <article>
+      <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 3C11 6 8 6 5 7v8c0 7 5 11 11 14 6-3 11-7 11-14V7C22 6 19 5 16 3ZM16 10v10M11 15h10"></path>
+      </svg>
+      <h3>Ветеринарный контроль</h3>
+      <p>Следим за здоровьем стада и ведём учёт процедур</p>
+    </article>
+    <article>
+      <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 10l12-6 12 6v13l-12 6-12-6ZM4 10l12 6 12-6M16 16v13M10 7l12 6v5"></path>
+      </svg>
+      <h3>Напрямую с фермы</h3>
+      <p>Принимаем заказы без посредников</p>
+    </article>
   </div>
 </section>
-
-
-
+<section class="section directions" aria-label="Направления фермы">
+  <div class="features">
+    <article>
+      <img class="feature-photo" src="{% static 'storefront/images/lamb-cherry.webp' %}" alt="Филе ягнёнка в фисташковой корочке с запечёнными томатами черри" decoding="async" loading="lazy">
+      <h3>Мясо ягнёнка</h3>
+      <p>Нежирное мясо для гриля, запекания и домашних блюд</p>
+      <a class="inline" href="{% url 'public_site:products' %}">К мясной продукции →</a>
+    </article>
+    <article>
+      <img class="feature-photo" src="{% static 'storefront/images/sky-pasture.webp' %}" alt="" decoding="async" loading="lazy">
+      <h3>Племенные дорперы</h3>
+      <p>Подберём барана или ярку для вашего стада</p>
+      <a class="inline" href="{% url 'public_site:tribe' %}">Выбрать животных →</a>
+    </article>
+    <article>
+      <img class="feature-photo" src="{% static 'storefront/images/orchard-flock.webp' %}" alt="" decoding="async" loading="lazy">
+      <h3>Сотрудничество</h3>
+      <p>Работаем с фермами, магазинами и переработчиками</p>
+      <a class="inline" href="{% url 'public_site:contacts' %}">Связаться →</a>
+    </article>
+  </div>
+</section>
+{% include "public_site/map.html" %}
 {% endblock %}
-

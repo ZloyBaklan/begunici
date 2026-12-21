@@ -315,8 +315,8 @@ async function loadStatusHistory(animalType, tagNumber, page = 1) {
                     });
                 }
 
-                const oldStatus = record.old_status?.status_type || 'Не было статуса';
-                const newStatus = record.new_status?.status_type || 'Не указано';
+                const oldStatus = animalStatuses.label(record.old_status?.status_type) || 'Не было статуса';
+                const newStatus = animalStatuses.label(record.new_status?.status_type) || 'Не указано';
                 
                 const row = document.createElement('tr');
                 for (const value of [formattedDateTime, oldStatus, newStatus]) {
@@ -530,7 +530,7 @@ function showArchiveMessage(status, date) {
     modal.innerHTML = `
         <div class="modal-content">
             <p>Данное животное перенесено в архив.</p>
-            <p><strong>Статус:</strong> ${escapeHtml(status || 'Не указано')}</p>
+            <p><strong>Статус:</strong> ${escapeHtml(animalStatuses.label(status) || 'Не указано')}</p>
             <p><strong>Дата архивирования:</strong> ${escapeHtml(date || 'Не указано')}</p>
             <button class="modal-close">Закрыть</button>
         </div>

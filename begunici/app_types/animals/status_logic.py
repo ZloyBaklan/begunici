@@ -1,4 +1,5 @@
 from calendar import monthrange
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -62,11 +63,13 @@ def get_required_status(status_name):
 
 
 def set_animal_status(animal, status_obj):
-    if not animal or not status_obj or animal.animal_status_id == status_obj.id:
+    # Reproduction actions must never serve as an implicit restore.
+    if (not animal or not status_obj or animal.is_archived or is_archive_status(animal.animal_status)
+            or animal.animal_status_id == status_obj.id):
         return False
 
     animal.animal_status = status_obj
-    animal.save()
+    animal.save(update_fields=["animal_status"])
     return True
 
 
@@ -152,7 +155,7 @@ def get_animal_status_validation_error(status_obj, animal_type, allow_archive=Fa
     normalized_type = normalize_animal_type(animal_type)
 
     if status_name == "Брак":
-        return "Брак теперь отдельная отметка назначения, а не статус животного."
+        return "«Брак» относится к особым отметкам, а не к статусам животного."
 
     if status_name in ARCHIVE_STATUS_NAMES:
         if allow_archive:
@@ -232,7 +235,7 @@ def build_group_place_warning(animal, target_place=None):
 
 
 def get_default_child_status():
-    return get_status_by_name(STATUS_UNDEFINED)
+    return get_required_status(STATUS_UNDEFINED)
 
 
 def get_lambing_children(lambing):
@@ -286,26 +289,36 @@ def can_close_lambed_status_by_lambing_children(lambing, children, as_of_date=No
     return is_lambing_old_enough_to_close_missing_children(lambing, as_of_date)
 
 
-def mother_has_active_reproduction(mother):
-    if not mother:
-        return False
-
-    if isinstance(mother, Sheep):
-        return (
-            Lambing.objects.filter(sheep=mother, is_active=True).exists()
-            or LambingGroup.objects.filter(sheep=mother, is_active=True).exists()
-        )
-
-    if isinstance(mother, Ewe):
-        return (
-            Lambing.objects.filter(ewe=mother, is_active=True).exists()
-            or LambingGroup.objects.filter(ewes=mother, is_active=True).exists()
-        )
-
-    return False
+def reproduction_status(animal):
+    """Return a mandatory status only for an ongoing group or pregnancy."""
+    group = get_active_group_for_animal(animal)
+    if group:
+        if isinstance(animal, (Maker, Ram)):
+            return STATUS_IN_GROUP
+        return STATUS_NOT_INSEMINATED if group.is_draft else STATUS_INSEMINATED
+    if isinstance(animal, (Ewe, Sheep)):
+        relation = "ewe" if isinstance(animal, Ewe) else "sheep"
+        if Lambing.objects.filter(is_active=True, **{relation: animal}).exists():
+            return STATUS_INSEMINATED
+    return None
 
 
-def find_mothers_by_child(child_animal):
+def latest_completed_lambing(mother):
+    # An unsuccessful insemination has no birth date, but supersedes earlier litters.
+    relation = Q(sheep=mother) if isinstance(mother, Sheep) else Q(ewe=mother)
+    if mother.tag_id:
+        tag = mother.tag.tag_number
+        relation |= (Q(sheep__tag__tag_number__iexact=tag) | Q(ewe__tag__tag_number__iexact=tag)
+                     | Q(mother_tag_text__iexact=tag))
+    return max(
+        Lambing.objects.filter(relation, is_active=False),
+        key=lambda item: (item.actual_lambing_date or item.start_date or item.planned_lambing_date or date.min,
+                          item.pk),
+        default=None,
+    )
+
+
+def _lock_mothers_by_child(child_animal):
     mother_tag = (getattr(child_animal, "mother", "") or "").strip()
     if not mother_tag:
         return []
@@ -313,7 +326,7 @@ def find_mothers_by_child(child_animal):
     mothers = []
     for model in (Sheep, Ewe):
         mother = (
-            model.objects.filter(tag__tag_number__iexact=mother_tag)
+            model.objects.select_for_update(of=("self",)).filter(tag__tag_number__iexact=mother_tag)
             .select_related("tag", "animal_status")
             .first()
         )
@@ -322,51 +335,39 @@ def find_mothers_by_child(child_animal):
     return mothers
 
 
-def set_mother_not_inseminated_if_ready(mother):
-    if (
-        not mother
-        or not mother.animal_status
-        or mother.animal_status.status_type != STATUS_LAMBED
-    ):
+def _sync_mother_after_child_change(mother, child):
+    if mother.is_archived or not mother.animal_status or reproduction_status(mother):
         return False
-
-    if mother_has_active_reproduction(mother):
+    if mother.animal_status.status_type not in (STATUS_LAMBED, STATUS_NOT_INSEMINATED):
         return False
-
-    mother_tag = mother.tag.tag_number if getattr(mother, "tag", None) else ""
-    relation_filter = Q()
-    if isinstance(mother, Sheep):
-        relation_filter |= Q(sheep=mother)
-    elif isinstance(mother, Ewe):
-        relation_filter |= Q(ewe=mother)
-    if mother_tag:
-        relation_filter |= Q(mother_tag_text__iexact=mother_tag)
-    if not relation_filter:
+    latest = latest_completed_lambing(mother)
+    if (not latest or not latest.actual_lambing_date or latest.actual_lambing_date != child.birth_date
+            or latest.completion_type in Lambing.NON_PRODUCTIVE_COMPLETION_TYPES
+            or not latest.number_of_lambs):
         return False
-
-    latest_lambing = (
-        Lambing.objects.filter(
-            is_active=False,
-            actual_lambing_date__isnull=False,
-        )
-        .filter(relation_filter)
-        .order_by("-actual_lambing_date", "-id")
-        .first()
-    )
-    if not latest_lambing or (latest_lambing.number_of_lambs or 0) <= 0:
+    children = get_lambing_children(latest)
+    if can_close_lambed_status_by_lambing_children(latest, children):
+        target = STATUS_NOT_INSEMINATED
+    elif isinstance(mother, Sheep) and not child.is_archived and not child.date_otbivka:
+        target = STATUS_LAMBED
+    else:
         return False
-
-    children = get_lambing_children(latest_lambing)
-    if not can_close_lambed_status_by_lambing_children(latest_lambing, children):
-        return False
-
-    return set_animal_status(mother, get_status_by_name(STATUS_NOT_INSEMINATED))
+    return set_animal_status(mother, get_required_status(target))
 
 
-def set_mothers_not_inseminated_after_child_update(child_animal):
+def status_at_weaning(animal):
+    if (isinstance(animal, Ewe) and not animal.is_archived
+            and animal.animal_status and animal.animal_status.status_type == STATUS_UNDEFINED):
+        return get_required_status(reproduction_status(animal) or STATUS_NOT_INSEMINATED)
+    return None
+
+
+@transaction.atomic
+def sync_mothers_after_child_change(child_animal):
+    # Serialize simultaneous updates of siblings before counting the remaining lambs.
     updated = False
-    for mother in find_mothers_by_child(child_animal):
-        updated = set_mother_not_inseminated_if_ready(mother) or updated
+    for mother in _lock_mothers_by_child(child_animal):
+        updated = _sync_mother_after_child_change(mother, child_animal) or updated
     return updated
 
 

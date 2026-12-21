@@ -448,7 +448,7 @@
                     <td>${escapeHtml(getDisplayAnimalLabel(animal))}</td>
                     <td>
                         <select class="form-select archive-status-assignment-select" data-entry-index="${index}">
-                            ${optionHtml}
+                            <optgroup label="Выбытие">${optionHtml}</optgroup>
                         </select>
                     </td>
                 </tr>

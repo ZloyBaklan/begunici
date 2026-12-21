@@ -152,7 +152,7 @@
                         <div class="table-responsive">
                             <table class="table table-borderless">
                                 <tr><th width="40%">Бирка</th><td>{{ animal.tag.tag_number }}</td></tr>
-                                <tr><th>Статус</th><td>{{ animal.animal_status }}</td></tr>
+                                <tr><th>Статус</th><td>{{ animal.animal_status|status_label|default:"-" }}</td></tr>
                                 <tr><th>Возраст</th><td>{{ animal.get_age_display|default:'-' }}</td></tr>
                                 {% if animal_type == 'maker' %}
                                 <tr><th>Рабочее состояние</th><td>{{ animal.working_condition }}</td></tr>
@@ -161,7 +161,8 @@
                                 <tr><th>Порода</th><td>{{ animal.get_breed_display }}</td></tr>
                                 <tr><th>Кровность по улучшающей породе (Дорпер)</th><td id="dorper-display">-</td></tr>
                                 <tr><th>Кровность по улучшаемой породе</th><td id="improving-breed-display">-</td></tr>
-                                <tr><th>Назначение</th><td id="reject-display">{{ animal.get_assignment_display }}</td></tr>
+                                <tr><th>Коэффициент инбридинга</th><td id="inbreeding-display">{{ inbreeding_display }}</td></tr>
+                                <tr><th>Особые отметки</th><td id="reject-display">{{ animal.get_assignment_display }}</td></tr>
                                 <tr>
                                     <th>Мать</th>
                                     <td>
@@ -184,6 +185,10 @@
                                 <tr{% if weaning_date_missing %} class="table-danger"{% endif %}>
                                     <th>Дата отбивки</th>
                                     <td>{% if weaning_date_missing %}<strong>Отбивка не заполнена</strong>{% else %}{{ animal.date_otbivka|date:"d.m.Y"|default:"-" }}{% endif %}</td>
+                                </tr>
+                                <tr id="birth-type-row">
+                                    <th>Тип рождения</th>
+                                    <td id="birth-type-display">{{ birth_type_display }}</td>
                                 </tr>
                                 <tr><th>Живой вес</th><td id="last-weight-display">-</td></tr>
                                 <tr id="carcass-weight-row" style="display: none;"><th>Вес туши</th><td id="carcass-weight-display">-</td></tr>
@@ -222,14 +227,14 @@
                                         <div class="rejection-assignment-row">
                                             <div class="form-check mb-0">
                                                 <input type="checkbox" id="is_reject" class="form-check-input" data-saved-value="{{ animal.is_reject|yesno:'true,false' }}" {% if animal.is_reject %}checked{% endif %}>
-                                                <label for="is_reject" class="form-check-label">Назначение: Брак</label>
+                                                <label for="is_reject" class="form-check-label">Особая отметка: Брак</label>
                                             </div>
                                             <input type="text" id="rejection-reason" class="form-control form-control-sm" maxlength="1000" aria-label="Укажите причину выбраковки" placeholder="Укажите причину выбраковки" value="{% if animal.is_reject %}{{ animal.tag.rejection_history.first.reason|default:'' }}{% endif %}" hidden disabled>
                                         </div>
                                         <span id="reject-warning-display" class="text-warning small d-block"></span>
                                         <div class="form-check mt-2">
                                             <input type="checkbox" id="is_for_sale" class="form-check-input" {% if animal.is_for_sale %}checked{% endif %}>
-                                            <label for="is_for_sale" class="form-check-label">Назначение: К продаже</label>
+                                            <label for="is_for_sale" class="form-check-label">Особая отметка: К продаже</label>
                                         </div>
                                         {% clinical_assignment animal %}
                                         <div class="form-check mt-2">
@@ -266,6 +271,11 @@
                                     <input type="date" id="date_otbivka" class="form-control{% if weaning_date_missing %} border-danger{% endif %}" value="{{ animal.date_otbivka|date:'Y-m-d'|default:'' }}"{% if weaning_date_missing %} aria-describedby="weaning-date-warning"{% endif %}>
                                     {% if weaning_date_missing %}<div id="weaning-date-warning" class="form-text text-danger">Отбивка не заполнена</div>{% endif %}
                                 </div>
+                                <div id="birth-type-field" class="col-12"{% if not can_edit_birth_type %} hidden{% endif %}>
+                                    <label for="birth_type" class="form-label">Тип рождения:</label>
+                                    <input type="number" id="birth_type" class="form-control" min="1" max="32767" step="1"
+                                           value="{{ animal.tag.imported_litter_size|default_if_none:'' }}"{% if not can_edit_birth_type %} disabled{% endif %}>
+                                </div>
                                 <div class="col-12">
                                     <label for="note" class="form-label">Примечание:</label>
                                     <textarea id="note" class="form-control" rows="3">{{ animal.note }}</textarea>
@@ -290,7 +300,6 @@
                         <div class="row g-3">
                             <div class="col-12">
                                 {% include "partials/blood_percentage_field.html" with omit_name=True placeholder="Оставьте пустым для автоматического расчета" only %}
-                                <div class="form-text">Базовое значение кровности - 50%. Если поле пустое - автоматический расчёт</div>
                             </div>
                             <div class="col-12">
                                 <button type="button" onclick="saveDorperPercentage()" class="btn btn-primary">Сохранить кровность</button>
@@ -1003,7 +1012,7 @@
 
 {% include 'includes/archive_modal.html' %}
 
-<script src="{% static 'js/archive_act_modal.js' %}?v=20261212-weight"></script>
-<script src="{% static 'js/animal_detail.js' %}?v=animal-vet-days-first"></script>
-<script src="{% static 'clinical/card.js' %}?v=20261102"></script>
+<script src="{% static 'js/archive_act_modal.js' %}?v=status-groups1"></script>
+<script src="{% static 'js/animal_detail.js' %}?v=status-groups1"></script>
+<script src="{% static 'clinical/card.js' %}?v=status-groups1"></script>
 {% endblock %}

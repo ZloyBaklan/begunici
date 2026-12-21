@@ -59,7 +59,9 @@ def _birth_totals(keys):
             key = day, mother
             if key in wanted and key not in totals:
                 totals[key] = max(live or 0, counts[key]) + (dead or 0)
-    return {(day, mother): str(totals.get((day, upper[mother])) or "-") for day, mother in keys}
+    # Only a missing lambing allows a per-animal manual value.
+    return {(day, mother): totals[day, upper[mother]]
+            for day, mother in keys if (day, upper[mother]) in totals}
 
 
 def report_rows(items, split_terms, birth_weight, weaning, display_date, fallback):
@@ -73,12 +75,13 @@ def report_rows(items, split_terms, birth_weight, weaning, display_date, fallbac
             readings[record.tag_id].append(record)
         for i, animal in enumerate(animals, start + 1):
             mother = (animal.mother or "").strip()
+            birth_type = totals.get((animal.birth_date, mother), animal.tag.imported_litter_size)
             label = tags.get(mother, mother or "-")
             if mother and not split_terms(mother):
                 label = fallback(mother)[0]
             animal.tag._export_weights = readings[animal.tag_id]
             try:
-                yield [i, animal.tag.tag_number, totals.get((animal.birth_date, mother), "-"),
+                yield [i, animal.tag.tag_number, str(birth_type or "-"),
                        display_date(animal.birth_date), birth_weight(animal), weaning(animal), label]
             finally:
                 del animal.tag._export_weights

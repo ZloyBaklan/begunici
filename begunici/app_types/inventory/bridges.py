@@ -11,12 +11,13 @@ from urllib.parse import quote
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.urls import reverse
 from django.utils import timezone
 
 from begunici.app_types.animals.models import ArchiveAct, Ewe, Maker, Ram, Sheep
 from begunici.app_types.veterinary.vet_models import StatusHistory, WeightRecord
+from .models import AnimalCase
 
 ANIMAL_MODELS = {"maker": Maker, "ram": Ram, "ewe": Ewe, "sheep": Sheep}
 SALE_STATUS = "Реализация в живом весе"
@@ -144,11 +145,23 @@ def eligible(info):
 
 def require_eligible(info):
     if not eligible(info):
-        raise ValidationError("Для склада нужны назначение «К продаже» и архивный статус «Убой на мясо», «Вынужденная прирезка» либо «Реализация в живом весе».")
+        raise ValidationError("Для склада нужны особая отметка «К продаже» и архивный статус «Убой на мясо», «Вынужденная прирезка» либо «Реализация в живом весе».")
     if not info["archive_date"]:
         raise ValidationError("В основном архиве не указана дата выбытия. Уточните её до оформления склада.")
     if info["archive_date"] < start_date():
         raise ValidationError("Выбытие до 01.10.2026 относится к историческому архиву и не создаёт остатки.")
+
+
+def require_archive_correction_allowed(tag_id):
+    confirmed = AnimalCase.objects.filter(source_tag_id=tag_id).filter(
+        Q(receipt__state="confirmed")
+        | Q(lots__movements__document__kind="invoice", lots__movements__document__state="confirmed")
+    ).exists()
+    if confirmed:
+        raise ValidationError(
+            "По животному есть подтверждённый складской документ. "
+            "Сначала отмените складскую операцию, затем восстановите животное."
+        )
 
 
 def discover(section):

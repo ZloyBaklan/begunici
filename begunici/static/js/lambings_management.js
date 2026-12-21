@@ -115,7 +115,7 @@ function getFatherDisplayName(animal) {
 function getFatherOptionLabel(animal) {
     const displayName = getFatherDisplayName(animal);
     const typeName = animal?.animal_type || (animal?.type_code === 'maker' ? 'Баран-Производитель' : 'Баранчик');
-    const statusText = animal?.status ? ` - ${animal.status}` : '';
+    const statusText = animal?.status ? ` - ${animalStatuses.label(animal.status)}` : '';
     return `${displayName} (${typeName})${statusText}`;
 }
 
@@ -416,6 +416,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (searchGroupAddMothersBtn) {
         searchGroupAddMothersBtn.addEventListener('click', searchGroupAddMothers);
     }
+    document.getElementById('group-add-mothers-list')?.addEventListener('change', () => {
+        saveSelectedGroupAddMothers();
+        const group = activeGroupsById.get(Number(window.currentEditGroupId));
+        displayKinship(
+            document.getElementById('add-mothers-kinship'), document.getElementById('add-mothers-kinship-alert'),
+            group?.father_tag, [...selectedGroupAddMothersData.values()],
+        );
+    });
 
     const groupAddMothersSearchInput = document.getElementById('groupAddMothersSearch');
     if (groupAddMothersSearchInput) {
@@ -613,7 +621,8 @@ async function showGroupFatherModal(groupId) {
 
 function updateGroupFatherDestination() {
     const chosen = document.querySelector('input[name="group-father-choice"]:checked');
-    const replacing = Boolean(editingFatherGroup?.father_tag && chosen && chosen.value !== editingFatherGroup.father_tag);
+    const replacing = Boolean(editingFatherGroup?.father_tag && !editingFatherGroup.father_archived
+        && chosen && chosen.value !== editingFatherGroup.father_tag);
     document.getElementById('old-group-father-destination').hidden = !replacing;
     document.getElementById('old-group-father-place').required = replacing;
 }
@@ -666,7 +675,8 @@ async function confirmGroupFather() {
     const destination = document.getElementById('old-group-father-place').value;
     if (!editingFatherGroup || !chosen) return showError('Выберите производителя/баранчика');
     if (!placed) return showError('Укажите дату постановки барана');
-    if (editingFatherGroup.father_tag && editingFatherGroup.father_tag !== chosen.value && !destination) {
+    if (editingFatherGroup.father_tag && !editingFatherGroup.father_archived
+        && editingFatherGroup.father_tag !== chosen.value && !destination) {
         return showError('Укажите, куда перевести текущего производителя');
     }
     const group = editingFatherGroup;
@@ -674,14 +684,9 @@ async function confirmGroupFather() {
     button.disabled = true; errorBox.hidden = true;
     try {
         if (group.father_tag !== fatherTag) {
-            const conflicts = [];
-            for (const mother of group.mothers || []) {
-                const result = await apiRequest('/animals/api/check-kinship/', 'POST', {
-                    father_tag: fatherTag, mother_tag: mother.tag_number,
-                });
-                if (result.has_kinship) conflicts.push(result.message || mother.tag_number);
-            }
-            if (conflicts.length && !confirm(`Обнаружено родство:\n${conflicts.join('\n')}\nПродолжить постановку?`)) return;
+            const rows = await requestKinshipPairs(fatherTag, group.mothers || []);
+            const conflicts = rows.filter(row => row.has_kinship || row.warning).map(row => row.message);
+            if (conflicts.length && !confirm(`Проверка родства:\n${conflicts.join('\n')}\nПродолжить постановку?`)) return;
         }
         await apiRequest(`/animals/lambing-group/${group.id}/set-father/`, 'POST', {
             father_tag_number: fatherTag, father_placement_date: placed,
@@ -806,6 +811,11 @@ async function confirmRemoveFather() {
 }
 
 function resetGroupAddMothersSelection() {
+    const result = document.getElementById('add-mothers-kinship');
+    if (result) {
+        kinshipRequests.delete(result);
+        result.hidden = true;
+    }
     selectedGroupAddMothers.clear();
     selectedGroupAddMothersData.clear();
     updateGroupAddMothersDisplay();
@@ -861,7 +871,7 @@ function createGroupAddMotherItem(animal) {
         <input class="form-check-input group-add-mother-checkbox" type="checkbox"
                value="${animal.tag_number}" data-type="${animal.type_code}" data-tag="${animal.tag_number}">
         <label class="form-check-label">
-            ${animal.tag_number} (${animal.animal_type}) - ${animal.status}
+            ${animal.tag_number} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
 
@@ -1316,7 +1326,7 @@ function createMotherItem(animal) {
         <input class="form-check-input mother-checkbox" type="checkbox" 
                value="${animal.tag_number}" data-type="${animal.type_code}" data-tag="${animal.tag_number}">
         <label class="form-check-label">
-            ${animal.tag_number} (${animal.animal_type}) - ${animal.status}
+            ${animal.tag_number} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
     
@@ -1587,7 +1597,7 @@ function createFatherItem(animal) {
         <input class="form-check-input father-radio" type="radio" name="father" 
                value="${animal.tag_number}" data-type="${animal.type_code}" data-tag="${animal.tag_number}">
         <label class="form-check-label">
-            ${displayName} (${animal.animal_type}) - ${animal.status}
+            ${displayName} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
     const radio = item.querySelector('.father-radio');
@@ -1716,7 +1726,7 @@ function resetForm() {
     }
     
     // Скрываем блок автоматической проверки родства
-    document.getElementById('auto-kinship-result').style.display = 'none';
+    checkAutoKinship();
     loadFatherSelectOptions();
 }
 
@@ -2240,12 +2250,8 @@ async function loadStatusesForLamb(formElement) {
         if (!animalType) return;
 
         const statuses = await getLambStatusesForAnimalType(animalType);
-        statuses.forEach(status => {
-            const option = document.createElement('option');
-            option.value = status.id;
-            option.textContent = status.status_type;
-            select.appendChild(option);
-        });
+        if (getLambAnimalTypeByGender(formElement.querySelector('.lamb-gender')?.value) !== animalType) return;
+        animalStatuses.fill(select, statuses, {placeholder: 'Выберите статус'});
 
         applyDefaultLambStatus(formElement);
     } catch (error) {
@@ -2645,6 +2651,7 @@ function resetKinshipResult() {
     const resultDiv = document.getElementById('kinship-result');
     const alertDiv = document.getElementById('kinship-alert');
     if (resultDiv) {
+        kinshipRequests.delete(resultDiv);
         resultDiv.style.display = 'none';
     }
     if (alertDiv) {
@@ -2846,7 +2853,7 @@ function createKinshipFatherItem(animal) {
         <input class="form-check-input kinship-father-radio" type="radio" name="kinship-father" 
                value="${animal.tag_number}" data-type="${animal.type_code}" data-tag="${animal.tag_number}">
         <label class="form-check-label">
-            ${displayName} (${animal.animal_type}) - ${animal.status}
+            ${displayName} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
     const radio = item.querySelector('.kinship-father-radio');
@@ -2866,7 +2873,7 @@ function createKinshipMotherItem(animal) {
         <input class="form-check-input kinship-mother-checkbox" type="checkbox" 
                value="${animal.tag_number}" data-type="${animal.type_code}" data-tag="${animal.tag_number}">
         <label class="form-check-label">
-            ${animal.tag_number} (${animal.animal_type}) - ${animal.status}
+            ${animal.tag_number} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
 
@@ -2968,115 +2975,104 @@ function updateKinshipCheckButton() {
     }
 }
 
-async function checkKinship() {
-    if (!selectedKinshipFather || selectedKinshipMothersData.size === 0) {
-        alert('Выберите отца и хотя бы одну мать для проверки родства');
-        return;
-    }
+async function requestKinshipPairs(father, mothers) {
+    if (!mothers.length) return [];
+    const tags = mothers.map(m => m.tag_number);
+    const response = await apiRequest('/animals/api/check-kinship/', 'POST', {
+        father_tag: father,
+        ...(tags.length === 1 ? {mother_tag: tags[0]} : {mother_tags: tags}),
+    });
+    return tags.length === 1 ? [response] : response.results;
+}
 
-    const resultDiv = document.getElementById('kinship-result');
-    const alertDiv = document.getElementById('kinship-alert');
-    const selectedMothersArray = Array.from(selectedKinshipMothersData.values());
+// Ignore an earlier request if the selection has changed in the meantime.
+const kinshipRequests = new WeakMap();
 
-    resultDiv.style.display = 'block';
-    alertDiv.className = 'alert alert-info';
-    alertDiv.innerHTML = `
-        <div class="d-flex align-items-center">
-            <div class="spinner-border spinner-border-sm me-2" role="status">
-                <span class="visually-hidden">Проверка...</span>
-            </div>
-            Проверка родства до 4-го колена...
-        </div>
-    `;
-
+async function displayKinship(container, alertBox, father, mothers, manual = false) {
+    const request = {};
+    kinshipRequests.set(container, request);
+    const ready = Boolean(father && mothers.length);
+    container.hidden = !ready;
+    container.style.display = ready ? 'block' : 'none';
+    if (!ready) return;
+    alertBox.className = 'alert alert-info';
+    alertBox.textContent = 'Проверка родства...';
     try {
-        const problematic = [];
-        const valid = [];
+        const rows = await requestKinshipPairs(father, mothers);
+        if (kinshipRequests.get(container) !== request) return;
+        if (manual) lastKinshipCheckResult = rows;
 
-        for (const mother of selectedMothersArray) {
-            const response = await apiRequest('/animals/api/check-kinship/', 'POST', {
-                father_tag: selectedKinshipFather.tag_number,
-                mother_tag: mother.tag_number
-            });
+        const related = rows.filter(row => row.has_kinship);
+        const incomplete = rows.filter(row => row.inbreeding_percent === null);
+        const warnings = rows.filter(row => row.warning);
+        alertBox.className = warnings.length ? 'alert alert-warning' :
+            incomplete.length ? 'alert alert-info' : 'alert alert-success';
 
-            if (response.has_kinship) {
-                problematic.push({
-                    mother_tag: mother.tag_number,
-                    message: response.message_with_links || response.message,
-                    plain_message: response.message || response.message_with_links || 'Есть проблемы с родством'
-                });
-            } else {
-                valid.push({
-                    mother_tag: mother.tag_number
-                });
-            }
+        if (rows.length === 1) {
+            alertBox.innerHTML = rows[0].message_with_links;
+            return;
         }
-
-        lastKinshipCheckResult = {
-            father_tag: selectedKinshipFather.tag_number,
-            father_display_name: selectedKinshipFather.display_name,
-            total: selectedMothersArray.length,
-            valid,
-            problematic
-        };
-
-        if (problematic.length > 0) {
-            alertDiv.className = 'alert alert-warning';
-            alertDiv.innerHTML = `
-                <h6 class="alert-heading">Есть проблемы с родством</h6>
-                <p class="mb-1">Проверено пар: ${selectedMothersArray.length}. Без проблем: ${valid.length}. Проблемных: ${problematic.length}.</p>
-                <p class="mb-0"><a href="#" onclick="showKinshipProblemsModal(event)">Посмотреть детальнее</a></p>
-            `;
-        } else {
-            alertDiv.className = 'alert alert-success';
-            alertDiv.innerHTML = `
-                <h6 class="alert-heading">Родство не обнаружено</h6>
-                <p class="mb-0">Проверено пар: ${selectedMothersArray.length}. Все пары подобраны без проблем до 4-го колена.</p>
-            `;
+        const summary = [`Проверено пар: ${rows.length}`, `Родство выявлено: ${related.length}`];
+        if (incomplete.length) summary.push(`Без расчёта: ${incomplete.length}`);
+        alertBox.textContent = summary.join('. ');
+        if (warnings.length) {
+            const list = document.createElement('ul');
+            list.className = 'mt-2 mb-0 ps-3';
+            for (const row of warnings) {
+                const item = document.createElement('li');
+                item.innerHTML = row.message_with_links;
+                list.appendChild(item);
+            }
+            alertBox.appendChild(list);
+        }
+        if (manual) {
+            const details = document.createElement('button');
+            details.type = 'button';
+            details.className = 'btn btn-link d-block p-0 mt-2';
+            details.textContent = 'Все пары';
+            details.addEventListener('click', showKinshipProblemsModal);
+            alertBox.appendChild(details);
         }
     } catch (error) {
+        if (kinshipRequests.get(container) !== request) return;
+        alertBox.className = 'alert alert-danger';
+        alertBox.textContent = 'Не удалось проверить родство.';
         console.error('Ошибка проверки родства:', error);
-        alertDiv.className = 'alert alert-danger';
-        alertDiv.innerHTML = `
-            <h6 class="alert-heading">Ошибка проверки</h6>
-            <p class="mb-0">Произошла ошибка при проверке родства: ${error.message || 'Неизвестная ошибка'}</p>
-        `;
     }
 }
 
-function showKinshipProblemsModal(event) {
-    if (event) {
-        event.preventDefault();
-    }
-
-    const tableBody = document.getElementById('kinship-problems-details');
-    if (!tableBody) {
+async function checkKinship() {
+    if (!selectedKinshipFather || !selectedKinshipMothersData.size) {
+        alert('Выберите отца и хотя бы одну мать для проверки родства');
         return;
     }
+    await displayKinship(
+        document.getElementById('kinship-result'), document.getElementById('kinship-alert'),
+        selectedKinshipFather.tag_number, [...selectedKinshipMothersData.values()], true,
+    );
+}
 
-    const problematic = lastKinshipCheckResult?.problematic || [];
-    tableBody.innerHTML = '';
+function showKinshipProblemsModal() {
+    const body = document.getElementById('kinship-problems-details');
+    document.getElementById('kinship-modal-father').textContent = lastKinshipCheckResult[0].father_display;
+    body.innerHTML = '';
+    lastKinshipCheckResult.forEach((item, index) => {
+        const row = body.insertRow();
+        for (const value of [index + 1, item.mother_display, item.inbreeding_display]) {
+            row.insertCell().textContent = value;
+        }
+        if (item.warning) row.className = 'table-warning';
+        const comment = row.insertCell();
+        if (item.has_kinship) comment.innerHTML = item.detail_with_links;
+    });
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('kinshipProblemsModal')).show();
+}
 
-    if (problematic.length === 0) {
-        tableBody.innerHTML = `
-            <tr>
-                <td colspan="3" class="text-center text-muted">Проблем не найдено</td>
-            </tr>
-        `;
-    } else {
-        problematic.forEach((item, index) => {
-            const row = document.createElement('tr');
-            row.innerHTML = `
-                <td>${index + 1}</td>
-                <td>${item.mother_tag}</td>
-                <td>${item.message}</td>
-            `;
-            tableBody.appendChild(row);
-        });
-    }
-
-    const modal = new bootstrap.Modal(document.getElementById('kinshipProblemsModal'));
-    modal.show();
+function checkAutoKinship() {
+    return displayKinship(
+        document.getElementById('auto-kinship-result'), document.getElementById('auto-kinship-alert'),
+        selectedFather?.tag_number, window.selectedMothersForLambing || [],
+    );
 }
 
 async function exportKinshipPairsToExcel() {
@@ -3133,87 +3129,5 @@ async function exportKinshipPairsToExcel() {
     } finally {
         exportButton.textContent = originalText;
         updateKinshipCheckButton();
-    }
-}
-async function checkAutoKinship() {
-    const resultDiv = document.getElementById('auto-kinship-result');
-    const alertDiv = document.getElementById('auto-kinship-alert');
-    
-    // Проверяем, выбраны ли отец и матери
-    if (!selectedFather || !window.selectedMothersForLambing || window.selectedMothersForLambing.length === 0) {
-        // Скрываем блок, если не все выбрано
-        resultDiv.style.display = 'none';
-        return;
-    }
-    
-    // Показываем блок и индикатор загрузки
-    resultDiv.style.display = 'block';
-    alertDiv.className = 'alert alert-info';
-    alertDiv.innerHTML = `
-        <div class="d-flex align-items-center">
-            <div class="spinner-border spinner-border-sm me-2" role="status">
-                <span class="visually-hidden">Проверка...</span>
-            </div>
-            Автоматическая проверка родства...
-        </div>
-    `;
-    
-    try {
-        let hasAnyKinship = false;
-        let kinshipResults = [];
-        
-        // Проверяем родство отца с каждой матерью
-        for (const mother of window.selectedMothersForLambing) {
-            try {
-                const response = await apiRequest('/animals/api/check-kinship/', 'POST', {
-                    father_tag: selectedFather.tag_number,
-                    mother_tag: mother.tag_number
-                });
-                
-                if (response.has_kinship) {
-                    hasAnyKinship = true;
-                    kinshipResults.push({
-                        mother: mother.tag_number,
-                        message: response.message_with_links || response.message
-                    });
-                }
-            } catch (error) {
-                console.error(`Ошибка проверки родства для ${mother.tag_number}:`, error);
-                // Продолжаем проверку других животных
-            }
-        }
-        
-        // Отображаем результат
-        if (hasAnyKinship) {
-            alertDiv.className = 'alert alert-warning';
-            let warningMessage = '<h6 class="alert-heading">Обнаружено родство!</h6>';
-            
-            if (kinshipResults.length === 1) {
-                warningMessage += `<p class="mb-0">${kinshipResults[0].message}</p>`;
-            } else {
-                warningMessage += '<p class="mb-1">Обнаружено родство с несколькими животными:</p>';
-                warningMessage += '<ul class="mb-0">';
-                kinshipResults.forEach(result => {
-                    warningMessage += `<li>${result.mother}: ${result.message}</li>`;
-                });
-                warningMessage += '</ul>';
-            }
-            
-            alertDiv.innerHTML = warningMessage;
-        } else {
-            alertDiv.className = 'alert alert-success';
-            alertDiv.innerHTML = `
-                <h6 class="alert-heading">Родство не обнаружено</h6>
-                <p class="mb-0">Проверка родства между выбранными животными не выявила общих предков до 4-го колена</p>
-            `;
-        }
-        
-    } catch (error) {
-        console.error('Ошибка автоматической проверки родства:', error);
-        alertDiv.className = 'alert alert-danger';
-        alertDiv.innerHTML = `
-            <h6 class="alert-heading">Ошибка проверки</h6>
-            <p class="mb-0">Произошла ошибка при автоматической проверке родства</p>
-        `;
     }
 }

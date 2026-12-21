@@ -138,7 +138,7 @@ async function loadRetaggingAnimals() {
                 <td>
                     <a href="${escapeHtml(animal.url)}">${escapeHtml(animal.display_name || animal.tag_number)}</a>
                 </td>
-                <td>${escapeHtml(animal.status)}</td>
+                <td>${escapeHtml(animalStatuses.label(animal.status))}</td>
                 <td>
                     <button type="button" class="btn btn-sm btn-outline-secondary me-2 unmark-retagging-btn"
                         data-animal-type="${escapeHtml(animal.animal_type)}"
@@ -225,7 +225,7 @@ async function searchRetaggingAnimals() {
                         data-animal-type="${escapeHtml(animal.animal_type)}"
                         data-display-name="${escapeHtml(animal.display_name || animal.tag_number)}">
                     <label class="form-check-label">
-                        ${escapeHtml(animal.display_name || animal.tag_number)} (${escapeHtml(animal.status)} · ${escapeHtml(animal.place)})
+                        ${escapeHtml(animal.display_name || animal.tag_number)} (${escapeHtml(animalStatuses.label(animal.status))} · ${escapeHtml(animal.place)})
                     </label>
                 `;
                 results.appendChild(item);

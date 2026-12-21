@@ -16,6 +16,8 @@
 !begunici/static/**/*.jpeg
 !begunici/static/**/*.ico
 !begunici/static/**/*.webmanifest
+!begunici/static/storefront/images/*.webp
+!begunici/static/vendor/storefront/*.woff
 !begunici/static/vendor/**/*.woff2
 !begunici/static/vendor/**/*.ttf
 !begunici/static/vendor/**/LICENSE*

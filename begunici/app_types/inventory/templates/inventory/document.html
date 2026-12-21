@@ -1,4 +1,4 @@
-{% extends 'inventory/base.html' %}{% load inventory_tags %}
+{% extends 'inventory/base.html' %}{% load inventory_tags animal_fields %}
 {% block inventory_content %}
 <article id="iv-document" data-id="{{ document.pk }}" data-kind="{{ document.kind }}" data-revision="{{ document.revision }}" data-state="{{ document.state }}">
 <div class="iv-title-row"><h1>{{ document }}</h1><span class="iv-badge {% if document.state == 'confirmed' %}iv-good{% endif %}">{{ document.get_state_display }}</span></div>
@@ -13,7 +13,7 @@
 {% for case in animals %}{% with details=payload.animals|item:case.pk %}
 <tr data-animal-id="{{ case.pk }}">
     <td>{% if case.source_url %}<a href="{{ case.source_url }}">{{ case.tag_number }}</a>{% else %}{{ case.tag_number }}{% endif %}<small>{{ case.animal_type|animal_type_label }}</small></td>
-    <td>{{ case.snapshot.place }}</td><td>{{ case.snapshot.status }}</td>
+    <td>{{ case.snapshot.place }}</td><td>{{ case.snapshot.status|status_label }}</td>
     <td><input type="number" class="form-control" step="0.001" min="0.001" data-field="weight" value="{{ details.weight }}" aria-label="Масса {{ case.tag_number }}" {% if not can_edit or document.state == 'confirmed' %}disabled{% endif %}></td>
     {% if document.kind == 'sp55' %}<td><input type="number" class="form-control" step="0.001" min="0.001" data-field="carcass_weight" value="{{ details.carcass_weight|default_if_none:'' }}" aria-label="Вес туши {{ case.tag_number }}" {% if not can_edit or document.state == 'confirmed' %}disabled{% endif %}><small>Полная масса туши после убоя</small></td>{% endif %}
     <td><input class="form-control" data-field="fatness" value="{{ details.fatness }}" aria-label="Упитанность {{ case.tag_number }}" {% if not can_edit or document.state == 'confirmed' %}disabled{% endif %}></td>

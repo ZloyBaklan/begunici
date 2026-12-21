@@ -19,7 +19,7 @@ def _parse_bound(value):
 
 
 class ArchiveActList:
-    def __init__(self, animals, *, date_from=None, date_to=None):
+    def __init__(self, animals, *, date_from=None, date_to=None, exit_dates=None):
         tag_ids = {animal.tag_id for animal in animals}
         self.acts = {
             act.tag_id: act
@@ -38,7 +38,10 @@ class ArchiveActList:
             .values_list("tag_id", "new_status_id", "change_date")
         }
         start, end = _parse_bound(date_from), _parse_bound(date_to)
-        dated_animals = [(self._sort_date(animal), animal) for animal in animals]
+        dated_animals = [
+            (self._sort_date(animal) if exit_dates is None else exit_dates[animal.tag_id], animal)
+            for animal in animals
+        ]
         self.animals = [
             animal
             for archived_on, animal in sorted(dated_animals, key=lambda pair: pair[0], reverse=True)

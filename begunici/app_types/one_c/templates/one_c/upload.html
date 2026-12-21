@@ -1,0 +1,42 @@
+{% extends "one_c/base.html" %}
+{% block exchange %}
+<div class="row g-4">
+    <div class="col-xl-3">
+        <section class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">Импорт</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" enctype="multipart/form-data" action="{% url 'one_c:preview' tab %}" class="ex-upload">
+                    {% csrf_token %}
+                    {% if tab == 'receipts' %}
+                    <div>
+                        <label class="form-label" for="ex-since">Поступления с</label>
+                        <input type="date" id="ex-since" name="since" class="form-control" value="{{ sync.since|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required>
+                    </div>
+                    {% endif %}
+                    <div>
+                        <label class="form-label" for="ex-file">{% if tab == 'catalog' %}Файл номенклатуры{% else %}Журнал поступлений{% endif %}</label>
+                        <input id="ex-file" name="xml" type="file" class="form-control" accept=".xml,text/xml,application/xml" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary"{% if tab == 'receipts' and not has_items %} disabled{% endif %}>Проверить XML</button>
+                </form>
+                {% if tab == 'receipts' and not has_items %}
+                <p class="mt-3 mb-0">Сначала <a href="{% url 'one_c:index' %}">загрузите номенклатуру</a>.</p>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+    <div class="col-xl-9">
+        <section class="card">
+            <div class="card-header">
+                {% block list_header %}{% endblock %}
+            </div>
+            <div class="card-body">
+                {% block list_body %}{% endblock %}
+            </div>
+        </section>
+    </div>
+</div>
+{% block dialogs %}{% endblock %}
+{% endblock %}

@@ -2,7 +2,6 @@ from datetime import date
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from begunici.app_types.veterinary.vet_models import Status
@@ -27,6 +26,8 @@ from ...status_logic import (
     can_close_lambed_status_by_lambing_children,
     get_lambing_children,
     is_young_child_without_weaning,
+    latest_completed_lambing,
+    reproduction_status,
 )
 
 
@@ -56,7 +57,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
         self.statuses = self._load_statuses()
-        self.today = timezone.localdate()
+        self.today: date = timezone.localdate()
         self.updated = 0
         self.reject_marked = 0
         self.unchanged = 0
@@ -152,7 +153,7 @@ class Command(BaseCommand):
 
             if not dry_run:
                 animal.animal_status = target_status
-                animal.save()
+                animal.save(update_fields=["animal_status"])
 
     def _mark_reject(self, animal, dry_run, model_label, tag):
         self.reject_marked += 1
@@ -174,20 +175,18 @@ class Command(BaseCommand):
         return None, "неподдерживаемый тип животного"
 
     def _get_female_status(self, animal):
+        fixed = reproduction_status(animal)
+        if fixed:
+            return fixed, "есть действующая группа или активная случка"
+
         if is_young_child_without_weaning(animal, self.today):
             return STATUS_UNDEFINED, "детеныш без отбивки младше 100 дней"
-
-        if self._has_active_group_as_mother(animal):
-            return STATUS_INSEMINATED, "мать находится в активной группе"
-
-        if self._has_active_lambing_as_mother(animal):
-            return STATUS_INSEMINATED, "есть активная случка после снятия барана"
 
         current_status_name = animal.animal_status.status_type if animal.animal_status else None
         if isinstance(animal, Ewe) and current_status_name == STATUS_REPAIR:
             return STATUS_REPAIR, "ручной статус Ремонт у ярки сохраняется"
 
-        latest_lambing = self._latest_completed_lambing_as_mother(animal)
+        latest_lambing = latest_completed_lambing(animal)
         if not latest_lambing:
             return STATUS_NOT_INSEMINATED, "нет активных и завершенных окотов"
 
@@ -240,45 +239,6 @@ class Command(BaseCommand):
             f"нестандартный статус '{current_status_name}' оставлен без изменений"
         )
         return current_status_name, "нестандартный статус сохранен"
-
-    def _has_active_group_as_mother(self, animal):
-        if isinstance(animal, Sheep):
-            return LambingGroup.objects.filter(sheep=animal, is_active=True).exists()
-        return LambingGroup.objects.filter(ewes=animal, is_active=True).exists()
-
-    def _has_active_lambing_as_mother(self, animal):
-        if isinstance(animal, Sheep):
-            return Lambing.objects.filter(sheep=animal, is_active=True).exists()
-        return Lambing.objects.filter(ewe=animal, is_active=True).exists()
-
-    def _latest_completed_lambing_as_mother(self, animal):
-        queryset = Lambing.objects.filter(is_active=False)
-        tag_number = animal.tag.tag_number if getattr(animal, "tag", None) else ""
-        relation_filter = Q()
-        if isinstance(animal, Sheep):
-            relation_filter |= Q(sheep=animal)
-        else:
-            relation_filter |= Q(ewe=animal)
-        if tag_number:
-            relation_filter |= Q(sheep__tag__tag_number__iexact=tag_number)
-            relation_filter |= Q(ewe__tag__tag_number__iexact=tag_number)
-            relation_filter |= Q(mother_tag_text__iexact=tag_number)
-        queryset = queryset.filter(relation_filter)
-
-        lambings = list(queryset)
-        if not lambings:
-            return None
-
-        return max(
-            lambings,
-            key=lambda lambing: (
-                lambing.actual_lambing_date
-                or lambing.start_date
-                or lambing.planned_lambing_date
-                or date.min,
-                lambing.id or 0,
-            ),
-        )
 
     @staticmethod
     def _model_label(model):

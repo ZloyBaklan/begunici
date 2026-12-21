@@ -382,26 +382,14 @@ async function loadArchiveStatuses() {
     try {
         const response = await apiRequest("/veterinary/api/status/?page_size=100");
         const statuses = response.results || response;
-        const archiveStatuses = statuses.filter((status) =>
-            ["Падеж", "Вынужденная прирезка", "Реализация в живом весе", "Убой на мясо"].includes(status.status_type)
-        );
-
-        const statusSelect = document.getElementById("archive-status-select");
+        const statusSelect = document.getElementById('archive-status-select');
         if (!statusSelect) return;
-        statusSelect.innerHTML = "";
-
-        if (archiveStatuses.length === 0) {
-            alert("Нет статусов для переноса в архив. Создайте необходимые статусы.");
+        animalStatuses.fill(statusSelect, statuses, {archiveOnly: true});
+        if (!statusSelect.options.length) {
+            alert('Нет доступных статусов для переноса в архив.');
             closeArchiveModal();
             return;
         }
-
-        archiveStatuses.forEach((status) => {
-            const option = document.createElement("option");
-            option.value = status.id;
-            option.text = status.status_type;
-            statusSelect.add(option);
-        });
         statusSelect.onchange = toggleArchiveActNumberField;
         toggleArchiveActNumberField();
     } catch (error) {

@@ -45,12 +45,12 @@ def _daily_population(barn, start, end):
     for kind, animal in animals:
         transfers = movements[animal.tag_id]
         transfer_dates = [herd.normalize_date(event.created_at) for event in transfers]
-        statuses = histories[animal.tag_id]
+        statuses = herd.reporting_status_history(animal, histories[animal.tag_id])
         status_dates = [herd.normalize_date(event.change_date) for event in statuses]
         for day in days:
             next_transfer = bisect_left(transfer_dates, day)
             place = transfers[next_transfer].old_place_id if next_transfer < len(transfers) else animal.place_id
-            if not herd.is_active_on_date(animal, histories, archive_dates, day):
+            if not herd.is_active_on_date(animal, archive_dates, day):
                 continue
             next_after_day = bisect_right(transfer_dates, day)
             end_place = transfers[next_after_day].old_place_id if next_after_day < len(transfers) else animal.place_id
@@ -64,6 +64,9 @@ def _daily_population(barn, start, end):
                 status = statuses[status_index - 1].new_status
             else:
                 status = statuses[0].old_status if statuses else animal.animal_status
+                if (status and status.status_type in herd.ARCHIVE_STATUS_NAMES
+                        and herd.is_currently_active(animal)):
+                    status = animal.animal_status
             group = feed_plan.classify_feed_plan_animal(animal, day, status_name=status.status_type if status else None)
             if group:
                 counts[day][group] += 1

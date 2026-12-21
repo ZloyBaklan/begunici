@@ -15,9 +15,16 @@ class Tag(models.Model):
     tag_number = models.CharField(max_length=100, unique=True, verbose_name="Бирка", db_index=True)
     animal_type = models.CharField(max_length=100, verbose_name="Тип животного", db_index=True)
     issue_date = models.DateField(auto_now_add=True, verbose_name="Дата выдачи бирки")
+    imported_litter_size = models.PositiveSmallIntegerField(null=True, editable=False)
     # previous_tags = models.JSONField(default=list, verbose_name='Предыдущие бирки')  # Поле для хранения истории бирок
 
     class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(imported_litter_size__gte=1),
+                name="tag_imported_litter_size_positive",
+            ),
+        ]
         indexes = [
             # Составной индекс для оптимизации поиска по типу животного и номеру бирки
             models.Index(fields=['animal_type', 'tag_number'], name='tag_type_number_idx'),

@@ -12,16 +12,33 @@ from .models import CatalogPhoto, CatalogProduct
 
 
 CATALOG_SECTIONS = {
-    "meat": ("Мясная продукция", "Мясо ягнёнка с фермы «Бегуницы» для запекания, гриля и домашних блюд."),
-    "offal": ("Субпродукты", "Субпродукты ягнёнка с фермы «Бегуницы» для бульонов, паштетов и горячих блюд."),
+    "meat": ("Мясная продукция", "Поможем выбрать отруб и подскажем, как его приготовить"),
+    "offal": ("Субпродукты", "Для бульонов, паштетов и горячих блюд"),
 }
 PRODUCT_IMAGES = {
-    "tenderloin": "cut.png",
-    "shoulder": "shoulder_blade.png",
-    "mince": "mincemeat.png",
-    "side": "side_of_lamb.png",
-    "rack": "rack_of_lamb.png",
-    "steak": "stake.png",
+    "tenderloin": "cut.webp",
+    "shoulder": "shoulder_blade.webp",
+    "mince": "mincemeat.webp",
+    "side": "side_of_lamb.webp",
+    "rack": "rack_of_lamb.webp",
+    "steak": "stake.webp",
+}
+# Additional cuts use the catalogue code, or the name for user-created UUID codes.
+CUT_IMAGES = {
+    "carcass": "carcass.webp",
+    "half": "half.webp",
+    "shank": "shank.webp",
+    "leg": "leg.webp",
+    "ribs": "ribs.webp",
+}
+CUTS_BY_NAME = {
+    "туша ягненка": ("carcass-premium.webp", "Для запекания целиком на вертеле"),
+    "полутуша ягненка": ("half-premium.webp", "Для разделки на порционные отрубы"),
+    "бедро с голяшкой": ("leg-shank.webp", "Для томления с травами и чесноком"),
+    "седло": ("saddle.webp", "Для запекания на кости"),
+    "грудинка": ("breast.webp", "Для наваристых супов и рагу"),
+    "пашина": ("flank.webp", "Для рулетов с начинкой или фарша"),
+    "мясо взрослого барана": ("mutton.webp", "Для плова и долгого тушения в казане"),
 }
 PRODUCT_PACKAGING = {
     "tenderloin": "700 г",
@@ -31,34 +48,53 @@ PRODUCT_PACKAGING = {
     "steak": "170–220 г",
 }
 PRODUCT_DESCRIPTIONS = {
-    "carcass": "Целая туша для разделки на отрубы или запекания на вертеле.",
-    "half": "Половина туши для разделки на порции и приготовления нескольких блюд.",
-    "tenderloin": "Нежная вырезка для быстрой обжарки на сковороде или гриле.",
-    "shoulder": "Лопатка подходит для медленного запекания и тушения с овощами.",
-    "mince": "Фарш для домашних котлет, люля-кебаба и начинки.",
-    "side": "Бок ягнёнка подходит для запекания целым куском или рулетом.",
-    "rack": "Каре на кости можно запечь целиком или нарезать на порционные котлеты.",
-    "steak": "Порционный стейк для быстрой обжарки на сковороде или гриле.",
-    "shank": "Голень становится мягкой при длительном тушении с травами.",
-    "leg": "Окорок для запекания целым куском и подачи к общему столу.",
-    "ribs": "Рёбра можно запечь со специями или приготовить на гриле.",
-    "lungs": "Лёгкие можно отварить для начинки или потушить с овощами.",
-    "liver": "Печень подходит для быстрой обжарки с луком и для паштетов.",
-    "kidneys": "Почки можно потушить в соусе или использовать в начинке.",
-    "testes": "Семенники подойдут для быстрой обжарки со специями.",
-    "head": "Голова подходит для наваристого бульона и традиционных блюд.",
-    "heart": "Сердце хорошо подходит для длительного тушения с овощами.",
-    "tongue": "Язык можно отварить и подать как холодную закуску.",
-}
-DEFAULT_DESCRIPTIONS = {
-    "meat": "Уточним особенности отруба и подскажем, как его приготовить.",
-    "offal": "Подскажем, как подготовить этот субпродукт и для каких блюд он подходит.",
+    "tenderloin": "Для быстрой обжарки на сковороде или гриле",
+    "shoulder": "Для медленного запекания или тушения с овощами",
+    "mince": "Для котлет, люля-кебаба и домашних начинок",
+    "side": "Для запекания целым куском или рулетом",
+    "rack": "Запекайте целиком или нарежьте на котлеты на кости",
+    "steak": "Для быстрой обжарки на сковороде или гриле",
+    "carcass": "Для разделки на отрубы или запекания на вертеле",
+    "half": "Для разделки на порции и приготовления нескольких блюд",
+    "shank": "Для долгого тушения с травами",
+    "leg": "Для запекания целым куском",
+    "ribs": "Для духовки или гриля",
+    "lungs": "Отварите для начинки или потушите с овощами",
+    "liver": "Для паштета или быстрой обжарки с луком",
+    "kidneys": "Для тушения в соусе или начинки",
+    "testes": "Для быстрой обжарки со специями",
+    "head": "Для наваристого бульона и традиционных блюд",
+    "heart": "Для долгого тушения с овощами",
+    "tongue": "Для холодной закуски в отварном виде",
 }
 LAMB_NAME = re.compile(r"\bягн[её]н(?:ок|ка)\b|\bяген(?:ок|ка)\b", re.IGNORECASE)
 
 
 def home(request):
     return render(request, "home.html")
+
+
+def _display_name(product):
+    name = (product.storefront_name or product.name).strip().rstrip(".")
+    if product.category == "offal":
+        return " ".join(LAMB_NAME.sub("", name).split()).strip(" ,–—-") or "Субпродукт"
+    if product.storefront_name or "барана" in name.casefold():
+        return name
+    if LAMB_NAME.search(name):
+        name = LAMB_NAME.sub("ягнёнка", name)
+        return name if re.search(r"\bпремиум\b", name, re.IGNORECASE) else f"{name} премиум"
+    return f"{name} ягнёнка"
+
+
+def _cut_details(product):
+    description = PRODUCT_DESCRIPTIONS.get(product.code, "")
+    if product.category != "meat":
+        return None, description
+    image = PRODUCT_IMAGES.get(product.code) or CUT_IMAGES.get(product.code)
+    if image:
+        return image, description
+    key = " ".join(product.name.casefold().replace("ё", "е").split()).rstrip(".")
+    return CUTS_BY_NAME.get(key, (None, description))
 
 
 def products(request, category="meat"):
@@ -73,26 +109,28 @@ def products(request, category="meat"):
             has_photo=Exists(ProductPhoto.objects.filter(product_id=OuterRef("pk"))),
         )
     for product in catalog:
-        if product.storefront_name:
-            name = product.storefront_name
-        elif LAMB_NAME.search(product.name):
-            name = LAMB_NAME.sub("ягнёнка", product.name)
-            if not re.search(r"\bпремиум\b", name, re.IGNORECASE):
-                name += " премиум"
-        else:
-            name = f"{product.name} ягнёнка"
-        image = PRODUCT_IMAGES.get(product.code)
+        image, item_description = _cut_details(product)
         photo_url = None
         if product.has_photo:
             photo_url = reverse("public_site:product-photo", args=[product.pk, product.revision])
         cards.append({
-            "product": product, "name": name, "photo_url": photo_url,
-            "image": f"img/products/{image}" if image else None,
+            "product": product, "name": _display_name(product), "photo_url": photo_url,
+            "image": f"storefront/images/{image}" if image else None,
+            "thumbnail": f"storefront/images/small-{image}" if image else None,
             "packaging": PRODUCT_PACKAGING.get(product.code, "уточняйте"),
-            "description": PRODUCT_DESCRIPTIONS.get(product.code, DEFAULT_DESCRIPTIONS[category]),
+            "description": item_description,
         })
-    cards.sort(key=lambda card: not (card["photo_url"] or card["image"]))
-    return render(request, "products.html", {"title": title, "description": description, "cards": cards})
+
+    # Keep the original featured cuts first and preserve catalogue order within each group.
+    cards.sort(key=lambda c: not (c["photo_url"] or c["product"].code in PRODUCT_IMAGES))
+    illustrated = [c for c in cards if c["photo_url"] or c["image"]]
+    plain = [c for c in cards if not (c["photo_url"] or c["image"])]
+    for index, card in enumerate(illustrated + plain, start=1):
+        card["number"] = index
+    return render(request, "products.html", {
+        "title": title, "description": description,
+        "illustrated": illustrated, "plain": plain,
+    })
 
 
 @require_safe

@@ -1,4 +1,4 @@
-{% load static %}
+{% load static animal_fields %}
 <!-- base.html -->
 <!DOCTYPE html>
 <html lang="ru">
@@ -21,6 +21,9 @@
 </head>
 
 <body class="internal-page">
+    {% animal_status_groups as status_catalog %}
+    {{ status_catalog|json_script:"animal-status-catalog" }}
+    <script src="{% static 'js/animal-statuses.js' %}"></script>
     {% include "partials/service_loading.html" %}
 
     <header class="internal-header bg-white border-bottom shadow-sm">

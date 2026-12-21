@@ -1,0 +1,31 @@
+{% extends "one_c/upload.html" %}
+{% block list_header %}
+    <div class="ex-between">
+        <h5 class="card-title mb-0">История поступлений</h5>
+        {% if last %}<span class="ex-meta">Последняя загрузка {{ last.applied|date:'d.m.Y H:i' }} ({{ last.filename }})</span>{% endif %}
+    </div>
+{% endblock %}
+{% block list_body %}
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle ex-cards">
+            <thead class="table-light"><tr><th>Документ 1С</th><th>Поставщик</th><th>Накладная поставщика</th><th>Накладные сервиса</th><th>Загрузка</th></tr></thead>
+            <tbody>
+            {% for doc in page %}
+            <tr>
+                <td>{{ doc.number }}<small>{{ doc.day|date:'d.m.Y' }}</small></td>
+                <td data-field="Поставщик">{{ doc.supplier }}</td>
+                <td data-field="Накладная">{{ doc.incoming|default:"—" }}<small>{{ doc.incoming_day|date:'d.m.Y' }}</small></td>
+                <td data-field="Сервис">
+                    {% if doc.feed_id %}<a class="d-block" href="{% url 'feed_inventory:document' doc.feed_id %}">Корма № {{ doc.feed_id }}</a>{% if doc.feed.state != 'posted' %}{{ doc.feed.get_state_display }}{% endif %}{% endif %}
+                    {% if doc.vet_id %}<a class="d-block" href="{% url 'vet_inventory:document' doc.vet_id %}">Ветпрепараты № {{ doc.vet_id }}</a>{% if doc.vet.state != 'posted' %}{{ doc.vet.get_state_display }}{% endif %}{% endif %}
+                </td>
+                <td data-field="Загрузка">{{ doc.batch.user.username }}<small>{{ doc.batch.applied|date:'d.m.Y H:i' }}</small></td>
+            </tr>
+            {% empty %}
+            <tr><td class="ex-no-results text-muted" colspan="5">Поступлений из 1С пока нет.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include 'one_c/pager.html' %}
+{% endblock %}

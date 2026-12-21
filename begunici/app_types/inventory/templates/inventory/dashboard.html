@@ -1,5 +1,5 @@
 {% extends 'inventory/base.html' %}
-{% load inventory_tags %}
+{% load inventory_tags animal_fields %}
 {% block inventory_content %}
 {% load vet_inventory_tags %}
 {% if section == 'home' %}
@@ -12,7 +12,7 @@
             <div class="card-body">
                 <a class="btn btn-secondary w-100 mb-2 iv-menu-button" href="{% url 'inventory:live' %}">Список живых животных к продаже</a>
                 <a class="btn btn-secondary w-100 mb-3 iv-menu-button" href="{% url 'inventory:pending' %}">Складская база к оформлению</a>
-                <p class="text-muted small mb-0">Назначение «К продаже», выбытие животных, проверка актов СП-54 и СП-55.</p>
+                <p class="text-muted small mb-0">Особая отметка «К продаже», выбытие животных, проверка актов СП-54 и СП-55.</p>
             </div>
         </div>
     </div>
@@ -47,11 +47,11 @@
 {% elif section == 'live' or section == 'pending' %}
 <div class="iv-title-row"><h1>{% if section == 'live' %}Живые животные к продаже{% else %}Складская база к оформлению{% endif %}</h1>
 {% if section == 'pending' %}<a class="btn btn-outline-primary" href="{% url 'inventory:slaughter' %}">Акты СП-55</a>{% endif %}</div>
-{% if section == 'live' %}<p>Список обновляется по назначению «К продаже». Архивирование выполняется в обычной карточке животного.</p>{% else %}<p>После архивирования проверяется акт. Продукция поступает на склад только после его подтверждения.</p>{% endif %}
+{% if section == 'live' %}<p>Список обновляется по особой отметке «К продаже». Архивирование выполняется в обычной карточке животного.</p>{% else %}<p>После архивирования проверяется акт. Продукция поступает на склад только после его подтверждения.</p>{% endif %}
 <label class="iv-search">Поиск по бирке, месту или статусу<input type="search" class="form-control" data-filter-table="iv-animals" placeholder="Начните вводить…"></label>
-<div class="iv-table-wrap"><table class="table table-striped table-hover" id="iv-animals"><thead><tr><th>Бирка</th><th>Текущий статус</th><th>Местоположение</th><th>Назначения</th><th>Тип / возраст</th><th>Кровность, %</th><th>Последний вес, кг</th><th>Дата выбытия</th><th>Документы</th></tr></thead><tbody>
+<div class="iv-table-wrap"><table class="table table-striped table-hover" id="iv-animals"><thead><tr><th>Бирка</th><th>Текущий статус</th><th>Местоположение</th><th>Особые отметки</th><th>Тип / возраст</th><th>Кровность, %</th><th>Последний вес, кг</th><th>Дата выбытия</th><th>Документы</th></tr></thead><tbody>
 {% for animal in animals %}<tr data-search-row>
-    <td><a href="{{ animal.url }}">{{ animal.tag_number }}</a></td><td>{{ animal.status|default:'Не указан' }}</td><td>{{ animal.snapshot.place|default:'Не указано' }}</td>
+    <td><a href="{{ animal.url }}">{{ animal.tag_number }}</a></td><td>{{ animal.status|status_label|default:'Не указан' }}</td><td>{{ animal.snapshot.place|default:'Не указано' }}</td>
     <td>{% include 'inventory/includes/assignments.html' with snapshot=animal.snapshot only %}</td>
     <td>{{ animal.snapshot.animal_type|animal_type_label }}, {{ animal.snapshot.age }}</td><td>{{ animal.snapshot.dorper_percentage|default_if_none:'—' }}</td><td>{{ animal.snapshot.last_weight|default_if_none:'—' }}</td>
     <td>{{ animal.archive_date|date:'d.m.Y'|default:'—' }}</td><td>
@@ -83,7 +83,7 @@
 <div class="iv-table-wrap"><table class="table table-striped table-hover"><thead><tr><th>Бирка</th><th>Выбытие</th><th>Дата выбытия</th><th>Реализовано</th><th>Учёт</th><th>Товарная накладная</th></tr></thead><tbody>
 {% for row in archive %}<tr>
     <td>{% if row.legacy %}<a href="{{ row.url }}">{{ row.tag_number }}</a>{% else %}<a href="{% url 'inventory:animal' row.case.source_tag_id %}">{{ row.tag_number }}</a>{% endif %}<small>{{ row.snapshot.animal_type|animal_type_label }}</small></td>
-    <td>{{ row.snapshot.status }}</td><td>{{ row.archive_date|date:'d.m.Y' }}</td>
+    <td>{{ row.snapshot.status|status_label }}</td><td>{{ row.archive_date|date:'d.m.Y' }}</td>
     <td>{% for item in row.sale_items %}<div>{{ item.name }}<small>{{ item.weight }} кг{% if item.counted %} / {{ item.quantity }} шт.{% endif %}</small></div>{% empty %}-{% endfor %}</td>
     <td>{% if row.legacy %}<span class="iv-badge">До начала учёта · исторический архив</span>{% else %}<a href="{% url 'inventory:document' row.document.pk %}">{{ row.document }}</a><div class="mt-1"><span class="iv-badge{% if row.is_partial %} iv-partial{% endif %}">{{ row.status }}</span></div>{% endif %}</td>
     <td>{% if row.invoice %}<a href="{% url 'inventory:document' row.invoice.pk %}">{{ row.invoice }}</a><small>{{ row.invoice.date|date:'d.m.Y' }}</small>{% else %}-{% endif %}</td>

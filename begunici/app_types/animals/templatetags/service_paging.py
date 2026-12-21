@@ -32,8 +32,9 @@ def pager_context(query, page, key):
 
 
 @register.inclusion_tag("partials/service_pager.html", takes_context=True)
-def service_pager(context, page):
-    return pager_context(context["request"].GET, page, "page")
+def service_pager(context, page, base_query=None):
+    query = context["request"].GET if base_query is None else QueryDict(base_query)
+    return pager_context(query, page, "page")
 
 
 @register.inclusion_tag("partials/service_pager.html")

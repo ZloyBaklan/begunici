@@ -1,0 +1,80 @@
+{% extends 'one_c/base.html' %}
+{% block exchange %}
+<section class="card">
+    <div class="card-header ex-between">
+        <h5 class="card-title mb-0">Проверка {% if tab == 'catalog' %}номенклатуры{% else %}поступлений{% endif %}</h5>
+        <span class="ex-meta">{{ batch.filename }}{% if batch.since %}, с {{ batch.since|date:"d.m.Y" }} включительно{% endif %}</span>
+    </div>
+    <form class="card-body" method="post" action="{% url 'one_c:apply' batch.pk %}" data-confirm>
+        {% csrf_token %}
+        {% if tab == 'catalog' %}
+        <div class="ex-summary">
+            <span>Новых <b>{{ counts.new }}</b></span>
+            <span>Изменено <b>{{ counts.updated }}</b></span>
+            <span>Без изменений <b>{{ counts.unchanged }}</b></span>
+            {% if counts.disabled %}<span>Отключено <b>{{ counts.disabled }}</b></span>{% endif %}
+        </div>
+        <p class="ex-meta">Корма: {{ counts.feed }}, ветпрепараты: {{ counts.vet }}</p>
+        {% if counts.reset %}<p class="alert alert-warning">При смене группы, единицы или отключении карточки связь снимается. Будет снято связей — {{ counts.reset }}.</p>{% endif %}
+        {% if entries %}
+        <section class="ex-changes">
+            <h6 class="mb-0">Изменения ({{ entries|length }})</h6>
+            <div class="ex-scroll ex-max">
+                <table class="table table-striped table-hover align-middle">
+                    <thead class="table-light"><tr><th>Название</th><th>Группа</th><th>Ед.</th><th>Действие</th></tr></thead>
+                    <tbody>{% for row in entries %}<tr><td>{{ row.name }}<small>{{ row.code }}</small></td><td>{{ row.group }}</td><td>{{ row.unit }}</td><td>{{ row.action }}</td></tr>{% endfor %}</tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+        {% else %}
+        <div class="ex-summary">
+            <span>К загрузке <b>{{ counts.ready|default:0 }}</b></span>
+            {% if counts.risk %}<span>Возможные дубли <b>{{ counts.risk }}</b></span>{% endif %}
+            {% if counts.known %}<span>Уже учтены <b>{{ counts.known }}</b></span>{% endif %}
+            {% if counts.blocked %}<span>Требуют уточнения <b>{{ counts.blocked }}</b></span>{% endif %}
+            {% if counts.changed %}<span>Нужна сверка <b>{{ counts.changed }}</b></span>{% endif %}
+        </div>
+        {% if counts.risk %}<p class="alert alert-warning">Отметьте только те поступления, которых ещё нет на складе.</p>{% endif %}
+        {% if entries %}
+        <div class="ex-list">
+        {% for doc in entries %}
+            <article class="ex-doc">
+                <details>
+                    <summary>
+                        <span><strong>{{ doc.number }} от {{ doc.date|date:"d.m.Y" }}</strong> {{ doc.supplier }}
+                            {% if doc.organization or doc.warehouse %}<span class="d-block ex-meta">{{ doc.organization }}{% if doc.organization and doc.warehouse %}, {% endif %}{{ doc.warehouse }}</span>{% endif %}</span>
+                        <span class="ex-status ex-{{ doc.status }}">{% if doc.status == "ready" %}К загрузке{% elif doc.status == "risk" %}Возможный дубль{% elif doc.status == "changed" %}Нужна сверка{% elif doc.status == "known" %}Уже учтён{% else %}Требует уточнения{% endif %}</span>
+                    </summary>
+                    <div class="ex-doc-body">
+                        {% if doc.incoming %}<p class="ex-meta">Вх. № {{ doc.incoming }}{% if doc.incoming_day %} от {{ doc.incoming_day|date:"d.m.Y" }}{% endif %}</p>{% endif %}
+                        <div class="ex-columns">
+                            <div><strong>Строки 1С</strong>
+                            {% for l in doc.inputs %}<div>{{ l.name }} — {{ l.amount }} {{ l.unit }}</div>{% endfor %}</div>
+                            {% for family, lines in doc.parts.items %}
+                            <div><strong>{% if family == "feed" %}Корма{% else %}Ветпрепараты{% endif %}</strong>
+                            {% for l in lines %}<div>{{ l.name }} — {{ l.amount }} {{ l.unit }}{% if l.packages and l.packages != "0" %} · уп. {{ l.packages }}{% endif %}</div>{% endfor %}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </details>
+                {% if doc.status != 'known' %}{% for issue in doc.problems %}<div class="ex-warning">{{ issue }}</div>{% endfor %}{% endif %}
+                {% if doc.status == "risk" %}
+                <label class="ex-risk-check"><input class="form-check-input" type="checkbox" name="approved" value="{{ doc.uid }}"> Принять как отдельное поступление</label>
+                {% endif %}
+            </article>
+        {% endfor %}
+        </div>
+        {% else %}<p>Накладных для приёма за этот период нет.</p>{% endif %}
+        {% endif %}
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            {% if tab == "catalog" and entries or counts.ready or counts.risk %}
+                <button type="submit" class="btn btn-primary" name="confirm" value="yes" {% if tab == "receipts" %}data-ready="{{ counts.ready|default:0 }}"{% endif %}>
+                    {% if tab == 'catalog' %}Загрузить номенклатуру{% else %}Подтвердить поступления (<span data-count>{{ counts.ready|default:0 }}</span>){% endif %}
+                </button>
+            {% endif %}
+            <a class="btn btn-outline-secondary" href="{{ cancel }}">{% if tab == 'catalog' and not entries or tab == 'receipts' and not counts.ready and not counts.risk %}Вернуться{% else %}Отмена{% endif %}</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

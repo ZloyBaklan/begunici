@@ -1,14 +1,21 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block title %}1С · Ферма Бегуницы{% endblock %}
+{% block title %}{% if tab == 'catalog' %}Номенклатура{% elif tab == 'receipts' %}Поступления{% else %}Отчёты{% endif %} · 1С · Бегуницы{% endblock %}
 {% block content %}
-<div class="container-fluid mt-4">
-    <link rel="stylesheet" href="{% static 'clinical/navigation.css' %}">
-    <link rel="stylesheet" href="{% static 'one_c/workspace.css' %}">
+<link rel="stylesheet" href="{% static 'one_c/exchange.css' %}?v=3">
+<div class="container exchange">
+    <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-4">
+        <h1 class="mb-0">1С</h1>
+        <nav class="ex-nav d-flex gap-2" aria-label="Разделы 1С">
+            <a class="btn {% if tab == 'catalog' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:index' %}"{% if tab == 'catalog' %} aria-current="page"{% endif %}>Номенклатура</a>
+            <a class="btn {% if tab == 'receipts' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:receipts' %}"{% if tab == 'receipts' %} aria-current="page"{% endif %}>Поступления</a>
+            <a class="btn {% if tab == 'reports' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:reports' %}"{% if tab == 'reports' %} aria-current="page"{% endif %}>Отчёты</a>
+        </nav>
+    </div>
     {% for message in messages %}
-    <div class="alert py-2 {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>
+        <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'info' %}alert-info{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>
     {% endfor %}
-    {% block one_c_content %}{% endblock %}
+    {% block exchange %}{% endblock %}
 </div>
-<script src="{% static 'one_c/workspace.js' %}" defer></script>
+<script src="{% static 'one_c/exchange.js' %}?v=4" defer></script>
 {% endblock %}

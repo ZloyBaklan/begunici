@@ -229,7 +229,7 @@
                             <thead class="table-light">
                                 <tr>
                                     <th>Матери</th>
-                                    <th>Отец</th>
+                                    <th>Баран-производитель</th>
                                     <th>Дата постановки барана</th>
                                     <th>Ветобработка</th>
                                     <th>Примечание</th>
@@ -303,7 +303,7 @@
                             <thead class="table-light">
                                 <tr>
                                     <th>Мать</th>
-                                    <th>Отец</th>
+                                    <th>Баран-производитель</th>
                                     <th>Дата постановки барана</th>
                                     <th>Дата снятия барана</th>
                                     <th>Плановый окот</th>
@@ -611,6 +611,9 @@
                         Введите бирку или РСХН и нажмите "Поиск" для отображения доступных ярок/овцематок
                     </div>
                 </div>
+                <div id="add-mothers-kinship" class="mt-3" hidden>
+                    <div class="alert mb-0" id="add-mothers-kinship-alert"></div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
@@ -701,12 +704,12 @@
     </div>
 </div>
 
-<!-- Модальное окно детализации проблем родства -->
+<!-- Результаты подбора пар -->
 <div class="modal fade" id="kinshipProblemsModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Детализация проблем родства</h5>
+                <h5 class="modal-title">Подбор пар: баран <span id="kinship-modal-father"></span></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
@@ -715,13 +718,14 @@
                         <thead>
                             <tr>
                                 <th style="width: 60px;">№</th>
-                                <th style="width: 180px;">Мать</th>
+                                <th>Мать</th>
+                                <th>Коэффициент инбридинга потомства</th>
                                 <th>Комментарий</th>
                             </tr>
                         </thead>
                         <tbody id="kinship-problems-details">
                             <tr>
-                                <td colspan="3" class="text-center text-muted">Нет данных</td>
+                                <td colspan="4" class="text-center text-muted">Нет данных</td>
                             </tr>
                         </tbody>
                     </table>
@@ -735,6 +739,22 @@
 </div>
 
 <style>
+#kinshipProblemsModal .modal-content {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+}
+
+#kinshipProblemsModal :is(th, td) {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+    #kinshipProblemsModal :is(th, td):first-child { display: none; }
+    #kinshipProblemsModal :is(th, td) { padding: .375rem; }
+    #kinshipProblemsModal .modal-body { padding: .5rem; }
+}
+
 .lamb-form {
     border: 1px solid #dee2e6;
     border-radius: 8px;
@@ -885,7 +905,7 @@
 }
 </style>
 
-<script type="module" src="{% static 'js/lambings_management.js' %}?v=20261210-group-colors-pager2"></script>
-<script src="{% static 'js/genealogy_export.js' %}?v=2"></script>
+<script type="module" src="{% static 'js/lambings_management.js' %}?v=status-groups1"></script>
+<script src="{% static 'js/genealogy_export.js' %}?v=status-groups1"></script>
 {% endblock %}
 

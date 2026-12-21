@@ -1,74 +1,69 @@
 {% load static %}
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff9eb">
   <meta name="csrf-token" content="{{ csrf_token }}">
   {% include "partials/favicons.html" %}
-  <link rel="stylesheet" href="{% static 'css/public.css' %}?v=3">
-
-
   <title>{% block title %}Ферма Бегуницы{% endblock %}</title>
-
-  <!-- Ваши стили -->
-  <link rel="stylesheet" href="{% static 'css/styles.css' %}">
-
-  <!-- Bootstrap + Icons -->
-  <link href="{% static 'vendor/bootstrap/dist/css/bootstrap.min.css' %}" rel="stylesheet">
-  <link href="{% static 'vendor/fontawesome/css/all.min.css' %}" rel="stylesheet">
-
-  {% block extra_head %}{% endblock %}
-  <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=2">
+  <link rel="preload" href="{% static 'vendor/storefront/onest.woff' %}" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="{% static 'storefront/base.css' %}?v=3">
+  <link rel="stylesheet" href="{% static 'storefront/store.css' %}?v=3">
+  <script type="module" src="{% static 'storefront/store.js' %}?v=3"></script>
 </head>
-
-<body class="public-page">
-<header class="public-header">
-  <div class="public-header-layout container">
-    <a class="brand-mark" href="{% url 'public_site:home' %}">
-      <img src="{% static 'img/logo.png' %}" alt="" width="44" height="44">
-      <span class="brand-name">Ферма Бегуницы</span>
+{% with current=request.resolver_match.url_name %}
+<body class="public-page {{ current }}" id="top">
+<header class="mast">
+  <div class="mast-inner">
+    <a class="brand" href="{% url 'public_site:home' %}">
+      <img src="{% static 'storefront/images/mark.webp' %}" alt="" decoding="async">
+      <span>Ферма Бегуницы</span>
     </a>
-    <a class="public-header-phone" href="tel:+79313290208" aria-label="Позвонить на ферму, +7 (931) 329-02-08">
+    <a class="phone" aria-label="Позвонить на ферму, +7 (931) 329-02-08" href="tel:+79313290208">
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-        <path d="M7 3H4.5A1.5 1.5 0 0 0 3 4.6 18.4 18.4 0 0 0 19.4 21a1.5 1.5 0 0 0 1.6-1.5V17l-4.5-2-1.7 1.7a13.4 13.4 0 0 1-7.5-7.5L9 7.5 7 3Z"/>
+        <path d="M7 3H4.5A1.5 1.5 0 0 0 3 4.6 18.4 18.4 0 0 0 19.4 21a1.5 1.5 0 0 0 1.6-1.5V17l-4.5-2-1.7 1.7a13.4 13.4 0 0 1-7.5-7.5L9 7.5 7 3Z"></path>
       </svg>
       <span>+7 (931) 329-02-08</span>
     </a>
-    {% with current=request.resolver_match.url_name %}
-    <nav class="public-nav" aria-label="Навигация по сайту">
+    <nav aria-label="Навигация по сайту">
       <a href="{% url 'public_site:home' %}"{% if current == 'home' %} aria-current="page"{% endif %}>Главная</a>
-      <a href="{% url 'public_site:products' %}"{% if current == 'products' %} aria-current="page"{% endif %}>Мясная продукция</a>
+      <a href="{% url 'public_site:products' %}"{% if current == 'products' %} aria-current="page"{% endif %}>
+        <span class="full-label">Мясная продукция</span>
+        <span class="short-label">Мясо</span>
+      </a>
       <a href="{% url 'public_site:offal' %}"{% if current == 'offal' %} aria-current="page"{% endif %}>Субпродукты</a>
       <a href="{% url 'public_site:tribe' %}"{% if current == 'tribe' %} aria-current="page"{% endif %}>Племя</a>
       <a href="{% url 'public_site:contacts' %}"{% if current == 'contacts' %} aria-current="page"{% endif %}>Контакты</a>
     </nav>
-    {% endwith %}
   </div>
 </header>
-
-  <!-- Контент -->
-  <main class="container py-4">
+<main tabindex="-1" data-page="{{ current }}">
+  <div class="surface {{ current }}">
     {% block content %}{% endblock %}
-  </main>
-
-  <footer class="public-footer">
-    <div class="container py-3 d-flex flex-wrap gap-3 align-items-center justify-content-between">
-    <div class="text-muted">© {% now "Y" %} Ферма Бегуницы</div>
-
-    <div class="d-flex flex-wrap gap-3 text-muted small">
-        <span><i class="fa-solid fa-phone"></i> +7 (931) 329-02-08</span>
-        <span><i class="fa-solid fa-envelope"></i> aeg@pf60.ru </span>
-        <span>
-        <i class="fa-solid fa-location-dot"></i>
-        Россия, Ленинградская область, Волосовский район, Бегуницкое сельское поселение (59.571908, 29.186340) </span>
+  </div>
+</main>
+<footer class="farm-footer">
+  <div class="footer-inner">
+    <a class="signature" href="{% url 'public_site:home' %}">
+      <img src="{% static 'storefront/images/mark.webp' %}" width="66" height="66" alt="">
+      Ферма «Бегуницы»
+    </a>
+    <div class="footer-contact">
+      <a href="tel:+79313290208">+7 (931) 329-02-08</a>
+      <a href="mailto:aeg@pf60.ru">aeg@pf60.ru</a>
     </div>
+    <a class="footer-address" href="{% url 'public_site:contacts' %}#map">
+      Россия, Ленинградская область, Волосовский район, Бегуницкое сельское поселение
+      <span>59.571908, 29.186340 ↗</span>
+    </a>
+    <div class="footer-end">
+      <span>© {% now "Y" %} Ферма Бегуницы</span>
+      <a href="#top">Наверх <span aria-hidden="true">↑</span></a>
     </div>
-
+  </div>
 </footer>
-
-
-  <script src="{% static 'vendor/bootstrap/dist/js/bootstrap.bundle.min.js' %}"></script>
-  {% block extra_js %}{% endblock %}
 </body>
+{% endwith %}
 </html>

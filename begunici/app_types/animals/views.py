@@ -12,7 +12,7 @@ from django.db.models import F, Max, Min, Q
 from django.db.models.functions import Coalesce
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.paginator import Paginator
-from django.utils.html import escape
+from django.utils.html import escape, format_html
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from collections import defaultdict
 from functools import wraps
@@ -46,13 +46,13 @@ from .models import (
     TemporaryTag,
     DashboardPlanParameter,
     DashboardCullingSnapshot,
-    record_dashboard_culling_snapshot,
     ArchiveAct,
     CalendarNote,
     ShiftTransferNote,
     append_tag_change_note,
     build_unsuccessful_insemination_modal_warning,
     format_birth_type_for_animal,
+    get_birth_type_and_lambing,
     get_next_unsuccessful_insemination_count,
     get_previous_unsuccessful_insemination_count,
     get_default_lambing_tracking_care,
@@ -82,6 +82,7 @@ from .serializers import (
     build_sheep_last_insemination_data,
     build_sheep_last_lambing_summary,
 )
+from .status_catalog import GROUP_BY_STATUS, status_label
 from .status_logic import (
     build_group_place_warning,
     get_animal_status_validation_error,
@@ -91,13 +92,15 @@ from .status_logic import (
     get_group_place,
     get_required_status,
     get_status_by_name,
+    reproduction_status,
     set_animal_status,
-    set_mothers_not_inseminated_after_child_update,
-    close_active_lambings_on_archive,
+    status_at_weaning,
+    sync_mothers_after_child_change,
 )
 from .backup_utils import backup_manager
 from .operation_errors import PublicInputError, internal_error, row_error, validation_message
 from .animal_certificates import find_animal_certificate
+from .inbreeding import Pedigree, animal_inbreeding
 from .archive_acts import (
     archive_act_response,
     build_archive_act_preview_item,
@@ -108,18 +111,21 @@ from .transfer_acts import get_transfer_acts_page, transfer_act_response
 from .monthly_breeding_acts import monthly_breeding_act_response
 from .age_utils import (
     age_months_for_export, filter_queryset_by_age, format_age, get_age_delta,
-    animal_age_reference_date, preload_archive_age_dates,
+    animal_age_reference_date, archive_age_dates, preload_archive_age_dates,
 )
 from .utils_permissions import (
     ANIMAL_ARCHIVE_DENIED_MESSAGE, can_archive_animals, can_edit_dashboard_plans,
 )
 from .weight_acts import get_weight_acts_page, weight_act_response
 from .progeny_acts import get_progeny_acts_page, progeny_act_response
+from .progeny_classification import PROGENY_TYPES, is_unweaned_progeny, progeny_birth_cutoff
 from .rejection_acts import get_rejection_acts_page, rejection_act_response
 from .livestock_movement_acts import (
     get_archive_events_for_period,
     get_latest_archive_events,
+    is_currently_active,
     livestock_movement_act_response,
+    reporting_status_history,
 )
 from rest_framework.viewsets import GenericViewSet
 from rest_framework.mixins import ListModelMixin
@@ -172,6 +178,16 @@ def _short_log_values(values, limit=8):
     if len(values) <= limit:
         return ", ".join(values)
     return f"{', '.join(values[:limit])}, ... (+{len(values) - limit})"
+
+
+def _restore_animal(animal):
+    required = reproduction_status(animal)
+    if required:
+        animal.animal_status = get_required_status(required)
+    animal.save(update_fields=["animal_status"])
+    _remove_animal_from_archive_act(animal)
+    if not animal.date_otbivka:
+        sync_mothers_after_child_change(animal)
 
 
 def _remove_animal_from_archive_act(animal):
@@ -583,6 +599,15 @@ class PaginationSetting(PageNumberPagination):
     page_size = 10  # Устанавливаем 10 записей на странице
     page_size_query_param = "page_size"  # Возможность менять размер страницы
     max_page_size = 100  # Максимальный размер страницы
+
+
+def _parent_dependent_fields(animal):
+    birth_type, lambing = get_birth_type_and_lambing(animal)
+    return {
+        "inbreeding_display": animal_inbreeding(animal).display,
+        "birth_type_display": str(birth_type) if birth_type is not None else "-",
+        "can_edit_birth_type": lambing is None,
+    }
 
 
 class AnimalBaseViewSet(viewsets.ModelViewSet):
@@ -1120,7 +1145,8 @@ class MakerViewSet(AnimalBaseViewSet):
                 )
 
         return Response(
-            {"success": "Parents updated successfully"}, status=status.HTTP_200_OK
+            {"success": "Parents updated successfully", **_parent_dependent_fields(maker)},
+            status=status.HTTP_200_OK,
         )
 
     @action(detail=True, methods=["post"], url_path="restore")
@@ -1155,9 +1181,7 @@ class MakerViewSet(AnimalBaseViewSet):
                 if active_status:
                     maker.animal_status = active_status
             
-            maker.is_archived = False
-            maker.save()
-            _remove_animal_from_archive_act(maker)
+            _restore_animal(maker)
             
             # Создаем лог восстановления
             from .models_user_log import UserActionLog
@@ -1406,7 +1430,8 @@ class RamViewSet(AnimalBaseViewSet):
                 )
 
         return Response(
-            {"success": "Parents updated successfully"}, status=status.HTTP_200_OK
+            {"success": "Parents updated successfully", **_parent_dependent_fields(ram)},
+            status=status.HTTP_200_OK,
         )
 
     @action(detail=True, methods=["get"], url_path="children")
@@ -1551,9 +1576,7 @@ class RamViewSet(AnimalBaseViewSet):
                 if active_status:
                     ram.animal_status = active_status
             
-            ram.is_archived = False
-            ram.save()
-            _remove_animal_from_archive_act(ram)
+            _restore_animal(ram)
             
             # Создаем лог восстановления
             from .models_user_log import UserActionLog
@@ -1785,7 +1808,8 @@ class EweViewSet(AnimalBaseViewSet):
                 )
 
         return Response(
-            {"success": "Parents updated successfully"}, status=status.HTTP_200_OK
+            {"success": "Parents updated successfully", **_parent_dependent_fields(ewe)},
+            status=status.HTTP_200_OK,
         )
 
     @action(detail=True, methods=["get"], url_path="children")
@@ -1923,16 +1947,14 @@ class EweViewSet(AnimalBaseViewSet):
                 ewe.animal_status = selected_status
             else:
                 # Находим безопасный рабочий статус по новой логике
-                active_status = _get_status_by_name(STATUS_UNDEFINED)
+                active_status = _get_status_by_name(STATUS_NOT_INSEMINATED if ewe.date_otbivka else STATUS_UNDEFINED)
                 if not active_status:
                     active_status = _get_first_allowed_restore_status("Ewe")
                 
                 if active_status:
                     ewe.animal_status = active_status
             
-            ewe.is_archived = False
-            ewe.save()
-            _remove_animal_from_archive_act(ewe)
+            _restore_animal(ewe)
             
             # Создаем лог восстановления
             from .models_user_log import UserActionLog
@@ -2099,7 +2121,8 @@ class SheepViewSet(AnimalBaseViewSet):
                 )
 
         return Response(
-            {"success": "Parents updated successfully"}, status=status.HTTP_200_OK
+            {"success": "Parents updated successfully", **_parent_dependent_fields(sheep)},
+            status=status.HTTP_200_OK,
         )
 
     @action(detail=True, methods=["get"], url_path="children")
@@ -2244,9 +2267,7 @@ class SheepViewSet(AnimalBaseViewSet):
                 if active_status:
                     sheep.animal_status = active_status
             
-            sheep.is_archived = False
-            sheep.save()
-            _remove_animal_from_archive_act(sheep)
+            _restore_animal(sheep)
             
             # Создаем лог восстановления
             from .models_user_log import UserActionLog
@@ -2883,6 +2904,9 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                         group.sheep.remove(mother)
                     else:
                         group.ewes.remove(mother)
+                    if not mother.is_archived:
+                        target = reproduction_status(mother) or STATUS_NOT_INSEMINATED
+                        _set_animal_status(mother, get_required_status(target))
 
             mother_tags = [mother.tag.tag_number for mother, _ in mothers if mother.tag]
             audit_error = self._log_group_mothers_change(
@@ -2928,14 +2952,15 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
             father, father_type = _find_father_by_tag(str(request.data.get("father_tag_number") or "").strip())
             if not father:
                 return Response({"error": "Выберите существующего производителя/баранчика"}, status=400)
-            for animal in sorted([a for a in (old_father, father) if a], key=lambda a: (type(a).__name__, a.pk)):
-                _lock_reproduction_animal(animal)
-            father = _lock_reproduction_animal(father)
+            locked = {a.tag_id: _lock_reproduction_animal(a) for a in
+                      sorted(filter(None, (old_father, father)), key=lambda a: (type(a).__name__, a.pk))}
+            father = locked[father.tag_id]
+            old_father = locked.get(old_father.tag_id) if old_father else None
             if father.is_archived:
                 return Response({"error": "Архивного производителя нельзя поставить в группу"}, status=400)
             if LambingGroup.objects.filter(is_active=True).exclude(pk=group.pk).filter(_active_group_father_filter(father, father_type)).exists():
                 return Response({"error": "Производитель уже находится в другой группе"}, status=400)
-            replacing = bool(old_father and old_father.tag_id != father.tag_id)
+            replacing = bool(old_father and not old_father.is_archived and old_father.tag_id != father.tag_id)
             destination = None
             if replacing:
                 try:
@@ -3085,6 +3110,7 @@ class LambingGroupViewSet(viewsets.ModelViewSet):
                     created_lambings.append(lambing)
                     _set_animal_status(mother, statuses["mother_after_removal"])
 
+                father.refresh_from_db(fields=["animal_status", "is_archived"])
                 _set_animal_status(father, statuses["father_after_removal"])
 
             try:
@@ -3548,53 +3574,25 @@ class LambingViewSet(viewsets.ModelViewSet):
                             status=status.HTTP_400_BAD_REQUEST
                         )
                     
-                    # Определяем тип животного и создаем его
-                    if lamb_data['gender'] == 'male':
-                        # Создаем баранчика
-                        child = Ram.objects.create(
-                            tag=tag,
-                            birth_date=actual_date,
-                            mother=mother.tag if mother else None,
-                            father=father.tag if father else None,
-                            animal_status=default_ram_child_status,
-                            place_id=common_place.id if common_place else lamb_data.get('place_id'),
-                            note=lamb_data.get('note', '')
-                        )
-                        tag.animal_type = 'Ram'
-                    else:
-                        selected_child_status = default_child_status
-                        if lamb_data.get('animal_status_id'):
-                            selected_child_status = Status.objects.filter(
-                                pk=lamb_data.get('animal_status_id')
-                            ).first()
-                            if not selected_child_status:
-                                return Response(
-                                    {"error": f"Статус для ярки {lamb_data['tag_number']} не найден"},
-                                    status=status.HTTP_400_BAD_REQUEST
-                                )
+                    child_model = Ram if lamb_data["gender"] == "male" else Ewe
+                    selected_child_status = default_ram_child_status if child_model is Ram else default_child_status
+                    if lamb_data.get("animal_status_id"):
+                        selected_child_status = Status.objects.filter(pk=lamb_data["animal_status_id"]).first()
+                        if not selected_child_status:
+                            return Response({"error": f"Статус для ягнёнка {tag.tag_number} не найден"}, status=400)
+                        status_error = get_animal_status_validation_error(selected_child_status, child_model.__name__)
+                        if status_error:
+                            return Response({"error": f"Ягнёнок {tag.tag_number}: {status_error}"}, status=400)
 
-                            status_error = get_animal_status_validation_error(
-                                selected_child_status,
-                                "Ewe",
-                            )
-                            if status_error:
-                                return Response(
-                                    {"error": f"Некорректный статус для ярки {lamb_data['tag_number']}: {status_error}"},
-                                    status=status.HTTP_400_BAD_REQUEST
-                                )
-
-                        # Создаем ярку
-                        child = Ewe.objects.create(
-                            tag=tag,
-                            birth_date=actual_date,
-                            mother=mother.tag if mother else None,
-                            father=father.tag if father else None,
-                            animal_status=selected_child_status,
-                            place_id=common_place.id if common_place else lamb_data.get('place_id'),
-                            note=lamb_data.get('note', '')
-                        )
-                        tag.animal_type = 'Ewe'
-                    
+                    child = child_model.objects.create(
+                        tag=tag, birth_date=actual_date,
+                        mother=mother.tag if mother else None,
+                        father=father.tag if father else None,
+                        animal_status=selected_child_status,
+                        place_id=common_place.id if common_place else lamb_data.get("place_id"),
+                        note=lamb_data.get("note", ""),
+                    )
+                    tag.animal_type = child_model.__name__
                     tag.save()
 
                     # Если передан живой вес, сразу создаем запись взвешивания
@@ -5439,6 +5437,7 @@ class AnimalDetailView(TemplateView):
             context["animal_type"] = model_name
             context["animal_type_label"] = animal_type_labels.get(model_name, "животное")
             context["has_animal_certificate"] = find_animal_certificate(animal) is not None
+            context.update(_parent_dependent_fields(animal))
             if animal.birth_date and not animal.date_otbivka:
                 age_date = animal_age_reference_date(animal)
                 context["weaning_date_missing"] = bool(
@@ -5584,31 +5583,33 @@ class AnimalActionsViewSet(viewsets.ViewSet):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        # CLINICAL BRIDGE: bulk QuerySet.update bypasses model signals.
+        # Refuse the entire batch if any animal still has an open treatment.
         list(Tag.objects.select_for_update().filter(pk__in=animal_ids).order_by("pk"))
         from begunici.app_types.clinical.models import Episode
         treatment = Episode.objects.filter(tag_id__in=animal_ids, closed_on__isnull=True).first()
         if treatment:
             return Response({"treatment_required": "Сначала завершите лечение и подтвердите расход.", "treatment_url": f"/animals/treatment/{treatment.pk}/?finish=1"}, status=409)
 
-        updated_count = 0
-        animal_models = [Maker, Ram, Ewe, Sheep]
-        for model in animal_models:
-            # Мы используем tag__id, так как animal_ids - это ID бирок
-            queryset = model.objects.filter(tag__id__in=animal_ids)
-            mothers = list(queryset.filter(is_archived=False).select_related("tag")) if model in (Ewe, Sheep) else []
-            model_updated_count = queryset.update(animal_status=archive_status, is_archived=True)
-            for mother in mothers:
-                mother.animal_status = archive_status
-                mother.is_archived = True
-                try:
-                    close_active_lambings_on_archive(mother, archive_date, actor=request.user)
-                except DjangoValidationError as exc:
-                    return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
-            updated_count += model_updated_count
-            if model is Sheep and model_updated_count:
-                record_dashboard_culling_snapshot()
-
+        archived = []
+        try:
+            for model in (Maker, Ram, Ewe, Sheep):
+                animals = (model.objects.select_for_update(of=("self",)).select_related("tag")
+                           .filter(tag_id__in=animal_ids, is_archived=False).order_by("tag_id"))
+                for animal in animals:
+                    animal.animal_status = archive_status
+                    animal.save(update_fields=["animal_status"], archive_date=archive_date, archive_actor=request.user)
+                    ArchiveAct.objects.update_or_create(
+                        tag=animal.tag,
+                        defaults={"animal_type": animal.get_animal_type(), "status_name": archive_status.status_type,
+                                  "status_date": archive_date, "act_date": archive_date},
+                    )
+                    archived.append(animal)
+            # Finish the whole batch before checking litters (the mother may also be leaving).
+            for animal in archived:
+                sync_mothers_after_child_change(animal)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+        updated_count = len(archived)
         return Response(
             {"success": f"Статус обновлен для {updated_count} животных."},
             status=status.HTTP_200_OK,
@@ -5654,9 +5655,7 @@ class ArchiveViewSet(ListModelMixin, GenericViewSet):
             models = (Ewe, Ram)
             filters &= Q(
                 animal_status__status_type__in=ARCHIVE_STATUS_NAMES,
-                date_otbivka__isnull=True,
                 birth_date__isnull=False,
-                birth_date__gt=timezone.localdate() - timedelta(days=100),
             )
         else:
             model = models_by_type.get(animal_type)
@@ -5668,10 +5667,19 @@ class ArchiveViewSet(ListModelMixin, GenericViewSet):
             for model in models
             for animal in model.objects.filter(filters).select_related("tag", "animal_status", "place")
         ]
+        exit_dates = None
+        if animal_type == "Lamb":
+            exit_dates = archive_age_dates({animal.tag_id for animal in animals})
+            animals = [
+                animal for animal in animals
+                if (exited_on := exit_dates.get(animal.tag_id)) is not None
+                and is_unweaned_progeny(type(animal).__name__, animal, exited_on)
+            ]
         return ArchiveActList(
             animals,
             date_from=params.get("archive_date_from"),
             date_to=params.get("archive_date_to"),
+            exit_dates=exit_dates,
         )
 
     def get_queryset(self):
@@ -6081,10 +6089,6 @@ def young_stock(request):
     return render(request, "young_stock.html")
 
 
-def _get_young_stock_cutoff_date():
-    return timezone.localdate() - relativedelta(months=7)
-
-
 def _get_animal_url_by_type(animal_type, tag_number):
     route_map = {
         "maker": "animals:maker-detail",
@@ -6149,23 +6153,21 @@ def _get_young_stock_filtered_items(query_params, keys=None, maximum=None, page=
     has_rshn_tag = query_params.get("has_rshn_tag", "").strip()
     is_reject = query_params.get("is_reject", "").strip()
     is_for_sale = query_params.get("is_for_sale", "").strip()
-    cutoff_date = _get_young_stock_cutoff_date()
-
-    if animal_type_filter:
-        selected_types = [animal_type_filter] if animal_type_filter in COMMON_ANIMAL_TYPE_MAP else []
-    else:
-        selected_types = list(COMMON_ANIMAL_TYPE_MAP.keys())
+    today = timezone.localdate()
+    cutoff_date = progeny_birth_cutoff(today)
 
     items = []
     for animal_type, type_data in COMMON_ANIMAL_TYPE_MAP.items():
-        if animal_type not in selected_types:
+        model, type_label = type_data
+        if model.__name__ not in PROGENY_TYPES or (animal_type_filter and animal_type != animal_type_filter):
             continue
 
-        model, type_label = type_data
         queryset = model.objects.filter(
             is_archived=False,
-            birth_date__isnull=False,
             birth_date__gt=cutoff_date,
+            birth_date__lte=today,
+        ).filter(
+            Q(date_otbivka__isnull=True) | Q(date_otbivka__gt=today),
         ).select_related("tag", "animal_status", "place")
 
         if search:
@@ -6381,10 +6383,10 @@ def _get_month_year_filters(request):
     return month, year, month_from, month_to
 
 
-def _build_base_query(request):
+def _build_base_query(request, *excluded):
     query = request.GET.copy()
-    query.pop("page", None)
-    query.pop("export", None)
+    for key in ("page", "export", *excluded):
+        query.pop(key, None)
     return query.urlencode()
 
 
@@ -6975,11 +6977,9 @@ def journal_progeny(request):
     mother_tag_search = request.GET.get("mother_tag", "").strip()
     lamb_tag_search = request.GET.get("lamb_tag", "").strip()
     abortion_only = _parse_checkbox_param(request.GET.get("abortion_only"))
-    all_dead_only = _parse_checkbox_param(request.GET.get("all_dead_only"))
     has_dead_only = _parse_checkbox_param(request.GET.get("has_dead_only"))
     last_lambing_only = _parse_checkbox_param(request.GET.get("last_lambing_only"))
     bad_mother_only = _parse_checkbox_param(request.GET.get("bad_mother_only"))
-    barren_only = _parse_checkbox_param(request.GET.get("barren_only"))
 
     base_queryset = Lambing.objects.filter(
         is_active=False,
@@ -7021,13 +7021,6 @@ def journal_progeny(request):
         last_completed_map = _build_last_completed_lambings_map()
     if bad_mother_only:
         active_mother_keys = _build_active_lambing_mother_keys()
-
-    if all_dead_only:
-        lambings = [
-            lambing
-            for lambing in lambings
-            if (lambing.number_of_lambs or 0) == 0 and (lambing.dead_lambs_count or 0) > 0
-        ]
 
     if has_dead_only:
         lambings = [lambing for lambing in lambings if (lambing.dead_lambs_count or 0) > 0]
@@ -7076,20 +7069,6 @@ def journal_progeny(request):
         lambings = [lambing for lambing in lambings if (
             lambing.actual_lambing_date, _get_lambing_mother_key(lambing)
         ) in matching_keys]
-    if barren_only:
-        lambings = [
-            lambing
-            for lambing in lambings
-            if (
-                lambing.completion_type != Lambing.COMPLETION_EARLY_FAILURE
-                and
-                (lambing.number_of_lambs or 0) == 0
-                and (lambing.dead_lambs_count or 0) == 0
-                and not _get_lambing_grouped_children(lambing, children_map)["ewes"]
-                and not _get_lambing_grouped_children(lambing, children_map)["rams"]
-            )
-        ]
-
     all_children = []
     for lambing in lambings:
         grouped_children = _get_lambing_grouped_children(lambing, children_map)
@@ -7248,13 +7227,13 @@ def journal_progeny(request):
             f"Итого объягнилось овцематок: {totals['lambed_sheep_count']}",
             f"Итого родившихся ярок: {totals['ewes_count']}",
             f"Итого родившихся баранчиков: {totals['rams_count']}",
-            f"Итого мертвых ягнят: {totals['dead_count']}",
+            f"Итого мертворожденных ягнят: {totals['dead_count']}",
             f"Средний живой вес ярок при рождении: {totals['avg_ewe_weight_display']}",
             f"Средний живой вес баранчиков при рождении: {totals['avg_ram_weight_display']}",
         ]
         headers = [
             "№",
-            "Бирка матери",
+            "Инвентарный номер овцематки (ярки)",
             "Половозрастная группа матери",
             "Дата окота",
             "Родилось всего",
@@ -7286,12 +7265,10 @@ def journal_progeny(request):
         "selected_mother_tag": mother_tag_search,
         "selected_lamb_tag": lamb_tag_search,
         "selected_abortion_only": abortion_only,
-        "selected_all_dead_only": all_dead_only,
         "selected_has_dead_only": has_dead_only,
         "selected_last_lambing_only": last_lambing_only,
         "selected_bad_mother_only": bad_mother_only,
-        "selected_barren_only": barren_only,
-        "base_query": _build_base_query(request),
+        "base_query": _build_base_query(request, "all_dead_only", "barren_only"),
         "totals": totals,
     }
     return render(request, "journal_progeny.html", context)
@@ -8190,7 +8167,7 @@ def _export_to_excel(request):
                 'Тип рождения',
                 'Вес при рождении',
                 'Статус',
-                'Назначение',
+                'Особые отметки',
                 'Дата первичного взвешивания',
                 'Первичное взвешивание',
                 'Дата вторичного взвешивания',
@@ -8224,7 +8201,7 @@ def _export_to_excel(request):
                     _format_date_for_excel(animal.birth_date),
                     format_birth_type_for_animal(animal),
                     _format_ewe_birth_weight(animal),
-                    animal.animal_status.status_type if animal.animal_status else 'Нет статуса',
+                    status_label(animal.animal_status) or 'Нет статуса',
                     animal.get_assignment_display(),
                     primary_date,
                     primary_weight,
@@ -8249,7 +8226,7 @@ def _export_to_excel(request):
                 'Индивидуальный номер (бирка)',
                 'Дата рождения',
                 'Статус',
-                'Назначение',
+                'Особые отметки',
                 'Дата первичного взвешивания',
                 'Первичное взвешивание',
                 'Дата вторичного взвешивания',
@@ -8282,7 +8259,7 @@ def _export_to_excel(request):
                     idx,
                     animal.tag.tag_number,
                     _format_date_for_excel(animal.birth_date),
-                    animal.animal_status.status_type if animal.animal_status else 'Нет статуса',
+                    status_label(animal.animal_status) or 'Нет статуса',
                     animal.get_assignment_display(),
                     primary_date,
                     primary_weight,
@@ -8309,14 +8286,14 @@ def _export_to_excel(request):
                 'Статус',
                 'Возраст (мес)',
                 'Овчарня',
-                'Назначение',
+                'Особые отметки',
                 'Дата последнего взвешивания',
                 'Последнее взвешивание',
                 'Дата последней ветобработки',
                 'Последняя ветобработка',
             ]
             if animal_type in ('maker', 'ram'):
-                assignment_index = headers.index('Назначение') + 1
+                assignment_index = headers.index('Особые отметки') + 1
                 headers[assignment_index:assignment_index] = [
                     'Дата первичного взвешивания',
                     'Первичное взвешивание',
@@ -8352,7 +8329,7 @@ def _export_to_excel(request):
                 row_data = [
                     idx,  # №
                     animal.tag.tag_number,
-                    animal.animal_status.status_type if animal.animal_status else 'Нет статуса',
+                    status_label(animal.animal_status) or 'Нет статуса',
                     age_months_for_export(animal.birth_date),
                     animal.place.sheepfold if animal.place else 'Нет данных',
                     animal.get_assignment_display(),
@@ -8630,7 +8607,7 @@ def export_animal_detail_excel(request, animal_type, tag_number):
         rows = [
             ('Бирка', animal.tag.tag_number),
             ('Тип животного', type_translations.get(animal.get_animal_type(), animal.get_animal_type())),
-            ('Статус', animal.animal_status.status_type if animal.animal_status else '-'),
+            ('Статус', status_label(animal.animal_status) or '-'),
             ('Дата рождения', format_date(animal.birth_date)),
             ('Возраст', animal.get_age_display() or '-'),
             ('Место', animal.place.sheepfold if animal.place else '-'),
@@ -8733,7 +8710,7 @@ def export_animal_detail_excel(request, animal_type, tag_number):
             if hasattr(child, 'name') and child.name:
                 child_display_name = f"{child.name}({child.tag.tag_number})"
             child_type = type_translations.get(child.get_animal_type(), child.get_animal_type())
-            child_status = child.animal_status.status_type if child.animal_status else '-'
+            child_status = status_label(child.animal_status) or '-'
             rows.append([
                 idx,
                 child.tag.tag_number,
@@ -8781,8 +8758,8 @@ def export_animal_detail_excel(request, animal_type, tag_number):
             rows.append([
                 idx,
                 format_datetime(status_item.change_date),
-                status_item.old_status.status_type if status_item.old_status else '-',
-                status_item.new_status.status_type if status_item.new_status else '-',
+                status_label(status_item.old_status) or '-',
+                status_label(status_item.new_status) or '-',
             ])
         add_table_sheet(workbook, 'История статусов', ['№', 'Дата', 'Старый статус', 'Новый статус'], rows)
 
@@ -10211,7 +10188,7 @@ def yearly_statistics(request):
 
         for animal in animals_for_status:
             status_type = None
-            tag_histories = histories_by_tag.get(animal.tag_id, [])
+            tag_histories = reporting_status_history(animal, histories_by_tag.get(animal.tag_id, ()))
             last_change_before_year_end = None
             first_change_after_year_end = None
 
@@ -10224,8 +10201,10 @@ def yearly_statistics(request):
             if last_change_before_year_end and last_change_before_year_end.new_status:
                 status_type = last_change_before_year_end.new_status.status_type
             elif first_change_after_year_end and first_change_after_year_end.old_status:
-                status_type = first_change_after_year_end.old_status.status_type
-            elif animal.animal_status:
+                previous_status = first_change_after_year_end.old_status.status_type
+                if not is_currently_active(animal) or previous_status not in ARCHIVE_STATUS_NAMES:
+                    status_type = previous_status
+            if status_type is None and animal.animal_status:
                 status_type = animal.animal_status.status_type
 
             if animal.is_archived:
@@ -10378,7 +10357,7 @@ def get_all_statuses(request):
     Возвращает список всех статусов с их цветами
     """
     try:
-        statuses = Status.objects.exclude(status_type__iexact="Брак")
+        statuses = Status.objects.filter(status_type__in=GROUP_BY_STATUS)
         exclude_archive = str(request.query_params.get("exclude_archive", "")).lower()
         if exclude_archive in {"1", "true", "yes"}:
             statuses = statuses.exclude(status_type__in=ARCHIVE_STATUS_NAMES)
@@ -11203,9 +11182,9 @@ def lambings_export_excel(request):
         sheet_title='Окоты',
         headers=[
             '№',
-            'Бирка матери',
+            'Инвентарный номер овцематки (ярки)',
             'Половозрастная группа',
-            'Бирка отца',
+            'Инвентарный номер барана-производителя',
             'Дата постановки барана',
             'Дата снятия барана',
             'Планируемые роды',
@@ -11308,9 +11287,9 @@ def lambing_groups_export_excel(request):
         sheet_title='Группы',
         headers=[
             '№ Группы',
-            'Бирка матери',
+            'Инвентарный номер овцематки (ярки)',
             'Половозрастная группа',
-            'Отец',
+            'Инвентарный номер барана-производителя',
             'Дата постановки барана',
             'Отслеживаемая ветобработка',
             'Примечание',
@@ -11465,7 +11444,7 @@ def archive_export_excel(request):
             idx,
             animal_type_labels.get(animal.get("animal_type"), animal.get("animal_type") or "-"),
             animal.get("display_name") or animal.get("tag_number") or "-",
-            animal.get("status") or "-",
+            status_label(animal.get("status")) or "-",
         ]
         if is_lamb_archive:
             row.append(animal.get("mother_tag") or "-")
@@ -12290,7 +12269,7 @@ def otbivka_export_excel(request):
                     'age_days': _calculate_age_days_number(animal.birth_date, animal.date_otbivka),
                     'birth_weight': _get_weight_value_near_date(animal.tag, animal.birth_date, delta_days=5),
                     'weaning_weight': _get_weight_value_near_date(animal.tag, animal.date_otbivka, delta_days=5),
-                    'father_tag': (animal.father or '').strip(),
+                    'mother_tag': (animal.mother or '').strip(),
                 }
             )
         return rows
@@ -12366,7 +12345,7 @@ def otbivka_export_excel(request):
                 animal['age_days'],
                 normalize_number(animal['birth_weight']),
                 normalize_number(animal['weaning_weight']),
-                animal['father_tag'],
+                animal['mother_tag'],
             ])
 
         last_data_row = worksheet.max_row
@@ -12435,265 +12414,136 @@ def calculate_age_at_date(birth_date, target_date):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def check_kinship(request):
-    """
-    API для проверки родства между двумя животными до 4-го колена.
-    Принимает номера бирок отца и матери, возвращает информацию о совпадениях в родословной.
-    """
-    father_tag = request.data.get('father_tag', '').strip()
-    mother_tag = request.data.get('mother_tag', '').strip()
-    
-    if not father_tag or not mother_tag:
-        return Response({
-            'error': 'Необходимо указать номера бирок отца и матери'
-        }, status=status.HTTP_400_BAD_REQUEST)
-    
-    try:
-        return Response(_evaluate_kinship_pair(father_tag, mother_tag, max_generations=4))
-
-    except Exception as e:
-        return Response(_internal_error(e), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    """The original single-pair response and a batch variant for group checks."""
+    batch = "mother_tags" in request.data
+    rows = _kinship_results(request.data, batch=batch)
+    return Response({"results": rows} if batch else rows[0])
 
 
-def _get_kinship_animal_display(tag_number):
-    animal = find_animal_by_tag(tag_number)
-    if animal and hasattr(animal, 'get_display_name'):
-        return animal.get_display_name()
-    if animal and getattr(animal, 'tag', None):
-        return animal.tag.tag_number
-    return tag_number
+def _kinship_results(data, *, batch=True):
+    father = str(data.get("father_tag") or "").strip()
+    raw = data.get("mother_tags") if batch else [data.get("mother_tag")]
+    if not isinstance(raw, list):
+        raise DRFValidationError({"error": "Список матерей должен быть массивом"})
+    mothers = list(dict.fromkeys(str(tag).strip() for tag in raw if tag is not None and str(tag).strip()))
+    if not father or not mothers:
+        raise DRFValidationError({"error": "Необходимо указать номера бирок отца и матери"})
+    pedigree = Pedigree.load()
+    return [_evaluate_kinship_pair(pedigree, father, mother) for mother in mothers]
 
 
-def _get_kinship_animal_link(tag_number):
-    animal = find_animal_by_tag(tag_number)
-    display_name = _get_kinship_animal_display(tag_number)
-    safe_display_name = escape(display_name)
-
-    if not animal:
-        return str(safe_display_name)
-
-    animal_type = animal.get_animal_type().lower()
-    safe_tag = escape(tag_number)
-    url = f"/animals/{animal_type}/{safe_tag}/info/"
-    return (
-        f'<a href="{url}" class="text-decoration-none" '
-        f'style="color: #007bff; text-decoration: underline; font-weight: bold;">'
-        f'{safe_display_name}</a>'
-    )
+def _kinship_label(pedigree, tag):
+    animal = pedigree.animals.get(tag)
+    name = animal.get("name") if animal else None
+    label = f"{name}({tag})" if name else tag
+    if not animal or "/" in tag:
+        return label, escape(label)
+    url = reverse(f"animals:{animal['animal_type']}-detail", kwargs={"tag_number": tag})
+    return label, format_html('<a href="{}">{}</a>', url, label)
 
 
-def _build_kinship_pair_messages(father_tag, mother_tag):
-    father_display = _get_kinship_animal_display(father_tag)
-    mother_display = _get_kinship_animal_display(mother_tag)
+def _evaluate_kinship_pair(pedigree, father_tag, mother_tag):
+    father = pedigree.resolve(father_tag)
+    mother = pedigree.resolve(mother_tag)
+    result = pedigree.offspring(father, mother)
+    father_name, father_link = _kinship_label(pedigree, father or father_tag)
+    mother_name, mother_link = _kinship_label(pedigree, mother or mother_tag)
+    pair = f"{father_name} и {mother_name}"
+    pair_html = f"{father_link} и {mother_link}"
 
+    if father and father in result.ancestors:
+        direct = father in pedigree.parents.get(mother, ())
+        detail = f"{father_name} является {'отцом' if direct else 'предком'} {mother_name}"
+        detail_html = escape(detail)
+    elif mother and mother in result.ancestors:
+        direct = mother in pedigree.parents.get(father, ())
+        detail = f"{mother_name} является {'матерью' if direct else 'предком'} {father_name}"
+        detail_html = escape(detail)
+    elif result.ancestors:
+        labels = [_kinship_label(pedigree, tag) for tag in result.ancestors]
+        prefix = "Общий предок: " if len(labels) == 1 else "Общие предки: "
+        detail = prefix + ", ".join(name for name, _ in labels)
+        detail_html = prefix + ", ".join(link for _, link in labels)
+    else:
+        detail = "Совпадений по известным предкам нет" if result.fraction == 0 else result.display
+        detail_html = escape(detail)
+
+    message = pair
+    message_html = pair_html
+    missing = result.fraction is None and not result.invalid
+    if not missing:
+        message += f". {detail}"
+        message_html += f". {detail_html}"
+    if result.fraction or missing:
+        message += f". Коэффициент инбридинга потомства: {result.display}"
+        message_html += f". Коэффициент инбридинга потомства: <strong>{escape(result.display)}</strong>"
     return {
-        'father_display': father_display,
-        'mother_display': mother_display,
-        'pair_message': f'Конфликтующая пара: {father_display} и {mother_display}',
-        'pair_message_with_links': (
-            f'Конфликтующая пара: '
-            f'{_get_kinship_animal_link(father_tag)} и {_get_kinship_animal_link(mother_tag)}'
-        ),
-    }
-
-
-def _evaluate_kinship_pair(father_tag, mother_tag, max_generations=4):
-    pair_messages = _build_kinship_pair_messages(father_tag, mother_tag)
-
-    # Проверяем прямое родство (отец-ребенок или мать-ребенок)
-    direct_kinship = check_direct_kinship(father_tag, mother_tag)
-    if direct_kinship:
-        return {
-            'has_kinship': True,
-            'message': (
-                f'{pair_messages["pair_message"]}. '
-                f'Обнаружено прямое родство: {direct_kinship["message"]}'
-            ),
-            'message_with_links': (
-                f'{pair_messages["pair_message_with_links"]}. '
-                f'Обнаружено прямое родство: {direct_kinship["message_with_links"]}'
-            ),
-            'common_ancestors': [direct_kinship["message"]],
-            'warning': True,
-            **pair_messages,
-        }
-
-    # Строим родословные деревья для обоих животных
-    father_ancestors = build_genealogy_tree(father_tag, max_generations=max_generations)
-    mother_ancestors = build_genealogy_tree(mother_tag, max_generations=max_generations)
-
-    # Ищем общих предков
-    common_ancestors = find_common_ancestors(father_ancestors, mother_ancestors)
-
-    if common_ancestors:
-        # Создаем ссылки для общих предков
-        ancestor_links = []
-        ancestor_display_names = []
-        for ancestor_tag in common_ancestors:
-            animal = find_animal_by_tag(ancestor_tag)
-            if animal:
-                animal_type = animal.get_animal_type().lower()
-                url = f"/animals/{animal_type}/{ancestor_tag}/info/"
-
-                # Получаем display_name для предка
-                display_name = animal.get_display_name() if hasattr(animal, 'get_display_name') else ancestor_tag
-
-                ancestor_links.append(
-                    f'<a href="{url}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">{display_name}</a>'
-                )
-                ancestor_display_names.append(display_name)
-            else:
-                ancestor_links.append(ancestor_tag)
-                ancestor_display_names.append(ancestor_tag)
-
-        return {
-            'has_kinship': True,
-            'message': (
-                f'{pair_messages["pair_message"]}. '
-                f'Обнаружены общие предки до {max_generations}-го колена: '
-                f'{", ".join(ancestor_display_names)}'
-            ),
-            'message_with_links': (
-                f'{pair_messages["pair_message_with_links"]}. '
-                f'Обнаружены общие предки до {max_generations}-го колена: '
-                f'{", ".join(ancestor_links)}'
-            ),
-            'common_ancestors': common_ancestors,
-            'warning': True,
-            **pair_messages,
-        }
-
-    return {
-        'has_kinship': False,
-        'message': f'Общих предков до {max_generations}-го колена не обнаружено',
-        'message_with_links': f'Общих предков до {max_generations}-го колена не обнаружено',
-        'common_ancestors': [],
-        'warning': False,
-        **pair_messages,
+        "father_display": father_name, "mother_display": mother_name, "mother_tag": mother_tag,
+        "pair_message": pair, "pair_message_with_links": pair_html,
+        "message": message, "message_with_links": message_html,
+        "detail": detail, "detail_with_links": detail_html,
+        "common_ancestors": list(result.ancestors),
+        "has_kinship": bool(result.fraction), "warning": bool(result.fraction) or result.invalid,
+        "inbreeding_percent": float(result.fraction * 100) if result.fraction is not None else None,
+        "inbreeding_display": result.display,
     }
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def kinship_pairs_export_excel(request):
-    father_tag = (request.data.get('father_tag') or '').strip()
-    mother_tags_raw = request.data.get('mother_tags', [])
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
 
-    if not father_tag:
-        return Response(
-            {'error': 'Не указана бирка барана-производителя/баранчика'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if not isinstance(mother_tags_raw, list):
-        return Response(
-            {'error': 'Список матерей должен быть массивом'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    mother_tags = []
-    seen = set()
-    for raw_tag in mother_tags_raw:
-        tag = (str(raw_tag) if raw_tag is not None else '').strip()
-        if tag and tag not in seen:
-            seen.add(tag)
-            mother_tags.append(tag)
-
-    if not mother_tags:
-        return Response(
-            {'error': 'Не выбраны овцематки/ярки для экспорта'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    father_animal = find_animal_by_tag(father_tag)
-    father_display = father_tag
-    if father_animal and hasattr(father_animal, 'get_display_name'):
-        father_display = father_animal.get_display_name()
-
-    selected_rows = []
-    problem_rows = []
-
-    for mother_tag in mother_tags:
-        result = _evaluate_kinship_pair(father_tag, mother_tag, max_generations=4)
-
-        mother_animal = find_animal_by_tag(mother_tag)
-        mother_display = mother_tag
-        if mother_animal and mother_animal.tag:
-            mother_display = mother_animal.tag.tag_number
-
-        if result.get('has_kinship'):
-            problem_rows.append([father_display, mother_display, result.get('message') or 'Есть родство'])
+    pairs = _kinship_results(request.data)
+    selected, problems, incomplete = [], [], []
+    for pair in pairs:
+        if pair["inbreeding_percent"] is None:
+            incomplete.append(pair)
+        elif pair["has_kinship"]:
+            problems.append(pair)
         else:
-            selected_rows.append([father_display, mother_display])
-
-    try:
-        from openpyxl import Workbook
-        from openpyxl.styles import Font, Alignment, PatternFill
-        from openpyxl.utils import get_column_letter
-    except ImportError:
-        return Response(
-            {'error': 'Библиотека openpyxl не установлена. Экспорт XLSX недоступен.'},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+            selected.append(pair)
 
     workbook = Workbook()
-    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    header_fill = PatternFill(fgColor="4472C4", fill_type="solid")
     header_font = Font(bold=True, color="FFFFFF")
 
-    def fill_sheet(worksheet, headers, rows, summary_lines):
-        row_index = 1
-        for line in summary_lines:
-            worksheet.cell(row=row_index, column=1, value=line)
-            row_index += 1
-        row_index += 1
-
-        for col_index, header in enumerate(headers, start=1):
-            cell = worksheet.cell(row=row_index, column=col_index, value=header)
+    def fill_sheet(sheet, title, rows):
+        sheet.title = title
+        sheet.append(["Проверка родства по известным предкам"])
+        sheet.append([f"Выбранный баран-производитель/баранчик: {pairs[0]['father_display']}"])
+        sheet.append([f"Количество пар: {len(rows)}"])
+        sheet.append([])
+        sheet.append(["Баран-производитель/баранчик", "Мать", "Коэффициент инбридинга потомства", "Комментарий"])
+        for col, width in zip("ABCD", (36, 20, 32, 54)):
+            sheet.column_dimensions[col].width = width
+        for cell in sheet[5]:
             cell.fill = header_fill
             cell.font = header_font
-            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        sheet.row_dimensions[5].height = 34
+        sheet.freeze_panes = "A6"
+        if not rows:
+            sheet.append(["Нет записей"])
+        for row_number, pair in enumerate(rows, start=6):
+            percent = pair["inbreeding_percent"]
+            display = pair["inbreeding_display"]
+            value = percent / 100 if percent and not display.startswith("<") else display
+            comment = pair["detail"] if pair["has_kinship"] else ""
+            values = [pair["father_display"], pair["mother_display"], value, comment]
+            for col, field in enumerate(values, start=1):
+                cell = sheet.cell(row_number, col, field)
+                if isinstance(field, str):
+                    cell.data_type = "s"
+                elif col == 3:
+                    cell.number_format = "0%" if percent.is_integer() else "0.0#####%"
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
 
-        data_start_row = row_index + 1
-        if rows:
-            for data_row_idx, data_row in enumerate(rows, start=data_start_row):
-                for col_index, value in enumerate(data_row, start=1):
-                    data_cell = worksheet.cell(row=data_row_idx, column=col_index, value=value)
-                    data_cell.alignment = Alignment(vertical="top", wrap_text=True)
-        else:
-            empty_cell = worksheet.cell(row=data_start_row, column=1, value="Нет записей")
-            empty_cell.alignment = Alignment(vertical="top")
-
-        for col_index in range(1, len(headers) + 1):
-            max_length = len(str(headers[col_index - 1]))
-            for current_row in range(1, worksheet.max_row + 1):
-                cell_value = worksheet.cell(row=current_row, column=col_index).value
-                if cell_value is not None:
-                    max_length = max(max_length, len(str(cell_value)))
-            worksheet.column_dimensions[get_column_letter(col_index)].width = min(max_length + 2, 80)
-
-    selected_sheet = workbook.active
-    selected_sheet.title = "Подобранные"
-    fill_sheet(
-        selected_sheet,
-        ["Баран-Производитель/баранчик", "Мать"],
-        selected_rows,
-        [
-            f"Проверка родства до 4-го колена",
-            f"Выбранный баран-производитель/баранчик: {father_display}",
-            f"Подобрано без проблем: {len(selected_rows)}",
-        ],
-    )
-
-    problem_sheet = workbook.create_sheet(title="Проблемные")
-    fill_sheet(
-        problem_sheet,
-        ["Баран-Производитель/баранчик", "Мать", "Комментарий"],
-        problem_rows,
-        [
-            f"Проверка родства до 4-го колена",
-            f"Выбранный баран-производитель/баранчик: {father_display}",
-            f"Проблемных пар: {len(problem_rows)}",
-        ],
-    )
+    fill_sheet(workbook.active, "Подобранные", selected)
+    fill_sheet(workbook.create_sheet(), "Проблемные", problems)
+    if incomplete:
+        fill_sheet(workbook.create_sheet(), "Без расчёта", incomplete)
 
     response = HttpResponse(
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -12703,111 +12553,6 @@ def kinship_pairs_export_excel(request):
     )
     workbook.save(response)
     return response
-
-
-def check_direct_kinship(tag1, tag2):
-    """
-    Проверяет прямое родство между двумя животными (отец-ребенок или мать-ребенок).
-    Возвращает словарь с описанием родства и ссылками или None, если прямого родства нет.
-    """
-    if not tag1 or not tag2:
-        return None
-    
-    # Ищем первое животное
-    animal1 = find_animal_by_tag(tag1)
-    if not animal1:
-        return None
-    
-    # Ищем второе животное
-    animal2 = find_animal_by_tag(tag2)
-    if not animal2:
-        return None
-    
-    def create_animal_link(tag, animal):
-        """Создает ссылку на страницу животного с правильным отображением имени"""
-        animal_type = animal.get_animal_type().lower()
-        url = f"/animals/{animal_type}/{tag}/info/"
-        
-        # Для баранов-производителей используем display_name
-        if hasattr(animal, 'get_display_name'):
-            display_name = animal.get_display_name()
-        else:
-            display_name = tag
-            
-        return f'<a href="{url}" class="text-decoration-none" style="color: #007bff; text-decoration: underline; font-weight: bold;">{display_name}</a>'
-    
-    # Получаем display_name для животных
-    animal1_display = animal1.get_display_name() if hasattr(animal1, 'get_display_name') else tag1
-    animal2_display = animal2.get_display_name() if hasattr(animal2, 'get_display_name') else tag2
-    
-    # Проверяем, является ли animal1 родителем animal2
-    if animal2.father and animal2.father.strip() == tag1:
-        message = f"{animal1_display} является отцом {animal2_display}"
-        message_with_links = f"{create_animal_link(tag1, animal1)} является отцом {create_animal_link(tag2, animal2)}"
-        return {
-            "message": message,
-            "message_with_links": message_with_links
-        }
-    if animal2.mother and animal2.mother.strip() == tag1:
-        message = f"{animal1_display} является матерью {animal2_display}"
-        message_with_links = f"{create_animal_link(tag1, animal1)} является матерью {create_animal_link(tag2, animal2)}"
-        return {
-            "message": message,
-            "message_with_links": message_with_links
-        }
-    
-    # Проверяем, является ли animal2 родителем animal1
-    if animal1.father and animal1.father.strip() == tag2:
-        message = f"{animal2_display} является отцом {animal1_display}"
-        message_with_links = f"{create_animal_link(tag2, animal2)} является отцом {create_animal_link(tag1, animal1)}"
-        return {
-            "message": message,
-            "message_with_links": message_with_links
-        }
-    if animal1.mother and animal1.mother.strip() == tag2:
-        message = f"{animal2_display} является матерью {animal1_display}"
-        message_with_links = f"{create_animal_link(tag2, animal2)} является матерью {create_animal_link(tag1, animal1)}"
-        return {
-            "message": message,
-            "message_with_links": message_with_links
-        }
-    
-    return None
-
-
-def build_genealogy_tree(tag_number, max_generations=5):
-    """
-    Строит дерево предков для животного до указанного количества поколений.
-    Возвращает множество всех номеров бирок предков.
-    """
-    ancestors = set()
-    current_generation = {tag_number}
-    
-    for generation in range(max_generations):
-        if not current_generation:
-            break
-            
-        next_generation = set()
-        
-        for animal_tag in current_generation:
-            # Ищем животное во всех типах
-            animal = find_animal_by_tag(animal_tag)
-            
-            if animal:
-                # Добавляем родителей в следующее поколение
-                if animal.mother and animal.mother.strip():
-                    mother_tag = animal.mother.strip()
-                    ancestors.add(mother_tag)
-                    next_generation.add(mother_tag)
-                    
-                if animal.father and animal.father.strip():
-                    father_tag = animal.father.strip()
-                    ancestors.add(father_tag)
-                    next_generation.add(father_tag)
-        
-        current_generation = next_generation
-    
-    return ancestors
 
 
 def find_animal_by_tag(tag_number):
@@ -12845,15 +12590,6 @@ def find_animal_by_tag(tag_number):
         pass
     
     return None
-
-
-def find_common_ancestors(ancestors1, ancestors2):
-    """
-    Находит общих предков в двух множествах.
-    Возвращает список общих номеров бирок.
-    """
-    common = ancestors1.intersection(ancestors2)
-    return sorted(list(common))
 
 
 @api_view(['GET'])
@@ -13052,12 +12788,14 @@ def bulk_otbivka(request):
                             errors.append(f'Некорректный вес для животного {tag_number}: {weight_serializer.errors}')
                             continue
 
-                    # Устанавливаем дату отбивки. Статус после отбивки пользователь задает вручную.
                     old_place = animal.place
                     old_place_id = old_place.id if old_place else None
                     animal.date_otbivka = otbivka_date_obj
 
                     update_fields = ['date_otbivka']
+                    if weaned_status := status_at_weaning(animal):
+                        animal.animal_status = weaned_status
+                        update_fields.append("animal_status")
                     if target_place and old_place_id != target_place.id:
                         animal.place = target_place
                         update_fields.append('place')
@@ -13074,7 +12812,7 @@ def bulk_otbivka(request):
                             new_place=target_place,
                         )
 
-                    set_mothers_not_inseminated_after_child_update(animal)
+                    sync_mothers_after_child_change(animal)
                 if weight_serializer:
                     weight_records_count += 1
                 if target_place and old_place_id != target_place.id:

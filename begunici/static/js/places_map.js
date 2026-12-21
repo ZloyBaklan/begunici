@@ -438,7 +438,7 @@ function createCarpetMoveAnimalItem(animal) {
             data-rshn="${escapeHtml(animal.rshn_tag || '')}"
         >
         <label class="form-check-label">
-            ${escapeHtml(animal.tag_number)} (${escapeHtml(animal.animal_type)}) - ${escapeHtml(animal.status || '-')}${rshnText}
+            ${escapeHtml(animal.tag_number)} (${escapeHtml(animal.animal_type)}) - ${escapeHtml(animalStatuses.label(animal.status) || '-')}${rshnText}
         </label>
     `;
 

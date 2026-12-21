@@ -1,0 +1,53 @@
+{% extends "one_c/base.html" %}
+{% block exchange %}
+<section class="card">
+    <div class="card-header">
+        <h5 class="card-title mb-0">Отчёты за месяц</h5>
+    </div>
+    <div class="card-body">
+        <div class="choice-grid ex-reports">
+            {% for key, title, form in reports %}
+            <div>
+                <button type="button" class="btn btn-outline-primary w-100 py-3"
+                        data-bs-toggle="modal" data-bs-target="#ex-report"
+                        data-kind="{{ key }}" data-download="{% url 'one_c:download' key %}">
+                    {{ title }} ({{ form }})
+                </button>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+<div class="modal fade" id="ex-report" tabindex="-1" aria-labelledby="ex-report-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <form class="modal-content" method="get">
+            <div class="modal-header">
+                <h5 class="modal-title" id="ex-report-title"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="month" value="{{ month|date:'Y-m' }}">
+                <div class="mb-3">
+                    <label class="form-label" for="ex-year">Год</label>
+                    <input type="number" id="ex-year" class="form-control" min="1900" max="{{ today|date:'Y' }}" value="{{ month|date:'Y' }}" required>
+                </div>
+                <label class="form-label" for="ex-month">Месяц</label>
+                <select id="ex-month" class="form-select" required data-current="{{ today|date:'Y-m' }}">
+                    {% for number, name in months.items %}
+                    <option value="{{ number|stringformat:'02d' }}"{% if number == month.month %} selected{% endif %}>{{ name|capfirst }}</option>
+                    {% endfor %}
+                </select>
+                <div aria-live="polite">
+                    <div class="ex-meta mt-2" data-through hidden>По {{ today|date:'d.m.Y' }} включительно</div>
+                    <div class="ex-warning mt-2" data-pending hidden>Обработки без списания не включены (<span></span>)</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success">Скачать</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+            </div>
+        </form>
+    </div>
+</div>
+{{ pending|json_script:"ex-pending" }}
+{% endblock %}

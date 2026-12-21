@@ -31,6 +31,7 @@ from .models import (
     append_tag_change_note,
     build_unsuccessful_insemination_mother_warning,
     format_birth_type_for_animal,
+    get_birth_lambing,
     get_current_unsuccessful_insemination_count_for_mother,
     build_lambing_tracking_data,
     get_lambing_placement_date,
@@ -57,7 +58,9 @@ from begunici.app_types.veterinary.vet_serializers import (
 from .status_logic import (
     build_group_place_warning,
     get_animal_status_validation_error,
-    set_mothers_not_inseminated_after_child_update,
+    reproduction_status,
+    status_at_weaning,
+    sync_mothers_after_child_change,
 )
 
 
@@ -396,6 +399,14 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
     primary_weighing_display = serializers.SerializerMethodField()
     secondary_weighing_display = serializers.SerializerMethodField()
     final_weighing_display = serializers.SerializerMethodField()
+    birth_type = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True, min_value=1, max_value=32767,
+        error_messages={
+            "invalid": "Введите целое число ягнят.",
+            "min_value": "Число ягнят должно быть не меньше 1.",
+            "max_value": "Слишком большое число ягнят.",
+        },
+    )
     birth_type_display = serializers.SerializerMethodField()
     birth_weight_display = serializers.SerializerMethodField()
     latest_body_condition = serializers.SerializerMethodField()
@@ -615,19 +626,24 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
                 and selected_status.status_type in ARCHIVE_STATUS_NAMES
                 and attrs.get("status_date")
             )
-            status_error = get_animal_status_validation_error(
-                selected_status,
-                self.Meta.model.__name__,
-                allow_archive=allow_archive_status,
-            )
-            if status_error:
-                raise serializers.ValidationError({"animal_status_id": status_error})
+            # A ram assigned to a group can retain its automatic status while editing other fields.
+            if not self.instance or self.instance.animal_status_id != selected_status.pk:
+                status_error = get_animal_status_validation_error(
+                    selected_status, self.Meta.model.__name__, allow_archive=allow_archive_status,
+                )
+                if status_error:
+                    raise serializers.ValidationError({"animal_status_id": status_error})
 
         return attrs
 
     def validate_birth_date(self, value):
         if value > timezone.localdate():
             raise serializers.ValidationError("Дата рождения не может быть в будущем.")
+        return value
+
+    def validate_birth_type(self, value):
+        if self.instance is None:
+            raise serializers.ValidationError("Тип рождения указывается в карточке животного.")
         return value
     
     def validate_dorper_percentage(self, value):
@@ -760,14 +776,26 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         # Use the same tag-first lock order as retagging and type conversions.
-        Tag.objects.select_for_update().get(pk=instance.tag_id)
-        current_flags = type(instance).objects.select_for_update().values("is_reject", "is_in_treatment").get(pk=instance.pk)
-        instance.is_reject = current_flags["is_reject"]
-        instance.is_in_treatment = current_flags["is_in_treatment"]
+        instance.tag = Tag.objects.select_for_update().get(pk=instance.tag_id)
+        current = type(instance).objects.select_for_update().values(
+            "is_reject", "is_for_sale", "is_in_treatment", "mother", "birth_date",
+            "is_archived", "animal_status_id", "date_otbivka",
+        ).get(pk=instance.pk)
+        for field, value in current.items():
+            setattr(instance, field, value)
         # CLINICAL BRIDGE: повторная проверка после блокировки записи.
         from begunici.app_types.clinical.bridge import validate_transition
         request = self.context.get("request")
         validate_transition(instance, validated_data, request.user if request else None)
+        selected = validated_data.get("animal_status")
+        if selected and selected.pk != instance.animal_status_id and selected.status_type not in ARCHIVE_STATUS_NAMES:
+            if instance.is_archived:
+                raise serializers.ValidationError({"animal_status_id": "Сначала восстановите животное из архива."})
+            required = reproduction_status(instance)
+            if required and selected.status_type != required:
+                raise serializers.ValidationError({
+                    "animal_status_id": f"При действующей группе или активном окоте нужен статус «{required}».",
+                })
         rejection_reason = validated_data.pop("rejection_reason", "")
         new_rejection = validated_data.get("is_reject", instance.is_reject) and not instance.is_reject
         if new_rejection and not rejection_reason.strip():
@@ -896,8 +924,28 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
             else:
                 validated_data["note"] = prefix
         
+        weaning_changed = validated_data.get("date_otbivka", instance.date_otbivka) != instance.date_otbivka
+        if (weaning_changed and validated_data.get("date_otbivka")
+                and validated_data.get("animal_status", old_status) == old_status):
+            if weaned_status := status_at_weaning(instance):
+                validated_data["animal_status"] = weaned_status
+
         # Создаем список изменений для лога
         changes = []
+
+        if "birth_type" in validated_data:
+            # A date correction in the same request can establish a birth link.
+            dates = {instance.birth_date, validated_data.get("birth_date", instance.birth_date)}
+            if any(get_birth_lambing(instance.mother, day) for day in dates):
+                raise serializers.ValidationError({
+                    "birth_type": "Тип рождения определяется по окоту матери.",
+                })
+            new_total = validated_data.pop("birth_type")
+            old_total = instance.tag.imported_litter_size
+            if new_total != old_total:
+                instance.tag.imported_litter_size = new_total
+                instance.tag.save(update_fields=["imported_litter_size"])
+                changes.append(f"Тип рождения: {old_total or '-'} → {new_total or '-'}")
         
         # Проверяем изменения полей
         if 'animal_status' in validated_data and validated_data['animal_status'] != old_status:
@@ -968,9 +1016,9 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
             'working_condition': 'Рабочее состояние',
             'working_condition_date': 'Дата рабочего состояния',
             'carcass_weight': 'Вес туши (кг)',
-            'is_reject': 'Назначение: Брак',
-            'is_for_sale': 'Назначение: К продаже',
-            'is_in_treatment': 'Назначение: Лечение',
+            'is_reject': 'Особая отметка: Брак',
+            'is_for_sale': 'Особая отметка: К продаже',
+            'is_in_treatment': 'Особая отметка: Лечение',
             'needs_retagging': 'Необходимо перебиркование',
         }
         
@@ -1165,8 +1213,8 @@ class AnimalBaseSerializer(DynamicFieldsModelSerializer):
                         measurement_date=status_date,
                         note="Добавлено при архивировании",
                     )
-            if status_will_change:
-                set_mothers_not_inseminated_after_child_update(instance)
+        if weaning_changed or (status_will_change and instance.is_archived):
+            sync_mothers_after_child_change(instance)
 
         if archive_weight_serializer is not None:
             archive_weight_serializer.save()
@@ -1742,6 +1790,7 @@ class LambingGroupSerializer(LambingTrackingSerializer):
     is_draft = serializers.BooleanField(read_only=True)
     father_history = serializers.SerializerMethodField()
     father_tag = serializers.SerializerMethodField()
+    father_archived = serializers.SerializerMethodField()
     father_display_name = serializers.SerializerMethodField()
     father_type = serializers.SerializerMethodField()
     mothers = serializers.SerializerMethodField()
@@ -1760,6 +1809,7 @@ class LambingGroupSerializer(LambingTrackingSerializer):
             "is_active",
             "created_at",
             "father_tag",
+            "father_archived",
             "father_display_name",
             "father_type",
             "mothers",
@@ -1785,6 +1835,10 @@ class LambingGroupSerializer(LambingTrackingSerializer):
 
     def get_father_tag(self, obj):
         return obj.get_father_tag()
+
+    def get_father_archived(self, obj):
+        father = obj.get_father()
+        return bool(father and father.is_archived)
 
     def get_father_display_name(self, obj):
         father = obj.get_father()

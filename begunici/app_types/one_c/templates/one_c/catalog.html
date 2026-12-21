@@ -1,0 +1,94 @@
+{% extends "one_c/upload.html" %}
+{% block list_header %}
+    <div class="ex-between">
+        <h5 class="card-title mb-0">Сопоставление номенклатуры</h5>
+        {% if total %}<span class="ex-meta">Всего {{ total }}{% if sync.catalog_date %}, выгрузка от {{ sync.catalog_date|date:"d.m.Y H:i" }}{% endif %}</span>{% endif %}
+    </div>
+    {% if total %}
+    <form method="get" class="ex-filter">
+        <label>Группа 1С
+            <select name="group" class="form-select" data-refresh>
+                {% for key, label, count in groups %}<option value="{{ key }}" {% if group == key %}selected{% endif %}>{{ label }} ({{ count }})</option>{% endfor %}
+                <option value="all" {% if group == 'all' %}selected{% endif %}>Обе группы ({{ total }})</option>
+            </select>
+        </label>
+        <label>Соответствие
+            <select name="state" class="form-select" data-refresh>
+                <option value="">Все позиции</option>
+                <option value="new" {% if selected == 'new' %}selected{% endif %}>Без связи</option>
+                <option value="linked" {% if selected == 'linked' %}selected{% endif %}>Сопоставлены</option>
+                <option value="skip" {% if selected == 'skip' %}selected{% endif %}>Не учитывать</option>
+            </select>
+        </label>
+        <label>Поиск
+            <input class="form-control" type="search" name="q" maxlength="100" placeholder="Название или код" value="{{ q }}">
+        </label>
+        <button class="btn btn-primary">Найти</button>
+    </form>
+    {% endif %}
+{% endblock %}
+{% block list_body %}
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle ex-cards">
+            <thead class="table-light"><tr><th>Номенклатура 1С</th><th>Ед. изм.</th><th>Номенклатура сервиса</th><th>Пересчёт</th><th><span class="visually-hidden">Действие</span></th></tr></thead>
+            <tbody>
+            {% for item, product, status in page %}
+            <tr>
+                <td>{{ item.name }}<small>{{ item.code }}{% if group == 'all' and item.group %} · {{ item.group }}{% endif %}</small></td>
+                <td data-field="Ед. 1С">{{ item.unit|default:"—" }}</td>
+                <td data-field="Сервис">
+                    {% if product %}{{ product.name }}{% if group == 'all' %}<small>{{ item.get_family_display }}</small>{% endif %}
+                    {% elif status == 'skip' %}<span class="text-muted">Не учитывать</span>
+                    {% elif item.local_id %}<span class="ex-warning">Проверьте связь</span>
+                    {% else %}<span aria-label="Без связи">—</span>{% endif %}
+                </td>
+                <td data-field="Пересчёт">{% if product %}{{ item.xml_quantity|floatformat:"-6" }} {{ item.unit }} = {{ item.local_quantity|floatformat:"-6" }} {{ product.get_unit_display }}{% else %}—{% endif %}</td>
+                <td class="text-end">
+                    <button class="btn btn-sm btn-outline-primary" type="button" data-edit="{% url 'one_c:link' item.pk %}" data-revision="{{ item.revision }}" data-name="{{ item.name }}" data-unit="{{ item.unit }}" data-code="{{ item.code }}"
+                        data-group="{{ item.group }}" data-target="{% if product %}{{ item.family }}:{{ item.local_id }}{% elif status == 'skip' %}skip{% endif %}"
+                        data-xml="{{ item.xml_quantity|floatformat:'-6u' }}" data-local="{{ item.local_quantity|floatformat:'-6u' }}">{% if item.family %}Изменить{% else %}Связать{% endif %}</button>
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td class="ex-no-results text-muted" colspan="5">
+                {% if total %}Ничего не найдено. <a class="text-nowrap" href="{% url 'one_c:index' %}?group={{ group }}">Сбросить фильтры</a>{% else %}Номенклатура ещё не загружена.{% endif %}
+            </td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include 'one_c/pager.html' %}
+{% endblock %}
+{% block dialogs %}
+{% if total %}
+    <dialog id="ex-link" aria-labelledby="ex-title">
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="group" value="{{ group }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="state" value="{{ selected }}"><input type="hidden" name="page" value="{{ page.number }}">
+            <input type="hidden" name="revision">
+            <div class="ex-between">
+                <h2 id="ex-title">Сопоставление</h2>
+                <button type="button" class="btn-close" aria-label="Закрыть" data-close></button>
+            </div>
+            <p class="my-3"><strong data-name-label></strong><small class="d-block" data-code-label></small></p>
+            <label class="d-block">Номенклатура сервиса
+                <select class="form-select" name="target" required>
+                    <option value="">Выберите позицию</option>
+                    {% for key, label, options in targets %}
+                    <optgroup label="{{ label }}" data-group="{{ label }}">
+                        {% for option in options %}<option value="{{ key }}:{{ option.pk }}" data-unit="{{ option.get_unit_display }}">{{ option.name }} · {{ option.get_unit_display }}</option>{% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                    <optgroup label="Другие действия"><option value="skip">Не учитывать при импорте</option><option value="clear">Снять связь</option></optgroup>
+                </select>
+            </label>
+            <fieldset class="ex-ratio" hidden>
+                <label>Количество 1С <span data-unit-label></span><input class="form-control" type="text" name="xml_quantity" inputmode="decimal" maxlength="17" required></label>
+                <span>=</span>
+                <label>На складе <span data-local-label></span><input class="form-control" type="text" name="local_quantity" maxlength="17" inputmode="decimal" required></label>
+            </fieldset>
+            <div class="d-flex flex-wrap gap-2 justify-content-end mt-3"><button type="button" class="btn btn-outline-secondary" data-close>Отмена</button><button type="submit" class="btn btn-primary">Сохранить</button></div>
+        </form>
+    </dialog>
+{% endif %}
+{% endblock %}

@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from begunici.app_types.veterinary.vet_models import Tag
+
 from . import bridges
 from .catalog import DEFAULT_SP55_OFFAL_CODES
 from .documents import add_version, assert_editable, assert_revision
@@ -252,6 +254,8 @@ def confirm_receipt(user, document_id, *, expected_revision):
     if document.kind == "sp55" and not document.versions.filter(number=document.revision).exists():
         raise ValidationError("Нет сохранённого файла СП-55. Передайте акт на проверку повторно.")
     cases = {case.pk: case for case in document.animals.all()}
+    # Serialize confirmation with restoration, which updates the tag before checking the receipt.
+    list(Tag.objects.select_for_update().filter(pk__in=[case.source_tag_id for case in cases.values()]).order_by("pk"))
     for case in cases.values():
         bridges.validate_case_source(case)
     products = {product.code: product for product in Product.objects.all()}

@@ -1,81 +1,28 @@
 {% extends "base_public.html" %}
 {% load static %}
-
 {% block title %}Контакты — Ферма Бегуницы{% endblock %}
-
 {% block content %}
-
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-4">
+<header class="contact-head">
   <div>
-    <h1 class="fw-bold mb-1">Контакты</h1>
-    <div class="text-muted">Свяжитесь с нами — ответим и подскажем по наличию и заказу.</div>
+    <h1>Контакты</h1>
   </div>
-  <img
-    src="{% static 'img/logo.png' %}"
-    alt="Ферма Бегуницы"
-    style="height:90px; width:auto; opacity:0.95;"
-  >
-</div>
-
-<div class="row g-4">
-  <!-- Контакты -->
-  <div class="col-lg-5">
-    <div class="feature-card" id="order">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <div class="feature-icon"><i class="fa-solid fa-phone" aria-hidden="true"></i></div>
-        <h2 class="h5 fw-bold mb-0">Как заказать</h2>
-      </div>
-      <p class="text-muted">Позвоните или напишите нам. Подскажем, что есть в наличии, уточним вес и согласуем заказ.</p>
-      <div class="d-flex flex-wrap gap-2 mb-3">
-        <a class="order-link" href="tel:+79313290208">Позвонить</a>
-        <a class="order-link order-link-secondary" href="mailto:aeg@pf60.ru">Написать на почту</a>
-      </div>
-      <p class="small text-muted mb-0">+7 (931) 329-02-08 · aeg@pf60.ru</p>
-
-      <hr class="my-4">
-
-      <div class="text-muted small">
-        Время ответа на сообщения: обычно в течение часа.
-      </div>
+</header>
+<div class="contact-layout">
+  <section class="order-block" id="order" tabindex="-1">
+    <h2>Как заказать</h2>
+    <p>Назовите товар и нужное количество. Мы уточним наличие, вес и цену.</p>
+    <div class="actions">
+      <a class="button" href="tel:+79313290208">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-3l-5-3-2 2a16 16 0 0 1-6-6l2-2Z"></path>
+        </svg>+7 (931) 329-02-08</a>
+      <a class="secondary" href="mailto:aeg@pf60.ru">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM2 7l10 7 10-7"></path>
+        </svg>aeg@pf60.ru</a>
     </div>
-  </div>
-
-  <!-- Карта/схема -->
-  <div class="col-lg-7">
-    <div class="feature-card">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <div class="feature-icon"><i class="fa-solid fa-location-dot"></i></div>
-        <div class="fw-bold">Как нас найти</div>
-      </div>
-
-      <div class="mb-3">
-        <div class="fw-bold">
-            Россия, Ленинградская область, Волосовский район
-        </div>
-        <div class="text-muted small">
-            Бегуницкое сельское поселение, Ферма Бегуницы (59.571908, 29.186340)
-        </div>
-        </div>
-
-        <div class="ratio ratio-16x9">
-        <iframe
-            src="https://yandex.ru/map-widget/v1/?ll=29.186340%2C59.571908&z=14&pt=29.186340%2C59.571908%2Cpm2rdm"
-            frameborder="0"
-            loading="lazy">
-        </iframe>
-        </div>
-
-        <div class="mt-2">
-        <a class="text-decoration-none"
-            href="https://yandex.ru/maps/?ll=29.186340%2C59.571908&z=14"
-            target="_blank" rel="noopener">
-            Открыть в Яндекс.Картах →
-        </a>
-        </div>
-
-
-    </div>
-  </div>
+    <p class="hint">На сообщения обычно отвечаем в течение часа.</p>
+  </section>
+  {% include "public_site/map.html" %}
 </div>
-
 {% endblock %}

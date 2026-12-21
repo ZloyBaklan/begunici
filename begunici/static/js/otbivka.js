@@ -389,7 +389,7 @@ function createAnimalItem(animal) {
         <input class="form-check-input animal-checkbox" type="checkbox" 
                value="${animal.tag_number}" data-type="${animal.type_code}" data-display="${animal.display_name}">
         <label class="form-check-label">
-            ${animal.display_name} (${animal.animal_type}) - ${animal.status}
+            ${animal.display_name} (${animal.animal_type}) - ${animalStatuses.label(animal.status)}
         </label>
     `;
     

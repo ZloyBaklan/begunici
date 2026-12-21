@@ -31,7 +31,7 @@ def require_manage(user):
 
 def require_admit(user):
     if not can_admit(user):
-        raise PermissionDenied("Назначение «Лечение» доступно vet, zootech, main и admin.")
+        raise PermissionDenied("Особая отметка «Лечение» доступна vet, zootech, main и admin.")
 
 
 def access_required(view):

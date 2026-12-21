@@ -96,7 +96,7 @@ function displayArchiveActs(data) {
     data.forEach((animal) => {
         const row = document.createElement("tr");
         const tagNumber = animal.tag_number || "-";
-        const status = animal.status || "Не указан";
+        const status = animalStatuses.label(animal.status) || "Не указан";
         const statusColor = animal.status_color || "#FFFFFF";
         const archivedDate = formatDateToOutput(animal.archived_date) || "Не указана";
 

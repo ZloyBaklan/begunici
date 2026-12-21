@@ -20,13 +20,10 @@ from begunici.app_types.veterinary.vet_models import (
     PlaceMovement,
     StatusHistory,
 )
-
-ARCHIVE_STATUS_NAMES = {
-    "Падеж",
-    "Вынужденная прирезка",
-    "Реализация в живом весе",
-    "Убой на мясо",
-}
+from .status_catalog import (
+    ARCHIVE_STATUS_NAMES, STATUS_FATTENING, STATUS_IN_GROUP, STATUS_INSEMINATED,
+    STATUS_LAMBED, STATUS_NOT_INSEMINATED, STATUS_REPAIR, STATUS_UNDEFINED,
+)
 
 
 class ProgrammerOperation(models.Model):
@@ -143,14 +140,6 @@ ARCHIVE_DEATH_REASONS = (
     "Несчастный случай",
     "Кража",
 )
-
-STATUS_INSEMINATED = "Осемененная"
-STATUS_LAMBED = "Объягненная"
-STATUS_NOT_INSEMINATED = "Неосемененная"
-STATUS_UNDEFINED = "Не определено"
-STATUS_FATTENING = "Откорм"
-STATUS_REPAIR = "Ремонт"
-STATUS_IN_GROUP = "В группе"
 
 RAM_GROUP_DAYS = 60
 LAMBING_PLAN_DAYS = 145
@@ -573,6 +562,10 @@ class AnimalBase(models.Model):
                 pass  # old_place и old_status останутся None
 
         # 🔹 Сохранение объекта
+        if (old_culling_state and old_culling_state[1] and not self.is_archived
+                and (not kwargs.get("update_fields") or "is_archived" in kwargs["update_fields"])):
+            from begunici.app_types.inventory.bridges import require_archive_correction_allowed
+            require_archive_correction_allowed(self.tag_id)
         super().save(*args, **kwargs)
 
         if self.is_archived and old_culling_state is not None and not old_culling_state[1]:
@@ -1375,6 +1368,7 @@ class Lambing(models.Model):
         Переопределение метода save для автоматического изменения статуса матери
         """
         is_new = self.pk is None
+        current_mother = None
         if self.is_active and (mother := self.get_mother()):
             from django.core.exceptions import ValidationError
             father = self.get_father()
@@ -1427,26 +1421,13 @@ class Lambing(models.Model):
             self.mother_category_at_start = self.infer_mother_category_at_start()
 
         if is_new and self.is_active and not skip_parent_status_on_create:
-            try:
-                sluchka_status = Status.objects.filter(status_type__iexact=STATUS_INSEMINATED).first()
-                in_group_status = Status.objects.filter(status_type__iexact=STATUS_IN_GROUP).first()
-                if sluchka_status:
-                    mother = self.get_mother()
-                    if mother:
-                        mother.animal_status = sluchka_status
-                        mother.save()
+            from .status_logic import get_required_status, set_animal_status
+            if current_mother:
+                set_animal_status(current_mother, get_required_status(STATUS_INSEMINATED))
+            if father := self.get_father():
+                father.refresh_from_db(fields=["animal_status", "is_archived"])
+                set_animal_status(father, get_required_status(STATUS_IN_GROUP))
 
-                if in_group_status:
-                    father = self.get_father()
-                    if father:
-                        father.animal_status = in_group_status
-                        father.save()
-            except Exception as e:
-                print(
-                    "Ошибка при изменении статусов родителей "
-                    f"на '{STATUS_INSEMINATED}'/'{STATUS_IN_GROUP}': {e}"
-                )
-        
         # Рассчитываем планируемую дату окота если нужно
         if not self.planned_lambing_date or (self.is_active and dates_changed):
             placement_date = get_lambing_placement_date(date_source)
@@ -1477,13 +1458,10 @@ class Lambing(models.Model):
                     ).exclude(pk=self.pk).exists()
 
                 if not has_other_active_lambings:
-                    try:
-                        otkorm_status = Status.objects.filter(status_type__iexact=STATUS_FATTENING).first()
-                        if otkorm_status:
-                            father.animal_status = otkorm_status
-                            father.save()
-                    except Exception as e:
-                        print(f"Ошибка при установке статуса '{STATUS_FATTENING}' отцу после завершения окота: {e}")
+                    from .status_logic import get_required_status, reproduction_status, set_animal_status
+                    father = type(father).objects.select_for_update().get(pk=father.pk)
+                    if not father.is_archived and not reproduction_status(father):
+                        set_animal_status(father, get_required_status(STATUS_FATTENING))
 
 
 def iter_insemination_events():
@@ -1955,20 +1933,14 @@ class CalendarNote(models.Model):
         from .note_format import render
         return render(self)
 
-def get_birth_type_total_for_animal(animal):
-    """
-    Возвращает тип рождения животного: сколько всего ягнят было в его окоте.
-    Считаем по завершенному окоту матери на дату рождения: живые + мертвые.
-    """
-    if not animal or not getattr(animal, "birth_date", None) or not getattr(animal, "mother", None):
-        return None
 
-    mother_tag = str(animal.mother or "").strip()
-    if not mother_tag:
+def get_birth_lambing(mother_tag, birth_date):
+    """Окот, в котором родилось животное, а не его собственные окоты."""
+    mother_tag = str(mother_tag or "").strip()
+    if not mother_tag or not birth_date:
         return None
-
-    lambing = (
-        Lambing.objects.filter(is_active=False, actual_lambing_date=animal.birth_date)
+    return (
+        Lambing.objects.filter(is_active=False, actual_lambing_date=birth_date)
         .filter(
             Q(sheep__tag__tag_number__iexact=mother_tag)
             | Q(ewe__tag__tag_number__iexact=mother_tag)
@@ -1977,8 +1949,16 @@ def get_birth_type_total_for_animal(animal):
         .order_by("-id")
         .first()
     )
+
+
+def get_birth_type_and_lambing(animal):
+    """Тип рождения и окот, из которого он рассчитан. Без окота берём значение на бирке."""
+    if not animal:
+        return None, None
+    mother_tag = str(getattr(animal, "mother", None) or "").strip()
+    lambing = get_birth_lambing(mother_tag, getattr(animal, "birth_date", None))
     if not lambing:
-        return None
+        return getattr(getattr(animal, "tag", None), "imported_litter_size", None), None
 
     live_from_lambing = lambing.number_of_lambs or 0
     dead_count = lambing.dead_lambs_count or 0
@@ -1993,7 +1973,12 @@ def get_birth_type_total_for_animal(animal):
         ).count()
 
     total = max(live_from_lambing, live_from_children) + dead_count
-    return total if total > 0 else None
+    return (total if total > 0 else None), lambing
+
+
+def get_birth_type_total_for_animal(animal):
+    total, _ = get_birth_type_and_lambing(animal)
+    return total
 
 
 def format_birth_type_for_animal(animal):

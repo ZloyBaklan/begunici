@@ -38,7 +38,8 @@ from .status_logic import (
     build_group_place_warning,
     get_group_statuses,
     set_animal_status,
-    set_mothers_not_inseminated_after_child_update,
+    status_at_weaning,
+    sync_mothers_after_child_change,
 )
 
 
@@ -816,11 +817,15 @@ def _apply_otbivka_import(request, valid_rows):
             with transaction.atomic():
                 animal.date_otbivka = item["otbivka_date"]
                 update_fields = ["date_otbivka"]
+                if weaned_status := status_at_weaning(animal):
+                    animal.animal_status = weaned_status
+                    update_fields.append("animal_status")
                 if target_place and old_place_id != target_place.id:
                     animal.place = target_place
                     update_fields.append("place")
 
                 animal.save(update_fields=update_fields)
+                sync_mothers_after_child_change(animal)
 
                 if weight_serializer is not None:
                     weight_serializer.save()
@@ -847,7 +852,6 @@ def _apply_otbivka_import(request, valid_rows):
             moved_count += 1
             moved_places.append(row_moved_place)
 
-        set_mothers_not_inseminated_after_child_update(animal)
         updated += 1
         tags.append(animal.tag.tag_number)
         updated_dates.append(item["otbivka_date"].strftime("%d.%m.%Y"))

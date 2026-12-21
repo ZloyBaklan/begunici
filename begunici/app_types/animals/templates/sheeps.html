@@ -55,12 +55,12 @@
 
                         <div class="form-check mb-3">
                             <input type="checkbox" id="is_reject" name="is_reject" class="form-check-input">
-                            <label for="is_reject" class="form-check-label">Назначение: Брак</label>
+                            <label for="is_reject" class="form-check-label">Особая отметка: Брак</label>
                         </div>
 
                         <div class="form-check mb-3">
                             <input type="checkbox" id="is_for_sale" name="is_for_sale" class="form-check-input">
-                            <label for="is_for_sale" class="form-check-label">Назначение: К продаже</label>
+                            <label for="is_for_sale" class="form-check-label">Особая отметка: К продаже</label>
                         </div>
 
                         <div class="mb-3">
@@ -173,7 +173,7 @@
                                     <th width="12%">Индивидуальный номер (бирка)</th>
                                     <th width="9%">Дата рождения</th>
                                     <th width="9%">Статус</th>
-                                    <th width="6%">Назначение</th>
+                                    <th width="6%">Особые отметки</th>
                                     <th width="12%">Первичное взвешивание</th>
                                     <th width="12%">Вторичное взвешивание</th>
                                     <th width="12%">Заключительное взвешивание</th>
@@ -373,8 +373,8 @@ input[type="checkbox"]:focus {
 </style>
 
 <!-- Подключение скриптов -->
-<script src="{% static 'js/archive_act_modal.js' %}?v=20261212-weight"></script>
-<script type="module" src="{% static 'js/sheeps.js' %}?v=animal-breed-pager2-text2"></script>
+<script src="{% static 'js/archive_act_modal.js' %}?v=status-groups1"></script>
+<script type="module" src="{% static 'js/sheeps.js' %}?v=status-groups1"></script>
 <script src="{% static 'js/export-common.js' %}?v=all-results"></script>
 <script>
     function performSheepSearch() {

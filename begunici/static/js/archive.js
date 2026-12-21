@@ -121,7 +121,7 @@ function displayArchive(data) {
     data.forEach((animal, index) => {
         const row = document.createElement("tr");
         const tagNumber = animal.tag_number;
-        const status = animal.status || "Не указан";
+        const status = animalStatuses.label(animal.status) || "Не указан";
         const statusColor = animal.status_color || "#FFFFFF";
         const archivedDate = formatDateToOutput(animal.archived_date) || "Не указана";
         const age = animal.age || "Не указан";
@@ -133,7 +133,7 @@ function displayArchive(data) {
             <td>${recordNumber}</td>
             <td>${animalInfo.label}</td>
             <td><a href="${animalInfo.detailUrl}">${animal.display_name || tagNumber}</a></td>
-            <td class="animal-status-cell" style="--animal-status-color:${statusColor}">${status}</td>
+            <td class="animal-status-cell" style="--animal-status-color:${statusColor}"></td>
             ${buildMotherCell(animal)}
             <td>${archivedDate}</td>
             <td>${age}</td>
@@ -143,6 +143,7 @@ function displayArchive(data) {
             <td>${buildActionsCell(animal, animal.animal_type, tagNumber)}</td>
         `;
 
+        row.querySelector('.animal-status-cell').textContent = status;
         archiveTable.appendChild(row);
     });
 }
@@ -168,20 +169,8 @@ async function loadArchiveStatuses() {
         const response = await apiRequest("/veterinary/api/status/?page_size=200");
         const statuses = response.results || response;
 
-        const archiveStatuses = statuses.filter((status) =>
-            ["Вынужденная прирезка", "Падеж", "Реализация в живом весе", "Убой на мясо"].includes(status.status_type)
-        );
-
-        const statusSelect = document.getElementById("status-filter");
-        if (!statusSelect) return;
-
-        statusSelect.innerHTML = '<option value="">Все статусы</option>';
-        archiveStatuses.forEach((status) => {
-            const option = document.createElement("option");
-            option.value = status.id;
-            option.text = status.status_type;
-            statusSelect.add(option);
-        });
+        const select = document.getElementById('status-filter');
+        if (select) animalStatuses.fill(select, statuses, {archiveOnly: true, placeholder: 'Все статусы'});
     } catch (error) {
         console.error("Ошибка при загрузке статусов:", error);
     }
@@ -295,22 +284,9 @@ async function loadRestoreStatuses(animalType) {
         const response = await apiRequest(`/veterinary/api/status/?page_size=200&animal_type=${encodeURIComponent(animalType || "")}`);
         const statuses = response.results || response;
 
-        const activeStatuses = statuses;
-
-        const statusSelect = document.getElementById("restore-status-select");
-        if (!statusSelect) return;
-
-        statusSelect.innerHTML = '<option value="">Выберите статус</option>';
-        if (activeStatuses.length === 0) {
-            statusSelect.innerHTML = '<option value="">Нет доступных статусов</option>';
-            return;
-        }
-
-        activeStatuses.forEach((status) => {
-            const option = document.createElement("option");
-            option.value = status.id;
-            option.textContent = status.status_type;
-            statusSelect.appendChild(option);
+        const select = document.getElementById('restore-status-select');
+        if (select) animalStatuses.fill(select, statuses, {
+            placeholder: statuses.length ? 'Выберите статус' : 'Нет доступных статусов',
         });
     } catch (error) {
         console.error("Ошибка при загрузке статусов:", error);

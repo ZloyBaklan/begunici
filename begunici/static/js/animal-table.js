@@ -19,7 +19,7 @@ export function animalRow(animal, kind, number, common = null) {
         return td;
     };
     const status = missing => {
-        const td = cell(animal.animal_status?.status_type ?? missing);
+        const td = cell(animalStatuses.label(animal.animal_status?.status_type) ?? missing);
         td.className = 'animal-status-cell';
         const color = animal.animal_status?.color;
         td.style.setProperty('--animal-status-color', /^#[0-9a-f]{6}$/i.test(color) ? color : '#FFFFFF');

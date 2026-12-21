@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const label = document.createElement('label');
             label.className = 'form-check-label';
             label.htmlFor = checkbox.id;
-            label.textContent = `${animal.display_name} (${animal.animal_type_label}) - ${animal.status}`;
+            label.textContent = `${animal.display_name} (${animal.animal_type_label}) - ${animalStatuses.label(animal.status)}`;
             item.append(checkbox, label);
             list.appendChild(item);
         });

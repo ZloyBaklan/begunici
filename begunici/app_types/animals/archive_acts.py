@@ -323,6 +323,8 @@ def get_archive_act_context(animal, user=None, act=None):
 
 def get_archive_act_contexts_for_download(animal, user=None):
     """Возвращает строки акта: одну для индивидуального акта или несколько для общего."""
+    if not animal.is_archived:
+        return []
     act = get_archive_act_for_animal(animal)
     if not act or not act.act_group_key:
         context = get_archive_act_context(animal, user=user, act=act)

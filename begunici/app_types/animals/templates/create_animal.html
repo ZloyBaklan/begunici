@@ -269,16 +269,10 @@ function loadStatuses() {
             console.log(`Statuses data for ${animalType}:`, data); // Отладочная информация
             const select = document.getElementById(selectId);
             if (select) {
-                select.innerHTML = '<option value="">Выберите статус</option>';
                 // Проверяем, есть ли пагинация (results) или данные возвращаются напрямую
                 const statuses = data.results || data;
                 if (Array.isArray(statuses)) {
-                    statuses.forEach(status => {
-                        const option = document.createElement('option');
-                        option.value = status.id;
-                        option.textContent = status.status_type;
-                        select.appendChild(option);
-                    });
+                    animalStatuses.fill(select, statuses, {placeholder: 'Выберите статус'});
                 } else {
                     console.error('Statuses data is not an array:', statuses);
                 }

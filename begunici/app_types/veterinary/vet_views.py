@@ -47,6 +47,7 @@ from begunici.app_types.animals.age_utils import age_months_for_export
 from begunici.app_types.animals.operation_errors import internal_error
 from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.animals.status_logic import get_allowed_active_status_names_for_animal_type
+from begunici.app_types.animals.status_catalog import GROUP_BY_STATUS, status_label
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import render
 from rest_framework.response import Response
@@ -268,7 +269,7 @@ def export_place_map_excel(request):
         "Возраст (мес)",
         "Овчарня",
         DORPER_EXPORT_LABEL,
-        "Назначение",
+        "Особые отметки",
         "Живой вес (кг)",
         "Дата взвешивания",
         "Рабочее состояние",
@@ -283,7 +284,7 @@ def export_place_map_excel(request):
             row_number,
             entry["type_label"],
             animal.tag.tag_number if animal.tag else "-",
-            animal.animal_status.status_type if animal.animal_status else "Нет статуса",
+            status_label(animal.animal_status) or "Нет статуса",
             age_months_for_export(animal.birth_date),
             animal.place.sheepfold if animal.place else "Нет данных",
             _format_place_map_dorper_display(animal) or "-",
@@ -647,7 +648,8 @@ class PlaceMovementPagination(PageNumberPagination):
 
 
 class StatusViewSet(viewsets.ModelViewSet):
-    queryset = Status.objects.all().order_by("-id")  # Сортировка по ID (новые вначале)
+    http_method_names = ["get", "put", "patch", "head", "options"]
+    queryset = Status.objects.filter(status_type__in=GROUP_BY_STATUS).order_by("-id")
     serializer_class = StatusSerializer
     permission_classes = [AllowAny]
     pagination_class = StandardResultsSetPagination
@@ -778,6 +780,11 @@ class VeterinaryManagementView(TemplateView):
 class VeterinaryStatusesView(TemplateView):
     template_name = "veterinary_statuses.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["statuses"] = Status.objects.filter(status_type__in=GROUP_BY_STATUS)
+        return context
+
 
 class VeterinaryPlacesView(TemplateView):
     template_name = "veterinary_places.html"
@@ -799,7 +806,7 @@ def get_all_statuses(request):
     """
     Возвращает все статусы без пагинации для select элементов
     """
-    statuses = Status.objects.all().order_by('status_type')
+    statuses = Status.objects.filter(status_type__in=GROUP_BY_STATUS).order_by('status_type')
     serializer = StatusSerializer(statuses, many=True)
     return Response(serializer.data)
 
