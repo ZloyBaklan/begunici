@@ -1,6 +1,9 @@
 """Django worker for farm_windows.update, executed only inside the candidate migrate image."""
+import hashlib
+import inspect
 import json
 import os
+from pathlib import Path
 import sys
 
 import django
@@ -9,9 +12,51 @@ from django.db import connection, migrations, models, transaction
 from django.db.migrations.executor import MigrationExecutor
 
 
+# A reviewed extension of the original 128, never an app-wide exemption.
+INCOMING = ("one_c", "0007_incoming_exchange")
+LITTER_SIZE = ("veterinary", "0025_tag_imported_litter_size")
+REVIEWED = {
+    INCOMING: ("0006_exportdocument_bshp_xml", "cd1667731ac7525ac9be4085350cf0e772b1417fb7d762c08a6568cd4a0e93ba"),
+    LITTER_SIZE: ("0024_placemovement_separate_act_key", "76b06a78e31053195c525dddc60972bc701712a6d90cfed73669ca9c135a0ff1"),
+}
+INCOMING_TABLES = {"one_c_importbatch", "one_c_item", "one_c_receipt", "one_c_syncstate"}
+
+
 def require(condition):
     if not condition:
         raise RuntimeError("Unexpected migration plan or database state.")
+
+
+def reviewed_file(migration, job):
+    key = migration.app_label, migration.name
+    previous, expected = REVIEWED[key]
+    source = Path(inspect.getfile(type(migration))).read_text(encoding="utf-8-sig")
+    if hashlib.sha256(source.encode()).hexdigest() != expected or [key[0], previous] not in job["before"]:
+        return False
+    if key == INCOMING:
+        return {name for name in job["created"] if name.startswith("one_c_")} == INCOMING_TABLES
+    return True
+
+
+def protected_rows(cursor, plan):
+    # Keep the original documents, user assignments and tag data intact. Only
+    # digests are compared, and neither rows nor digests leave the transaction.
+    tables = ["auth_user", "auth_group", "auth_user_groups", "auth_group_permissions",
+              "auth_user_user_permissions"]
+    if INCOMING in plan:
+        tables += ["one_c_adjustmentreview", "one_c_exportdocument", "one_c_operationidentity",
+                   "one_c_reference", "one_c_sourcebinding"]
+    if LITTER_SIZE in plan:
+        tables.append("veterinary_tag")
+    result = {}
+    for table in tables:
+        row = "to_jsonb(t) - 'imported_litter_size'" if table == "veterinary_tag" else "to_jsonb(t)"
+        cursor.execute(f"""
+            SELECT count(*), encode(sha256(string_agg(h, ''::bytea ORDER BY h)), 'hex')
+            FROM (SELECT sha256(convert_to(({row})::text,'UTF8')) h FROM public.{table} t) rows
+        """)
+        result[table] = cursor.fetchone()
+    return result
 
 
 def simple(field):
@@ -19,13 +64,17 @@ def simple(field):
             and not field.generated and not field.has_db_default())
 
 
-def safe_operation(op, state, app):
+def safe_operation(op, state, app, created_models):
     if type(op) is migrations.CreateModel:
         return (not {"db_table", "managed", "proxy", "swappable", "permissions",
                      "default_permissions", "required_db_features", "required_db_vendor"}.intersection(op.options)
                 and all(simple(field) for _, field in op.fields))
     if type(op) is migrations.AddIndex:
         return type(op.index) is models.Index and bool(op.index.fields) and not op.index.condition
+    if type(op) is migrations.AddConstraint:
+        # A constraint on a table created in this plan cannot reject pre-existing rows.
+        return ((app, op.model_name_lower) in created_models
+                and type(op.constraint) in (models.CheckConstraint, models.UniqueConstraint))
     if type(op) is migrations.AddField:
         field = op.field
         if not simple(field) or field.primary_key or field.unique:
@@ -88,26 +137,43 @@ def execute(job):
         steps = executor.migration_plan(loader.graph.leaf_nodes())
         plan = [[m.app_label, m.name] for m, backwards in steps if not backwards]
         require(len(plan) == len(steps) and sorted(job["before"] + plan) == job["after"])
+        reviewed = set()
+        created_models = set()
         if steps:
             state = loader.project_state(nodes=[tuple(pair) for pair in job["before"]])
             for migration, _ in steps:
                 app = migration.app_label
                 name = app + "." + migration.name
-                if (not migration.atomic or app in {"one_c", "auth", "admin", "contenttypes", "sessions"}
+                key = (app, migration.name)
+                if (not migration.atomic or app in {"auth", "admin", "contenttypes", "sessions"}
+                        or (app == "one_c" and key != INCOMING)
                         or type(migration).apply is not migrations.Migration.apply):
                     return {"blocked": name}
+                if key in REVIEWED:
+                    if not reviewed_file(migration, job):
+                        return {"blocked": name + " (файл или исходная схема отличаются от проверенной версии)"}
+                    reviewed.add(key)
                 for op in migration.operations:
-                    if not safe_operation(op, state, app):
+                    checked_tag = (key == LITTER_SIZE and type(op) is migrations.AddConstraint
+                                   and op.model_name_lower == "tag" and type(op.constraint) is models.CheckConstraint
+                                   and op.constraint.name == "tag_imported_litter_size_positive")
+                    if not checked_tag and not safe_operation(op, state, app, created_models):
                         return {"blocked": name + " " + type(op).__name__}
                     op.state_forwards(app, state)
+                    if type(op) is migrations.CreateModel:
+                        created_models.add((app, op.name_lower))
         if apply:
             require(plan and plan == job["plan"])
+            if reviewed:
+                before = protected_rows(cursor, reviewed)
             call_command("migrate", interactive=False, verbosity=0)
             check_history(cursor, job["after"])
             cursor.execute(job["new_sql"])
             if job["created"]:
                 cursor.execute(job["grant"], [job["created"]])
             cursor.execute(job["verify"])
+            if reviewed:
+                require(before == protected_rows(cursor, reviewed))
     return {"plan": plan}
 
 

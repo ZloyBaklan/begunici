@@ -230,8 +230,11 @@ BEGIN
          AND d.refobjid = obj AND d.refobjsubid > 0 AND d.deptype IN ('a','i')
          AND s.relnamespace = 'public'::regnamespace AND s.relkind = 'S'
          AND s.relowner = 'begunici_migrate'::regrole AND s.relname !~ '^manual_backup_'
-         AND NOT has_sequence_privilege('begunici_app',s.oid,'SELECT')
-         AND NOT has_sequence_privilege('begunici_backup',s.oid,'SELECT')
+         -- pg_depend also returns indexes. PostgreSQL may reorder WHERE predicates.
+         AND CASE WHEN s.relkind = 'S' THEN
+               NOT has_sequence_privilege('begunici_app',s.oid,'SELECT')
+               AND NOT has_sequence_privilege('begunici_backup',s.oid,'SELECT')
+             ELSE FALSE END
          AND s.relname <> 'django_migrations_id_seq'
    LOOP
      EXECUTE 'GRANT SELECT ON SEQUENCE public.' || quote_ident(seq) || ' TO begunici_backup';
@@ -264,12 +267,14 @@ BEGIN
                 ELSE has_any_column_privilege(u,c.oid,'INSERT,UPDATE') OR has_table_privilege(u,c.oid,'DELETE') END
          OR (relname !~ '^manual_backup_' AND relowner <> 'begunici_migrate'::regrole)))
  OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='S'
-         AND (NOT has_sequence_privilege('begunici_backup',oid,'SELECT')
+         AND CASE WHEN relkind = 'S' THEN
+              NOT has_sequence_privilege('begunici_backup',oid,'SELECT')
               OR has_sequence_privilege('begunici_backup',oid,'USAGE,UPDATE')
               OR NOT has_sequence_privilege('begunici_app',oid,'SELECT')
               OR has_sequence_privilege('begunici_app',oid,'UPDATE')
               OR has_sequence_privilege('begunici_app',oid,'USAGE') <>
-                 (relname <> 'django_migrations_id_seq' AND relname !~ '^manual_backup_')))
+                 (relname <> 'django_migrations_id_seq' AND relname !~ '^manual_backup_')
+             ELSE FALSE END)
  THEN RAISE EXCEPTION 'Unexpected relation privileges'; END IF;
 END $verify$;
 """

@@ -93,15 +93,11 @@ services:
     volumes:
       - encrypted_backups:/app/backups
       - ${FARM_DATA_ROOT:-.}/begunici/app_types/animals/animals_docs:/app/begunici/app_types/animals/animals_docs:ro
-      - ${FARM_DATA_ROOT:-.}/begunici/app_types/one_c/catalog_data:/app/begunici/app_types/one_c/catalog_data:ro
-      - ${FARM_DATA_ROOT:-.}/backups/1c/catalog-intake:/app/backups/1c/catalog-intake:ro
       - ${FARM_DATA_ROOT:-.}/hardware_windows/dist:/app/hardware_windows/dist:ro
     environment:
       <<: *environment
       BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
       CATALOG_SYNC_KEY: "${CATALOG_SYNC_KEY:-}"
-      ONE_C_CATALOG_INTAKE_DIR: "${ONE_C_CATALOG_INTAKE_DIR:-}"
-      ONE_C_MANUAL_LINES_FILE: "${ONE_C_MANUAL_LINES_FILE:-}"
       SCANNER_AGENT_URL: "${SCANNER_AGENT_URL:-http://host.docker.internal:8765/read}"
     depends_on:
       db:

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 import tarfile
 from urllib.parse import urlsplit
@@ -570,6 +571,28 @@ def local_snapshot(model, active):
     return prior
 
 
+def check_data_directories(mounts):
+    problems = []
+    for mount in mounts:
+        if mount["type"] != "bind":
+            continue
+        path = Path(mount["source"])
+        try:
+            if not stat.S_ISDIR(path.stat().st_mode):
+                problems.append(f"Ожидалась папка, найден файл {path}")
+        except FileNotFoundError:
+            problems.append(f"Не найдена папка {path}")
+        except PermissionError:
+            problems.append(f"Нет доступа к папке {path}")
+        except OSError:
+            problems.append(f"Не удалось проверить путь {path}")
+        if mount.get("read_only") is not True:
+            problems.append(f"Требуется подключение только для чтения (:ro) для {path}")
+    if problems:
+        raise RuntimeError("Обновление остановлено до сборки. Службы продолжают работать.\n"
+                           + "\n".join(problems))
+
+
 def update_preflight(model, *, development):
     services = model["services"]
     old = services["web"]["image"]
@@ -595,9 +618,7 @@ def update_preflight(model, *, development):
             and web["Config"]["Labels"]["com.docker.compose.project"] == model["name"]
             and any(m["Destination"] == "/app/backups" and m.get("Name") == model["volumes"]["encrypted_backups"]["name"]
                     for m in web["Mounts"]), "Образ или том копий расходится с настройками.")
-    for vol in services["web"]["volumes"]:
-        if vol["type"] == "bind":
-            require(Path(vol["source"]).is_dir() and vol.get("read_only"), "Проверьте каталоги данных.")
+    check_data_directories(services["web"]["volumes"])
     return compose, local, external, checks, web["Image"]
 
 
@@ -705,6 +726,7 @@ def main():
         recovery_kit(model, args.folder.resolve())
         return
     if args.action == "check":
+        check_data_directories(model["services"]["web"]["volumes"])
         print("OK", model["name"], "LAN, loopback, роли, файлы и образы. Доставка в облако отдельно.")
         return
     folder = args.folder.resolve()
