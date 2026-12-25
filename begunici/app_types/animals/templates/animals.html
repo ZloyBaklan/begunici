@@ -10,8 +10,9 @@
     <div class="row animal-directories">
         <div class="col-md-6">
             <div class="card">
-                <div class="card-header">
-                    <h5>Управление животными по типам</h5>
+                <div class="card-header help-heading">
+                    <h5 class="mb-0">Управление животными по типам</h5>
+                    {% include "partials/help_tip.html" with label="Списки животных" text="Если знаете только бирку, откройте «Общее». В «Приплод» входят только неотбитые ярки и баранчики младше 6 месяцев" only %}
                 </div>
                 <div class="card-body">
                     <div class="row">
@@ -52,8 +53,9 @@
         
         <div class="col-md-6">
             <div class="card">
-                <div class="card-header">
-                    <h5>Архив (выбытие)</h5>
+                <div class="card-header help-heading">
+                    <h5 class="mb-0">Архив (выбытие)</h5>
+                    {% include "partials/help_tip.html" with label="Архив животных" text="В «Архив ягнят» попадают неотбитые ярки и баранчики младше 6 месяцев. Возраст и отбивку проверяют на дату выбытия, а не на сегодня" only %}
                 </div>
                 <div class="card-body">
                     <div class="row">
@@ -95,9 +97,15 @@
         <h2 id="animal-tools-heading">Дополнительные элементы управления</h2>
         <div id="animal-management-links">
             <a href="{% url 'places_map' %}" class="btn">Карта овчарен</a>
-            <a href="{% url 'animals:tags-management' %}" class="btn">Бирки</a>
+            <span class="help-action">
+                <a href="{% url 'animals:tags-management' %}" class="btn">Бирки</a>
+                {% include "partials/help_tip.html" with label="Бирки" text="Здесь можно создать временную бирку или заменить старую. При смене номера история животного сохраняется" only %}
+            </span>
             <a href="{% url 'animals:lambings' %}" class="btn">Управление окотами и осеменениями</a>
-            <a href="{% url 'animals:otbivka' %}" class="btn">Отбивка</a>
+            <span class="help-action">
+                <a href="{% url 'animals:otbivka' %}" class="btn">Отбивка</a>
+                {% include "partials/help_tip.html" with label="Отбивка" text="Выберите нескольких ягнят и укажите общую дату отбивки. При необходимости их можно сразу перевести в другую овчарню" only %}
+            </span>
             <a href="{% url 'animals:vet-list' %}" class="btn">Ветобработки</a>
             <a href="{% url 'animals:weight-list' %}" class="btn">Взвешивания</a>
             <a href="{% url 'animals:journals' %}" class="btn">Журналы</a>
@@ -110,10 +118,16 @@
         <div class="col-md-12">
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <h5 class="mb-0">Календарь</h5>
+                    <div class="help-heading">
+                        <h5 class="mb-0">Календарь</h5>
+                        {% include "partials/help_tip.html" with label="Календарь" text="Каждый цвет обозначает вид события. Число в углу показывает, сколько всего событий за день. Нажмите на дату, чтобы увидеть подробности" only %}
+                    </div>
                     <div class="d-flex flex-wrap gap-2">
                         <a href="{% url 'animals:calendar-notes' %}" class="btn btn-success btn-sm">Открыть заметки</a>
-                        <a id="calendarUpcomingExport" href="{% url 'animals:calendarnote-calendar-upcoming-export-excel' %}" class="btn btn-outline-success btn-sm btn-export">Экспорт предстоящих событий</a>
+                        <span class="help-action">
+                            <a id="calendarUpcomingExport" href="{% url 'animals:calendarnote-calendar-upcoming-export-excel' %}" class="btn btn-outline-success btn-sm btn-export">Экспорт предстоящих событий</a>
+                            {% include "partials/help_tip.html" with label="Экспорт событий" text="В Excel попадут события выбранного месяца. Прошедшие дни и выполненные взвешивания в файл не входят" only %}
+                        </span>
                     </div>
                 </div>
                 <div class="card-body">
@@ -211,6 +225,10 @@
 </div>
 
 <style>
+@media (min-width: 1200px) and (max-width: 1279px) {
+    #animal-management-links > .btn { padding-inline: 8px; }
+}
+
 .calendar-table {
     width: 100%;
     table-layout: fixed;

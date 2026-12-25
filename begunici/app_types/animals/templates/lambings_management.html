@@ -80,7 +80,7 @@
                         </div>
                         
                         <div class="mb-3">
-                            <label for="group-tracked-veterinary-care" class="form-label">Ветобработка для отслеживания</label>
+                            <label for="group-tracked-veterinary-care" class="form-label">Ветобработка для отслеживания</label>{% include "partials/help_tip.html" with label="Ветобработка для отслеживания" text="Выберите обработку, за которой будете следить в группе. Сам выбор не добавляет животным запись о проведённой обработке" only %}
                             <select class="form-select" id="group-tracked-veterinary-care" required>
                                 <option value="">Загрузка ветобработок...</option>
                             </select>
@@ -108,7 +108,7 @@
             <!-- Блок проверки родства -->
             <div class="card mt-3">
                 <div class="card-header">
-                    <h5>Подбор пар (проверка родства)</h5>
+                    <h5>Подбор пар (проверка родства){% include "partials/help_tip.html" with label="Подбор пар" text="Проверка ищет общих предков у выбранных животных. Коэффициент относится к их будущему потомству. Саму группу проверка не создаёт" only %}</h5>
                 </div>
                 <div class="card-body">
                     <form id="kinship-check-form">

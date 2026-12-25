@@ -1,5 +1,6 @@
 """Initial nomenclature. Actual yields are entered, never inferred from anatomy."""
 DEFAULT_SP55_OFFAL_CODES = ("lungs", "liver", "kidneys", "testes", "head", "heart", "tongue")
+DISCOUNTED_MEAT_CODE = "discounted-meat"
 
 PRODUCTS = [
     ("live", "Живое животное", "live", True),
@@ -21,4 +22,5 @@ PRODUCTS = [
     ("head", "Голова", "offal", True),
     ("heart", "Сердце", "offal", True),
     ("tongue", "Язык", "offal", True),
+    (DISCOUNTED_MEAT_CODE, "Мясо (уценка)", "meat", False),
 ]

@@ -6,6 +6,7 @@ from django.views.decorators.http import require_http_methods
 
 from .catalog_management import ProductForm, product_used, product_values, save_product
 from .models import Product
+from .pagination import inventory_page
 from .permissions import access_required, can_edit_meat_catalog, require_meat_catalog_editor
 
 
@@ -41,7 +42,7 @@ def meat_products(request, pk=None):
         )
     return render(request, "inventory/catalog/products.html", {"form": form, "product": product,
         "unit_locked": used, "can_edit": can_edit,
-        "products": products})
+        "products": inventory_page(request, products) if not product else []})
 
 
 def feed_products(request, pk=None):

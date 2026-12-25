@@ -1,7 +1,7 @@
 {% extends "one_c/upload.html" %}
 {% block list_header %}
     <div class="ex-between">
-        <h5 class="card-title mb-0">История поступлений</h5>
+        <h5 class="card-title mb-0">История поступлений{% include "partials/help_tip.html" with label="История поступлений" text="Здесь только документы, загруженные из 1С. Накладные, которые раньше вводили вручную, ищите в поступлениях нужного склада" only %}</h5>
         {% if last %}<span class="ex-meta">Последняя загрузка {{ last.applied|date:'d.m.Y H:i' }} ({{ last.filename }})</span>{% endif %}
     </div>
 {% endblock %}
@@ -27,5 +27,4 @@
             </tbody>
         </table>
     </div>
-    {% include 'one_c/pager.html' %}
 {% endblock %}

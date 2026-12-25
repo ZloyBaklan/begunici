@@ -1,0 +1,31 @@
+{% load service_paging %}
+<div class="card mb-4">
+    <div class="card-header"><h5 class="card-title mb-0">Поступления{% include "partials/help_tip.html" with label="Поступления" text="Здесь видны поступления из 1С и старые накладные, оформленные вручную. Новые поступления загружаются в разделе «1С»" only %}</h5></div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle">
+                <thead class="table-light">
+                    <tr><th>Дата</th><th>Документ</th><th>Поставщик</th><th>Накладная поставщика</th></tr>
+                </thead>
+                <tbody>
+                {% for doc in receipts %}
+                    {% with imported=doc.imported_receipt %}
+                    <tr{% if doc.state == 'reversed' %} class="table-danger"{% endif %}>
+                        <td>{{ doc.date|date:'d.m.Y' }}</td>
+                        <td>
+                            <a href="{% url document_route doc.pk %}"{% if doc.state == 'reversed' %} class="text-reset"{% endif %}>{% if imported %}1С № {{ imported.number }}{% else %}№ {{ doc.pk }}{% endif %}</a>
+                            {% if doc.state == 'reversed' %}<span class="ms-2 fw-semibold">Сторнировано</span>{% endif %}
+                        </td>
+                        <td>{% firstof imported.supplier doc.order.supplier "—" %}</td>
+                        <td>{% if imported %}{{ imported.incoming|default:"—" }}{% if imported.incoming_day %} от {{ imported.incoming_day|date:'d.m.Y' }}{% endif %}{% else %}{{ doc.number|default:"—" }}{% endif %}</td>
+                    </tr>
+                    {% endwith %}
+                {% empty %}
+                    <tr><td class="text-center text-muted py-4" colspan="4">Нет поступлений</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% service_pager receipts %}
+    </div>
+</div>

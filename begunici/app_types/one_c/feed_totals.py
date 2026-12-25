@@ -7,7 +7,9 @@ from django.db.models import Q, Sum
 
 from begunici.app_types.animals import feed_plan, livestock_movement_acts as herd
 from begunici.app_types.animals.models import AnimalGroupTransfer
-from begunici.app_types.feed_inventory.models import BarnFeedMovement, FeedMovement, FeedProduct
+from begunici.app_types.feed_inventory.models import BarnFeedMovement, FeedMovement, FeedProduct, FeedSettings
+from begunici.app_types.feed_inventory.barn_forecast import daily_headcounts
+from begunici.app_types.feed_inventory.seasonal import ALL_LABELS, groups_for, season_on
 from begunici.app_types.feed_inventory.norm_history import norms_by_date
 
 GROUPS = {
@@ -31,7 +33,25 @@ def _group_transfers(tag_ids):
     return history
 
 
+def report_groups(month):
+    season = season_on(month, FeedSettings.objects.get(pk=1).seasonal_from)
+    if not season:
+        return GROUPS.copy()
+    return {key: (label.replace(':', ''), label) for key, label in groups_for(season).items()}
+
+
 def _population(days):
+    season = season_on(days[0], FeedSettings.objects.get(pk=1).seasonal_from)
+    if season:
+        groups = groups_for(season)
+        daily = daily_headcounts(None, days[0], days[-1])
+        result = {key: {day: Counter({key: counts[key]}) if counts[key] else Counter()
+                        for day, (counts, _) in daily.items()} for key in groups}
+        if any(unknown for _, unknown in daily.values()):
+            result["unknown"] = {day: Counter({None: unknown}) if unknown else Counter()
+                                 for day, (_, unknown) in daily.items()}
+        return result
+
     # The five livestock groups differ from the eight ration categories. Keep
     # both dimensions until each day's allowance has been calculated.
     result = {key: {day: Counter() for day in days} for key in GROUPS}
@@ -99,7 +119,7 @@ def rations(days, products):
                 ration.detail[day] = []
                 for category, heads in categories.items():
                     rate = timeline[day].get((product.pk, category))
-                    label = feed_plan.FEED_GROUP_LABELS.get(category, "Без кормовой группы")
+                    label = ALL_LABELS.get(category, "Без кормовой группы")
                     ration.detail[day].append((label, heads, rate))
                     if rate is None:
                         ration.incomplete.add(day)

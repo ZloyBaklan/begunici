@@ -28,7 +28,6 @@
                     <div class="mb-3"><label class="form-label" for="clinical-diagnosis">Диагноз:</label><input class="form-control" id="clinical-diagnosis" name="diagnosis" value="{{ episode.diagnosis }}" maxlength="1000" aria-describedby="clinical-diagnosis-hint"></div>
                     <div class="mb-3"><label class="form-label" for="clinical-admitted-on">Дата поступления:</label><input class="form-control" id="clinical-admitted-on" name="admitted_on" type="date" value="{{ episode.admitted_on|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></div>
                     <div class="mb-3"><label class="form-label" for="clinical-place">Местонахождение:</label><select class="form-select" id="clinical-place" name="place"><option value="">Оставить текущее: {{ animal.place|default:'Не указано' }}</option>{% for place in places %}<option value="{{ place.pk }}">{{ place }}</option>{% endfor %}</select></div>
-                    <div class="form-check mb-3"><input class="form-check-input" id="clinical-confirm-move" type="checkbox" name="confirm_group_move"><label class="form-check-label" for="clinical-confirm-move">Подтверждаю перемещение, если животное участвует в группе</label></div>
                     <button type="submit" class="btn btn-primary">Сохранить данные</button>
                 </form>
                 {% else %}
@@ -70,7 +69,7 @@
             </div>
         </section>
         <section class="card mb-4" id="expense">
-            <div class="card-header"><h5 class="card-title mb-0">{% if episode.closed_on %}Подтверждённый расход{% else %}Расход по дневнику{% endif %}</h5></div>
+            <div class="card-header"><h5 class="card-title mb-0">{% if episode.closed_on %}Подтверждённый расход{% else %}Расход по дневнику{% endif %}{% if not episode.closed_on %}{% include "partials/help_tip.html" with label="Расход по дневнику" text="Здесь собраны препараты из записей дневника. При завершении лечения проверьте итоговые количества перед списанием со склада" only %}{% endif %}</h5></div>
             <div class="card-body">
                 {% if episode.closed_on %}
                     {% if episode.stock_pending %}<div class="alert alert-warning">Расход требует сверки: {{ episode.expense_issue }}</div>
@@ -110,7 +109,6 @@
                         </select>
                     </div>
                 </div>
-                <div class="form-check mb-3"><input class="form-check-input" id="clinical-confirm-status" type="checkbox" name="confirm_status" required><label class="form-check-label" for="clinical-confirm-status">Подтверждаю текущий или выбранный статус</label></div>
                 <fieldset data-clinical-archive hidden class="border rounded p-3 mb-3">
                     <legend class="float-none w-auto fs-6">Данные архивации</legend>
                     <div class="form-check mb-3"><input class="form-check-input" id="clinical-for-sale" type="checkbox" name="is_for_sale" {% if animal.is_for_sale %}checked{% endif %}><label class="form-check-label" for="clinical-for-sale">К продаже</label></div>
@@ -126,7 +124,6 @@
                     {% include 'clinical/lines.html' %}
                     <div class="mt-3" data-clinical-reason hidden><label class="form-label" for="clinical-reason">Причина изменения итогового расхода:</label><input id="clinical-reason" class="form-control" name="reason" maxlength="2000"></div>
                 </div>
-                <div class="form-check"><input class="form-check-input" id="clinical-confirm-expense" type="checkbox" name="confirm_expense" required><label class="form-check-label" for="clinical-confirm-expense">Фактический расход проверен, подтверждаю списание</label></div>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button><button type="submit" class="btn btn-success">Завершить лечение</button></div>
         </form>

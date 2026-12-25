@@ -15,17 +15,25 @@
             </fieldset>
             <div class="bf-dialog-fields">
                 <label data-barn-feed-date>Дата<input class="form-control" type="date" name="date" value="{% now 'Y-m-d' %}" max="{% now 'Y-m-d' %}" required></label>
+                <section class="bf-last-deliveries" data-last-deliveries hidden>
+                    <h3 class="fs-6 fw-semibold mb-1">Последняя поставка</h3>
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0 align-middle">
+                            <thead><tr><th>Овчарня</th><th class="d-none d-sm-table-cell">Дата</th><th>Корм</th><th class="text-end">Количество</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </section>
                 <label data-barn-feed-month hidden>Месяц расхода<input class="form-control" type="month" name="month" value="{{ previous_month }}" max="{{ previous_month }}" required disabled></label>
                 <label data-barn-feed-week hidden>Дата в неделе расхода<input class="form-control" type="date" name="week" value="{{ previous_week }}" max="{{ previous_day }}" required disabled></label>
                 <label data-barn-feed-single hidden>Овчарня<select class="form-select" name="barn" required disabled>{% include 'feed_inventory/barns/map_barn_options.html' %}</select></label>
             </div>
-            <p class="text-muted small" data-barn-feed-hint>Корм переносится с центрального склада на выбранную овчарню.</p>
+            <p class="text-muted small" data-barn-feed-hint hidden></p>
             <fieldset data-feed-deliveries>
                 <div data-delivery-groups></div>
                 <button type="button" class="btn btn-outline-primary btn-sm" data-add-delivery>+ Добавить овчарню</button>
             </fieldset>
             <fieldset data-feed-manual hidden disabled>{% include 'feed_inventory/barns/map_feed_rows.html' %}</fieldset>
-            <p class="text-muted small mt-2" data-feed-packaging-hint>Для корма россыпью укажите итоговое количество. При заполнении веса и числа упаковок итог рассчитывается автоматически.</p>
             <fieldset data-barn-feed-closing data-url="{% url 'feed_inventory:map-closing' %}" hidden disabled>
                 <p class="bf-close-status" data-barn-close-status role="status" tabindex="-1"></p>
                 <p class="small text-muted" data-barn-close-herd hidden></p>
@@ -47,7 +55,7 @@
             <label class="bf-dialog-file" data-barn-feed-file hidden>Подтверждающий акт<input class="form-control" type="file" name="file" accept=".pdf,.xlsx" disabled><small class="text-muted">PDF или XLSX</small></label>
             <p class="alert alert-danger mt-3" data-barn-feed-error role="alert" tabindex="-1" hidden></p>
         </div>
-        <div class="bf-dialog-footer"><label><input type="checkbox" name="verified" value="yes" required> <span data-barn-feed-verified>Количества проверены, подтверждаю операцию</span></label><div><button class="btn btn-outline-secondary" type="button" data-barn-feed-close>Отмена</button><button class="btn btn-primary" type="submit" data-barn-feed-submit>Провести поставку</button></div></div>
+        <div class="bf-dialog-footer"><div><button class="btn btn-outline-secondary" type="button" data-barn-feed-close>Отмена</button><button class="btn btn-primary" type="submit" data-barn-feed-submit>Провести поставку</button></div></div>
     </form>
     <template data-delivery-template>
         <div class="bf-delivery-group">

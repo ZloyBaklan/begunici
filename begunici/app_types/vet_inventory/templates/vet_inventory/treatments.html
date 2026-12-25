@@ -18,7 +18,7 @@
         </div></div>
     </div>
     <section class="col-12" aria-labelledby="vet-treatment-list-title">
-        <div class="card"><div class="card-header"><h5 class="card-title mb-0" id="vet-treatment-list-title">Список расходов</h5></div><div class="card-body">
+        <div class="card"><div class="card-header"><h5 class="card-title mb-0" id="vet-treatment-list-title">Список расходов{% include "partials/help_tip.html" with label="Расход по обработкам" text="Запись об обработке и списание препарата со склада учитываются отдельно. Откройте нужную обработку, чтобы проверить количество или указать, что препарат не требовался" only %}</h5></div><div class="card-body">
             <div class="table-responsive"><table class="table table-striped table-hover align-middle vet-treatment-table">
                 <thead class="table-light"><tr><th scope="col">Животное / дата</th><th scope="col">Обработка</th><th scope="col">Расход</th><th scope="col">Состояние</th><th scope="col">Действия</th></tr></thead>
                 <tbody>{% for entry in entries %}<tr{% if entry.state == 'pending' %} class="table-warning"{% endif %}>

@@ -24,6 +24,8 @@ from .imports import confirm, preview
 from .models import FAMILIES, ImportBatch, Receipt, SyncState
 from .permissions import require_access
 
+PAGE_SIZE = 10
+
 REPORTS = (
     ("feed", "Расход кормов", "СП-20, МХ-20а"),
     ("vet", "Ветеринарный отчёт", "МХ-20а"),
@@ -49,7 +51,6 @@ def _catalog_redirect(request):
 @require_access
 @require_GET
 def index(request):
-    state = SyncState.objects.filter(pk=1).first()
     items = catalog.active_items().order_by("name", "code", "uid")
     total = items.count()
     available = catalog.products()
@@ -73,10 +74,9 @@ def index(request):
                                               product.name if product else ""]).casefold():
             continue
         rows.append((item, product, condition))
-    page = Paginator(rows, 25).get_page(request.GET.get("page"))
-    query = urlencode({"group": group, "state": link_filter, "q": search})
-    return _page(request, "catalog", total=total, sync=state, groups=groups, group=group, q=search,
-                 selected=link_filter, page=page, query=query,
+    page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
+    return _page(request, "catalog", total=total, groups=groups, group=group, q=search,
+                 selected=link_filter, page=page,
                  targets=[(k, FAMILIES[k], list(items.values())) for k, items in available.items()])
 
 
@@ -100,7 +100,7 @@ def receipts(request):
     history = Receipt.objects.select_related("feed", "vet", "batch__user")
     return _page(request, "receipts", sync=sync, has_items=catalog.active_items().exists(),
                  last=ImportBatch.objects.filter(kind="receipts", applied__isnull=False).order_by("-applied").first(),
-                 page=Paginator(history, 25).get_page(request.GET.get("page")))
+                 page=Paginator(history, PAGE_SIZE).get_page(request.GET.get("page")))
 
 
 def _destination(kind):

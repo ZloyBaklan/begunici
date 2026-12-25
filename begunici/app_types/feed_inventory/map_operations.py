@@ -49,8 +49,6 @@ def save(request):
             raise ValidationError("Выберите операцию с кормами.")
         if kind != "delivery":
             require_inventory(request.user)
-        if request.POST.get("verified") != "yes":
-            raise ValidationError("Подтвердите проверку количеств.")
         note = request.POST.get("note", "").strip()
         day = request.POST.get("date")
         token = request.POST.get("token")

@@ -16,7 +16,7 @@ from begunici.app_types.feed_inventory import barn_forecast, barns
 from begunici.app_types.feed_inventory.excel_report import configure_a4
 from begunici.app_types.feed_inventory.models import FeedProduct
 
-from .feed_totals import GROUPS, ZERO, rations, stock
+from .feed_totals import GROUPS, ZERO, rations, report_groups, stock
 from .models import FAMILIES, FARM_NAME, Item
 from .xlsx import save_with_results
 
@@ -165,7 +165,7 @@ def _height(products):
     return min(400, max(45, max((len(p.name) // 12 + 1) * 13 for p in products)))
 
 
-def _summary(s, days, products, usage, ledger, received_row):
+def _summary(s, days, products, usage, ledger, received_row, groups):
     put = s.put
     put(1, 1, FARM_NAME, end=s.last, align="left", style="title", size=12, height=18)
     s.line(4, "ОТЧЕТ", style="title", size=16, height=23)
@@ -177,35 +177,36 @@ def _summary(s, days, products, usage, ledger, received_row):
     put(10, split, "Расход по нормам", end=s.last, style="head")
     put(11, 1, "Единица измерения", end=2, style="box")
     put(12, 1, "Наименование корма", end=2, style="box", height=_height(products))
-    for row, (_, label) in enumerate(GROUPS.values(), 13):
+    for row, (_, label) in enumerate(groups.values(), 13):
         put(row, 1, label, end=2, style="box", align="left", height=23)
-    put(18, 1, "Итого по хозяйству", end=2, style="total", align="left", height=23)
+    total = 13 + len(groups)
+    put(total, 1, "Итого по хозяйству", end=2, style="total", align="left", height=23)
     for j, p in enumerate(products):
-        incomplete = any(usage[k][p.pk].incomplete for k in GROUPS)
+        incomplete = any(usage[k][p.pk].incomplete for k in groups)
         for i in (3+j, split+j):
             put(11, i, p.get_unit_display(), style="box")
             put(12, i, p.name, style="box")
-        for row, (key, (name, _)) in enumerate(GROUPS.items(), 13):
+        for row, (key, (name, _)) in enumerate(groups.items(), 13):
             put(row, 3+j, style="box")
             ration = usage[key][p.pk]
             put(row, split+j, ration.total, formula=f"'{name}'!{col(3+j)}{18+len(days)}",
                 fmt=QUANTITY, style="missing" if ration.incomplete else "box")
-        put(18, 3+j, ledger.incoming(p.pk), formula=f"'Отчет о движ. ТМЦ'!{col(7+2*j)}{received_row}",
+        put(total, 3+j, ledger.incoming(p.pk), formula=f"'Отчет о движ. ТМЦ'!{col(7+2*j)}{received_row}",
             fmt=QUANTITY, style="total")
         letter = col(split+j)
-        put(18, split+j, sum((usage[k][p.pk].total for k in GROUPS), ZERO),
-            formula=f"SUM({letter}13:{letter}17)", fmt=QUANTITY, style="missing" if incomplete else "total")
-    s.line(20, "Приход показан по хозяйству. Поставки в овчарни и возвраты на склад исключены.", align="left", height=25)
-    s.line(21, "Расход рассчитан по нормам и поголовью. Остатки по документам приведены на последнем листе.",
+        put(total, split+j, sum((usage[k][p.pk].total for k in groups), ZERO),
+            formula=f"SUM({letter}13:{letter}{total-1})", fmt=QUANTITY, style="missing" if incomplete else "total")
+    s.line(total+2, "Приход показан по хозяйству. Поставки в овчарни и возвраты на склад исключены.", align="left", height=25)
+    s.line(total+3, "Расход рассчитан по нормам и поголовью. Остатки по документам приведены на последнем листе.",
            align="left", height=28)
     if any(r.incomplete for group in usage.values() for r in group.values()):
-        s.line(22, "Часть норм отсутствует. Выделенные итоги учитывают только заданные нормы кормления.",
+        s.line(total+4, "Часть норм отсутствует. Выделенные итоги учитывают только заданные нормы кормления.",
                style="missing", height=25)
-    s.line(25, "Отчёт составил    ________________________    ________________________", align="left", height=23)
+    s.line(total+7, "Отчёт составил    ________________________    ________________________", align="left", height=23)
     s.finish("C13", "10:12", single=True)
 
 
-def _movements(s, days, products, usage, ledger, received_row):
+def _movements(s, days, products, usage, ledger, received_row, groups):
     put = s.put
     last = s.last
     s.line(1, "Форма № МХ-20а     •     ОКУД 0335021", align="right")
@@ -224,7 +225,7 @@ def _movements(s, days, products, usage, ledger, received_row):
     put(17, 4, "Поставщик или получатель", end=6, style="head")
     for i in range(1, last+1):
         put(18, i, i, style="box")
-    spent_row = received_row + 7
+    spent_row = received_row + 2 + len(groups)
     titles = {
         19: "Остаток на начало периода",
         received_row: "Итого приход",
@@ -251,12 +252,12 @@ def _movements(s, days, products, usage, ledger, received_row):
     if not ledger.receipts:
         s.line(21, "За период нет действующих поступлений.", align="left")
     s.line(received_row+1, "Расход по нормам", style="head", align="left")
-    for row, (_, label) in enumerate(GROUPS.values(), received_row+2):
+    for row, (_, label) in enumerate(groups.values(), received_row+2):
         put(row, 1, label, end=6, style="box", align="left")
     for j, p in enumerate(products):
         i = 7+2*j
         letter = col(i)
-        incomplete = any(usage[k][p.pk].incomplete for k in GROUPS)
+        incomplete = any(usage[k][p.pk].incomplete for k in groups)
         put(15, i, p.name, end=i+1, style="head")
         put(16, i, p.get_unit_display(), end=i+1, style="box")
         put(17, i, "Количество", style="head")
@@ -264,12 +265,12 @@ def _movements(s, days, products, usage, ledger, received_row):
         put(19, i, ledger.opening[p.pk], style="total", fmt=QUANTITY)
         put(received_row, i, ledger.incoming(p.pk), style="total", fmt=QUANTITY,
             formula=f"SUM({letter}21:{letter}{received_row-1})" if ledger.receipts else None)
-        for row, (key, (name, _)) in enumerate(GROUPS.items(), received_row+2):
+        for row, (key, (name, _)) in enumerate(groups.items(), received_row+2):
             ration = usage[key][p.pk]
             put(row, i, ration.total, formula=f"'{name}'!{col(3+j)}{18+len(days)}", fmt=QUANTITY,
                 style="missing" if ration.incomplete else "box")
             put(row, i+1, style="box")
-        estimated = sum((usage[k][p.pk].total for k in GROUPS), ZERO)
+        estimated = sum((usage[k][p.pk].total for k in groups), ZERO)
         put(spent_row, i, estimated, formula=f"SUM({letter}{received_row+2}:{letter}{spent_row-1})",
             fmt=QUANTITY, style="missing" if incomplete else "total")
         put(spent_row+1, i, ledger.used[p.pk], style="box", fmt=QUANTITY)
@@ -317,7 +318,17 @@ def build_feed_report(month: date) -> bytes:
     if not products:
         raise ValidationError("В справочнике кормов нет позиций.")
     counts, usage = rations(days, products)
+    groups = report_groups(month)
+    if "unknown" in counts:
+        groups["unknown"] = ("Без взвешивания", "Без взвешивания")
     ledger = stock(month, days[-1])
+    if groups.keys() != GROUPS.keys():
+        # Do not report untracked pasture as missing. Never hide a real stock movement.
+        included = [p for p in products if any(usage[k][p.pk].rates for k in groups)
+                    or ledger.opening[p.pk] or ledger.used[p.pk] or ledger.written_off[p.pk]
+                    or any(line.get(p.pk) for line in ledger.receipts.values())]
+        if included:
+            products = included
 
     book = Workbook()
     book.remove(book.active)
@@ -325,10 +336,10 @@ def build_feed_report(month: date) -> bytes:
     count = len(products)
     received_row = 21 + max(1, len(ledger.receipts))
     summary = Sheet(book, "Отчет по кормам", [17, 16] + [14] * (2*count), caches)
-    _summary(summary, days, products, usage, ledger, received_row)
-    for key, (name, label) in GROUPS.items():
+    _summary(summary, days, products, usage, ledger, received_row, groups)
+    for key, (name, label) in groups.items():
         s = Sheet(book, name, [15, 15] + [14] * count + [16], caches)
         _group_sheet(s, days, label, products, counts[key], usage[key])
     movement = Sheet(book, "Отчет о движ. ТМЦ", [6, 18, 14, 21, 14, 10] + [15, 12] * count + [19], caches)
-    _movements(movement, days, products, usage, ledger, received_row)
+    _movements(movement, days, products, usage, ledger, received_row, groups)
     return save_with_results(book, caches)

@@ -37,7 +37,7 @@
 .feed-history-rate + .feed-history-rate { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid #c9dbee; }
 .feed-totals-table { margin: 0; min-width: 340px; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .feed-totals-table > thead > tr > th { text-align: center; vertical-align: middle; background: #eaf0f7; color: #283e55; }
-.feed-totals-table > thead > tr > th[rowspan] { text-align: left; }
+.feed-totals-table > thead > tr > th:first-child { text-align: left; }
 .feed-totals-table :is(th, td) { padding: .4rem .55rem; }
 .feed-totals-table :is(th[colspan], td:nth-child(4), thead tr:nth-child(2) th:nth-child(3)) { border-left: 1px solid #c9dbee; }
 .feed-totals-table th small { color: #526173; font-weight: 400; white-space: nowrap; }
@@ -75,8 +75,21 @@
 .feed-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; max-width: 24rem; text-align: center; }
 .feed-calendar-grid span, .feed-calendar-grid a { min-height: 1.9rem; display: grid; place-items: center; font-size: .85rem; }
 .feed-calendar-grid a { border: 1px solid #c9dbee; border-radius: .25rem; text-decoration: none; }
+@layer control-states {
+    .feed-plan .feed-calendar-grid a[data-day-status="short"] {
+        color: var(--feed-low-fg, #842029) !important;
+        background-color: var(--feed-low-bg, #f9e4e6) !important;
+        border-color: var(--feed-low-bg, #f9e4e6) !important;
+    }
+    .feed-plan .feed-calendar-grid a[data-day-status="covered"] {
+        color: var(--feed-good-fg, #175b49) !important;
+        background-color: var(--feed-good-bg, #e7f4ec) !important;
+        border-color: var(--feed-good-bg, #e7f4ec) !important;
+    }
+    .feed-plan .feed-calendar-grid a[data-day-status]:hover { border-color: currentColor !important; }
+}
 .feed-calendar-grid a:hover { background: #eaf0f7; }
-.feed-calendar-grid a[aria-current] { color: white; background: #1766b0; border-color: #1766b0; font-weight: 650; }
+.feed-calendar-grid a[aria-current] { outline: 2px solid var(--accent, #1766b0); font-weight: 650; }
 .feed-calendar-future { color: #768695; }
 .feed-calendar-day { scroll-margin-top: 1rem; }
 .feed-calendar-barns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .75rem; }

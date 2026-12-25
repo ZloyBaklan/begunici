@@ -1,6 +1,10 @@
 {% extends 'feed_inventory/barns/base.html' %}
+{% load feed_tags %}
 {% block barn_content %}
 <h1>Овчарня {{ barn }} · сверка за месяц</h1>
-<form method="get" class="iv-nav mb-4"><label>Месяц<input class="form-control" type="month" name="month" value="{{ month }}" required></label><button class="btn btn-outline-secondary align-self-end">Показать</button></form>
+<form method="get" class="bf-month-controls mb-4">
+    {% barn_month_picker month %}
+    <button class="btn btn-outline-secondary">Показать</button>
+</form>
 {% include 'feed_inventory/barns/reconciliation.html' %}
 {% endblock %}

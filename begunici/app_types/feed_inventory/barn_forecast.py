@@ -5,12 +5,15 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Sum
+from django.utils import timezone
 
 from begunici.app_types.animals import feed_plan, livestock_movement_acts as herd
+from begunici.app_types.animals.models import AnimalGroupTransfer
 from begunici.app_types.animals.barn_map import is_barn_map_lamb
 from begunici.app_types.veterinary.vet_models import PlaceMovement
 from . import barns
-from .models import BarnFeedDocument, BarnFeedMovement, BarnFeedPeriod, FeedProduct
+from .models import BarnFeedDocument, BarnFeedMovement, BarnFeedPeriod, FeedProduct, FeedSettings
+from .seasonal import classify, groups_for, season_on
 from .plan import number
 from .norm_history import norms_by_date
 from .packaging import group_map
@@ -24,7 +27,12 @@ def _daily_population(barn, start, end):
     """Attribute feed to the barn occupied at the start of each accounting day."""
     places = set(barns.places_by_barn()[barn]) if barn is not None else None
     days = dates(start, end)
-    counts = {day: dict.fromkeys(feed_plan.FEED_GROUP_LABELS, 0) for day in days}
+    if not days:
+        return {}, Counter()
+    cutoff = FeedSettings.objects.get(pk=1).seasonal_from
+    seasons = {day: season_on(day, cutoff) for day in days}
+    counts = {day: dict.fromkeys(groups_for(seasons[day]), 0) for day in days}
+    today = timezone.localdate()
     unclassified = dict.fromkeys(days, 0)
     animal_types = Counter()
     if places is not None and not places:
@@ -42,7 +50,30 @@ def _daily_population(barn, start, end):
     histories = herd.build_status_history_map(tag_ids)
     archive_dates = herd.build_archive_dates_map(tag_ids, histories)
 
+    weights = defaultdict(list)
+    kinds = defaultdict(list)
+    if seasons[end]:
+        records = herd.WeightRecord.objects.filter(
+            tag_id__in=tag_ids, weight_date__lte=end, weight__gt=0,
+        ).order_by("tag_id", "weight_date", "pk").values_list("tag_id", "weight_date", "weight")
+        for tag_id, day, value in records.iterator():
+            weights[tag_id].append((day, value))
+        models = dict(herd.ANIMAL_MODELS)
+        history = AnimalGroupTransfer.objects.filter(
+            tag_id__in=tag_ids, from_type__in=models, to_type__in=models,
+        ).order_by("transfer_date", "pk").values_list("tag_id", "transfer_date", "from_type", "to_type")
+        for tag_id, day, source, target in history:
+            kinds[tag_id].append((day, source, target))
+        lambings = herd.build_sheep_first_lambing_map()
+
     for kind, animal in animals:
+        readings = weights[animal.tag_id]
+        changes = kinds[animal.tag_id]
+        if seasons[end] and not changes and kind == "Sheep" and herd.was_sheep_ewe_on_date(animal, start, lambings):
+            changes = [(lambings[animal.pk].actual_lambing_date, "Ewe", "Sheep")]
+        daily_kind = changes[0][1] if changes else kind
+        weight = None
+        reading = change = 0
         transfers = movements[animal.tag_id]
         transfer_dates = [herd.normalize_date(event.created_at) for event in transfers]
         statuses = herd.reporting_status_history(animal, histories[animal.tag_id])
@@ -67,7 +98,20 @@ def _daily_population(barn, start, end):
                 if (status and status.status_type in herd.ARCHIVE_STATUS_NAMES
                         and herd.is_currently_active(animal)):
                     status = animal.animal_status
-            group = feed_plan.classify_feed_plan_animal(animal, day, status_name=status.status_type if status else None)
+            if seasons[day]:
+                while reading < len(readings) and readings[reading][0] <= day:
+                    weighed, value = readings[reading]
+                    if not animal.birth_date or weighed >= animal.birth_date:
+                        weight = value
+                    reading += 1
+                while change < len(changes) and changes[change][0] <= day:
+                    daily_kind = changes[change][2]
+                    change += 1
+                if day == today and herd.is_currently_active(animal):
+                    status = animal.animal_status
+                group = classify(daily_kind, status.status_type if status else None, weight, seasons[day])
+            else:
+                group = feed_plan.classify_feed_plan_animal(animal, day, status_name=status.status_type if status else None)
             if group:
                 counts[day][group] += 1
             else:
@@ -109,19 +153,6 @@ def ration_timeline(barn, start, end, plan=None):
         snapshot = snapshots.get(day.replace(day=1), {})
         rates.update({key: value for key, value in snapshot.items() if key not in changed})
     return dated
-
-
-def period_rations(barn, start, end, product_ids):
-    counts_by_date, animal_types = _daily_population(barn, start, end)
-    timeline = ration_timeline(barn, start, end)
-    totals, last_day = defaultdict(Decimal), {}
-    for day, (counts, _) in counts_by_date.items():
-        for pk in product_ids:
-            demand, _ = _ration(counts, timeline[day], pk)
-            totals[pk] += demand
-            if day == end:
-                last_day[pk] = demand
-    return animal_types, totals, last_day
 
 
 def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_day=None, used_by_day=None):
@@ -179,6 +210,52 @@ def consumption_estimate(barn, start, end, rows, plan=None, *, last_consumption_
 def _first_delivery(barn, through):
     return (BarnFeedDocument.objects.filter(barn=barn, kind="delivery", reversal__isnull=True, date__lte=through)
             .order_by("date").values_list("date", flat=True).first())
+
+
+def daily_stock(barn, start, end, roots, mapping):
+    """Replay from a measured balance. A shortage is a daily gap, not a debt."""
+    first = _first_delivery(barn, end)
+    previous = barns.last_reconciliation(barn, start - timedelta(days=1))
+    base = previous.date + timedelta(days=1) if previous else first
+    replay = min(start, base or start)
+    population, types = _daily_population(barn, replay, end)
+    timeline = ration_timeline(barn, replay, end)
+    stock = defaultdict(Decimal)
+    for pk, (amount, _) in barns.barn_balances(barn, before=replay).items():
+        stock[mapping[pk]] += amount
+    ledger = stock.copy()
+    movements = defaultdict(list)
+    entries = BarnFeedMovement.objects.filter(document__barn=barn, document__date__range=(replay, end))
+    for day, pk, amount, kind, reversal in entries.values_list(
+            "document__date", "product_id", "amount", "document__kind", "document__reversal_of__kind"):
+        movements[day].append((mapping[pk], amount, reversal or kind))
+    resets = set(BarnFeedDocument.objects.filter(
+        barn=barn, kind__in=("week", "close"), reversal__isnull=True, date__range=(replay, end),
+    ).values_list("date", flat=True))
+    days = {}
+    for day, (counts, unknown) in population.items():
+        for root, amount, kind in movements[day]:
+            ledger[root] += amount
+            if kind not in ("week", "close"):
+                stock[root] += amount
+        tracked = first is not None and day >= first
+        rows = {}
+        for pk in roots:
+            demand, missing = _ration(counts, timeline[day], pk)
+            opening = max(barns.ZERO, stock[pk]) if tracked else None
+            remaining = opening - demand if tracked else None
+            if tracked:
+                stock[pk] = max(barns.ZERO, remaining)
+            if day >= start:
+                rows[pk] = {"plan": demand, "missing": missing, "opening": opening, "remaining": remaining,
+                            "shortage": max(barns.ZERO, -remaining) if tracked else None,
+                            "used": min(opening, demand) if tracked else None}
+        if day >= start:
+            days[day] = {"rows": rows, "groups": counts, "unclassified": unknown, "tracked": tracked}
+        if day in resets:
+            # Measured stock already includes the week's/month's consumption.
+            stock = ledger.copy()
+    return days, types
 
 
 def live_balance_estimate(barn, today, stock, *, include_day=False, used_by_day=None):

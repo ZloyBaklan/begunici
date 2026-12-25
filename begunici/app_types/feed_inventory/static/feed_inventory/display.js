@@ -3,8 +3,9 @@
     document.querySelectorAll('[data-feed-month-form]').forEach(form => {
         if (form.dataset.bound) return;
         form.dataset.bound = '1';
-        const month = form.querySelector('input[type="month"]');
-        month.addEventListener('change', () => { if (month.value && month.checkValidity()) form.requestSubmit(); });
+        form.addEventListener('change', event => {
+            if (event.target.matches('select')) form.requestSubmit();
+        });
     });
     const card = document.getElementById('feed-actual');
     if (!card || card.dataset.bound) return;

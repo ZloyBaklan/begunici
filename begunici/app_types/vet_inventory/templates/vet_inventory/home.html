@@ -1,5 +1,5 @@
 {% extends 'vet_inventory/base.html' %}
-{% load vet_inventory_tags %}
+{% load vet_inventory_tags service_paging %}
 
 {% block vet_container_classes %}container-fluid vet-stock vet-stock-home{% endblock %}
 
@@ -21,13 +21,10 @@
 <div class="card mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h5 class="card-title mb-0">Остатки препаратов и материалов</h5>
-        {% if can_receive %}
+        {% if can_finance %}
         <div class="d-flex flex-wrap gap-2 vet-stock-controls">
-            <a class="btn btn-primary btn-sm" href="{% url 'vet_inventory:orders' %}#new-order">Оформить приход</a>
-            {% if can_finance %}
             <a class="btn btn-outline-primary btn-sm" href="{% url 'vet_inventory:consume' %}">Прочий расход</a>
             <a class="btn btn-outline-danger btn-sm" href="{% url 'vet_inventory:writeoff-new' %}">Списать по акту</a>
-            {% endif %}
         </div>
         {% endif %}
     </div>
@@ -75,16 +72,20 @@
                     </tr>
                     {% endfor %}
                 {% empty %}
-                <tr><td colspan="5" class="text-center text-muted py-4">Препаратов пока нет. Добавьте номенклатуру и оформите приход.</td></tr>
+                <tr><td colspan="5" class="text-center text-muted py-4">Препаратов пока нет.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
+        {% service_pager stock_groups %}
     </div>
 </div>
 
-<div class="card mb-4">
+<div class="card mb-4" id="vet-documents">
     <div class="card-header"><h5 class="card-title mb-0">Последние документы</h5></div>
-    <div class="card-body">{% include 'vet_inventory/document_list.html' with standard_style=True %}</div>
+    <div class="card-body">
+        {% include 'vet_inventory/document_list.html' with standard_style=True %}
+        {% service_pager documents key="documents_page" anchor="vet-documents" %}
+    </div>
 </div>
 {% endblock %}

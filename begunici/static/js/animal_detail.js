@@ -1521,9 +1521,6 @@ async function openEweRamConversionModal() {
     const modalElement = document.getElementById('eweRamConversionModal');
     const statusSelect = document.getElementById('ewe-ram-target-status');
     const warningBlock = document.getElementById('ewe-ram-conversion-warning');
-    const conflictConfirmRow = document.getElementById('ewe-ram-confirm-conflicts-row');
-    const confirmConvert = document.getElementById('ewe-ram-confirm-convert');
-    const confirmConflicts = document.getElementById('ewe-ram-confirm-conflicts');
 
     if (!modalElement || !statusSelect) return;
 
@@ -1547,11 +1544,6 @@ async function openEweRamConversionModal() {
             warningBlock.textContent = preview.warning || '';
             warningBlock.style.display = hasConflicts ? 'block' : 'none';
         }
-        if (conflictConfirmRow) {
-            conflictConfirmRow.style.display = hasConflicts ? 'block' : 'none';
-        }
-        if (confirmConvert) confirmConvert.checked = false;
-        if (confirmConflicts) confirmConflicts.checked = false;
 
         const modal = new bootstrap.Modal(modalElement);
         modal.show();
@@ -1569,8 +1561,6 @@ async function submitEweRamConversion() {
     }
 
     const statusSelect = document.getElementById('ewe-ram-target-status');
-    const confirmConvert = document.getElementById('ewe-ram-confirm-convert');
-    const confirmConflicts = document.getElementById('ewe-ram-confirm-conflicts');
     const statusId = statusSelect ? statusSelect.value : '';
     const hasConflicts = Boolean(preview.conflicts?.has_conflicts);
 
@@ -1579,13 +1569,7 @@ async function submitEweRamConversion() {
         return;
     }
 
-    if (!confirmConvert?.checked) {
-        alert('Подтвердите преобразование животного');
-        return;
-    }
-
-    if (hasConflicts && !confirmConflicts?.checked) {
-        alert('Подтвердите удаление несовместимых окотов/групп');
+    if (hasConflicts && !window.confirm('Преобразовать животное и удалить несовместимые окоты или группы?')) {
         return;
     }
 

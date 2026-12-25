@@ -13,6 +13,8 @@ from django.views.decorators.http import require_http_methods, require_GET
 from io import BytesIO
 
 from begunici.app_types.inventory.permissions import access_required, can_manage_inventory
+from begunici.app_types.inventory.pagination import inventory_page
+from begunici.app_types.inventory.receipt_list import receipt_page
 from begunici.app_types.inventory.version_files import checked_content
 from . import services
 from .models import FeedDocument, FeedMovement, FeedOrder, FeedProduct, FeedVersion
@@ -76,24 +78,14 @@ def home(request):
         row["issued"] = issued.get(row["id"], Decimal(0))
         row["written_off"] = written_off.get(row["id"], Decimal(0))
     deficits = [row for row in editor_rows(request, FeedProduct.objects.all(), show_available=True) if row["deficit"]]
-    return page(request, "home", stock=stock, plan=plan, deficits=deficits,
-                documents=FeedDocument.objects.select_related("created_by", "order")[:30])
+    return page(request, "home", stock=inventory_page(request, stock), deficits=deficits)
 
 
-@require_http_methods(["GET", "POST"])
 @access_required()
+@require_GET
 def orders(request):
-    products = list(FeedProduct.objects.all())
-    if request.method == "POST":
-        try:
-            order = services.create_order(request.user, request.POST.get("supplier"), request.POST.get("note"),
-                                          posted_lines(request, products), request.POST.get("token"))
-            return redirect("feed_inventory:order", pk=order.pk)
-        except (ValidationError, IntegrityError) as exc:
-            error(request, exc)
-    entries = [{"order": order, "progress": services.order_progress(order)} for order in FeedOrder.objects.order_by("-pk")]
-    return page(request, "orders", movement_tab="receipt", orders=entries, rows=editor_rows(request, products),
-                form=request.POST, token=request.POST.get("token") or uuid.uuid4())
+    receipts = receipt_page(request, FeedDocument.objects, "feed")
+    return page(request, "orders", movement_tab="receipt", receipts=receipts)
 
 
 @require_GET
@@ -101,31 +93,32 @@ def orders(request):
 def order_detail(request, pk):
     order = get_object_or_404(FeedOrder, pk=pk)
     return page(request, "order", movement_tab="receipt", order=order,
-                progress=services.order_progress(order), documents=order.feeddocument_set.all())
+                progress=services.order_progress(order), documents=inventory_page(request, order.feeddocument_set.all()))
+
+
+@access_required(write=True)
+@require_GET
+def legacy_receive(request, order_id):
+    return redirect("feed_inventory:order", pk=order_id)
 
 
 @require_http_methods(["GET", "POST"])
 @access_required(write=True)
-def document_new(request, kind, order_id=None):
-    if kind not in {"receipt", "consume", "writeoff"}:
+def document_new(request, kind):
+    if kind not in {"consume", "writeoff"}:
         raise Http404
-    order = get_object_or_404(FeedOrder, pk=order_id) if kind == "receipt" else None
-    plan = build_plan()
-    products = list(FeedProduct.objects.filter(pk__in=[r["product"] for r in order.lines]) if order else FeedProduct.objects.all())
-    initial = ([{"product": r["product"], "amount": str(r["missing"]), "packages": str(r["missing_packages"])}
-                for r in services.order_progress(order)["rows"]] if order else
-               [{"product": p["id"], "amount": p["daily"], "packages": "0"} for p in plan["products"]])
-    if kind == "writeoff":
-        initial = []
+    products = list(FeedProduct.objects.all())
+    plan = build_plan() if kind == "consume" else None
+    initial = [{"product": p["id"], "amount": p["daily"], "packages": "0"} for p in plan["products"]] if plan else []
     if request.method == "POST":
         try:
             document = services.create_document(request.user, kind, request.POST.get("date"), request.POST.get("number"),
                 posted_lines(request, products), request.POST.get("note"), request.POST.get("token"),
-                order_id=order_id, upload=request.FILES.get("file"), reason=request.POST.get("reason"))
+                upload=request.FILES.get("file"), reason=request.POST.get("reason"))
             return redirect("feed_inventory:document", pk=document.pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    return page(request, "document_form", movement_tab=kind, kind=kind, order=order, plan=plan, form=request.POST,
+    return page(request, "document_form", movement_tab=kind, kind=kind, plan=plan, form=request.POST,
                 reasons=services.WRITEOFF_REASONS, show_available=kind == "writeoff",
                 date=request.POST.get("date", timezone.localdate().isoformat()),
                 token=request.POST.get("token") or uuid.uuid4(), rows=editor_rows(request, products, initial, kind == "writeoff"))
@@ -134,19 +127,20 @@ def document_new(request, kind, order_id=None):
 @require_http_methods(["GET", "POST"])
 @access_required()
 def document_detail(request, pk):
-    document = get_object_or_404(FeedDocument.objects.select_related("order", "created_by", "posted_by", "reversal_of"), pk=pk)
+    document = get_object_or_404(FeedDocument.objects.select_related("order", "reversal_of"), pk=pk)
     version = document.versions.first()
     products = list(FeedProduct.objects.filter(pk__in=[r["product"] for r in document.order.lines]) if document.order_id else FeedProduct.objects.all())
     if request.method == "POST":
         try:
             action = request.POST.get("action")
+            if document.kind == "receipt" and action in {"edit", "confirm"}:
+                raise Http404
             if action == "confirm":
-                if request.POST.get("verified") != "yes":
-                    raise ValidationError("Подтвердите проверку номенклатуры и количеств.")
                 services.confirm_document(request.user, pk, request.POST.get("revision"))
             elif action == "edit":
+                upload = request.FILES.get("file")
                 services.edit_draft(request.user, pk, request.POST.get("revision"), posted_lines(request, products),
-                    request.POST.get("note"), request.FILES.get("file"), request.POST.get("replace") == "yes", request.POST.get("reason"))
+                    request.POST.get("note"), upload, replace_confirmed=bool(upload), reason=request.POST.get("reason"))
             elif action == "cancel":
                 services.cancel_draft(request.user, pk, request.POST.get("revision"))
             elif action == "reverse":
@@ -160,7 +154,6 @@ def document_detail(request, pk):
     return page(request, "document", movement_tab=(document.reversal_of or document).kind,
                 document=document, version=version,
                 reasons=services.WRITEOFF_REASONS, show_available=document.kind == "writeoff",
-                versions=document.versions.select_related("created_by"),
                 form=request.POST, editing=request.POST.get("action") == "edit",
                 rows=editor_rows(request, products, version.payload["lines"], document.kind == "writeoff"))
 
@@ -168,9 +161,8 @@ def document_detail(request, pk):
 @require_GET
 @access_required()
 def writeoffs(request):
-    from django.core.paginator import Paginator
     documents = FeedDocument.objects.filter(kind="writeoff").select_related("created_by")
-    entries = Paginator(documents, 30).get_page(request.GET.get("page"))
+    entries = inventory_page(request, documents)
     return page(request, "writeoffs", movement_tab="writeoff", documents=entries)
 
 
@@ -210,7 +202,7 @@ def products(request, catalog_mode=True):
             return redirect("inventory_catalog:feed-products" if catalog_mode else "feed_inventory:products")
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    return page(request, "products", products=FeedProduct.objects.all(), form=request.POST,
+    return page(request, "products", products=inventory_page(request, FeedProduct.objects.all()), form=request.POST,
                 plan_products=FeedProduct.objects.filter(plan_product__isnull=True),
                 catalog_mode=catalog_mode, feed_base_template="inventory/catalog/base.html" if catalog_mode else "inventory/base.html",
                 product_edit_route="inventory_catalog:feed-product-edit" if catalog_mode else "feed_inventory:product-edit",
@@ -253,7 +245,7 @@ def norms(request):
     except (ValidationError, IntegrityError) as exc:
         error(request, exc)
     plan = build_plan(include_unclassified=True)
-    for row in plan["rows"]:
+    for row in plan["all_rows"]:
         for cell in row["cells"]:
             cell["norm"] = request.POST.get(f"norm_{cell['product_id']}_{row['group']}", cell["norm"])
     # Keep the submitted revision: a stale form must not overwrite another edit.

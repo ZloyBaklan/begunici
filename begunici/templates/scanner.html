@@ -38,7 +38,7 @@
     >
         <div class="card-header bg-white">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                <h5 class="mb-0">Данные сканера</h5>
+                    <h5 class="mb-0">Данные сканера{% include "partials/help_tip.html" with label="Чтение со сканера" text="Один раз запустите установщик на компьютере, с которого будете читать данные. Затем подключите сканер по USB и нажмите «Прочитать данные»" only %}</h5>
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     {% include "scanner_read_indicator.html" %}
                     <button type="button" class="btn btn-primary" id="scanner-read-btn">

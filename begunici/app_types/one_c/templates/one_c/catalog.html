@@ -1,9 +1,6 @@
 {% extends "one_c/upload.html" %}
 {% block list_header %}
-    <div class="ex-between">
-        <h5 class="card-title mb-0">Сопоставление номенклатуры</h5>
-        {% if total %}<span class="ex-meta">Всего {{ total }}{% if sync.catalog_date %}, выгрузка от {{ sync.catalog_date|date:"d.m.Y H:i" }}{% endif %}</span>{% endif %}
-    </div>
+    <h5 class="card-title mb-0">Сопоставление номенклатуры{% include "partials/help_tip.html" with label="Сопоставление номенклатуры" text="Свяжите позицию из 1С с товаром на складе, даже если названия различаются. При загрузке поступлений сервис использует эту связь, чтобы выбрать товар" only %}</h5>
     {% if total %}
     <form method="get" class="ex-filter">
         <label>Группа 1С
@@ -57,7 +54,6 @@
             </tbody>
         </table>
     </div>
-    {% include 'one_c/pager.html' %}
 {% endblock %}
 {% block dialogs %}
 {% if total %}
@@ -67,7 +63,7 @@
             <input type="hidden" name="group" value="{{ group }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="state" value="{{ selected }}"><input type="hidden" name="page" value="{{ page.number }}">
             <input type="hidden" name="revision">
             <div class="ex-between">
-                <h2 id="ex-title">Сопоставление</h2>
+                <h2 id="ex-title">Сопоставление{% include "partials/help_tip.html" with label="Пересчёт количества" text="Если единицы отличаются, укажите, как пересчитать количество. Например, для перевода тонн в килограммы введите 1 в поле «Количество 1С» и 1000 в поле «На складе»" only %}</h2>
                 <button type="button" class="btn-close" aria-label="Закрыть" data-close></button>
             </div>
             <p class="my-3"><strong data-name-label></strong><small class="d-block" data-code-label></small></p>

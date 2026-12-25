@@ -6,7 +6,7 @@ from .documents import add_version, assert_editable, assert_revision
 from .models import AuditEvent, Document, Order, StockLot, StockMovement
 from .orders import allocate_order_lines, fulfillment, refresh_state
 from .permissions import require_inventory
-from .pricing import line_price
+from .pricing import invoice_line_price
 from .stock import validate_withdrawal
 from .validation import amount, count, rows
 
@@ -17,10 +17,11 @@ class IncompleteOrder(ValidationError):
         super().__init__("Заявка покрыта не полностью. " + "; ".join(report["missing"]) + ". Оставить её открытой для дополнительной накладной?")
 
 
-def normalize_invoice(payload, order):
+def normalize_invoice(payload, order, *, saved_lines=()):
     if not isinstance(payload, dict):
         raise ValidationError("Некорректные данные накладной.")
     source_rows = rows(payload.get("lines"))
+    previous = {int(row["lot_id"]): row for row in saved_lines}
     lots = {lot.pk: lot for lot in StockLot.objects.select_related("product", "animal").filter(
         pk__in=[count(row.get("lot_id"), "Партия") for row in source_rows],
     )}
@@ -42,7 +43,7 @@ def normalize_invoice(payload, order):
         validate_withdrawal(lot, weight, quantity)
         clean.append({"lot_id": lot_id, "weight": str(weight), "quantity": quantity, "order_line_id": line_id,
                       "name": lot.product.name, "unit": "кг и шт." if lot.product.counted else "кг",
-                      **line_price(lot.product, weight, quantity)})
+                      **invoice_line_price(lot.product, weight, quantity, item, previous.get(lot_id, {}))})
     if order:
         assignments = allocate_order_lines(order, [
             (row["order_line_id"], lots[row["lot_id"]], amount(row["weight"]), row["quantity"])
@@ -50,10 +51,19 @@ def normalize_invoice(payload, order):
         ])
         for row, line_id in zip(clean, assignments):
             row["order_line_id"] = line_id
-    customer = str(payload.get("customer", "")).strip()[:200] or (order.customer if order else "")
+    customer = str(payload.get("customer") or "").strip() or (order.customer if order else "")
     if not customer:
-        raise ValidationError("Укажите получателя накладной.")
-    return {"customer": customer, "lines": clean}
+        raise ValidationError("Укажите ФИО получателя.")
+    if len(customer) > 200:
+        raise ValidationError("ФИО получателя: не более 200 символов.")
+    phone = str(payload.get("customer_phone") or "").strip()
+    if len(phone) > 40:
+        raise ValidationError("Контактный номер телефона: не более 40 символов.")
+    order_number = str(payload.get("order_number") or "").strip()
+    if len(order_number) > 100:
+        raise ValidationError("Номер заявки: не более 100 символов.")
+    return {"customer": customer, "customer_phone": phone,
+            "order_number": order_number or (str(order.pk) if order else ""), "lines": clean}
 
 
 @transaction.atomic
@@ -71,7 +81,7 @@ def save_invoice(user, *, payload, order_id=None, document_id=None, expected_rev
     order = Order.objects.select_for_update().get(pk=order_id) if order_id else None
     if order and order.state == "closed":
         raise ValidationError("Заявка уже закрыта.")
-    document.payload = normalize_invoice(payload, order)
+    document.payload = normalize_invoice(payload, order, saved_lines=document.payload.get("lines", []))
     document.order, document.number, document.state = order, str(number).strip()[:100], "ready"
     document.save()
     add_version(document, user, upload=upload, reason=reason or "Составлена товарная накладная", replace_confirmed=replace_confirmed)
@@ -97,7 +107,7 @@ def confirm_invoice(user, document_id, *, expected_revision, keep_open=False, cl
     locked = {lot.pk: lot for lot in StockLot.objects.select_for_update().filter(
         pk__in=[line["lot_id"] for line in document.payload["lines"]],
     ).order_by("pk")}
-    payload = normalize_invoice(document.payload, order)
+    payload = normalize_invoice(document.payload, order, saved_lines=document.payload["lines"])
     entries = [(line["order_line_id"], locked[line["lot_id"]], amount(line["weight"]), line["quantity"]) for line in payload["lines"]]
     report = fulfillment(order, entries) if order else None
     if order and not report["complete"] and not keep_open:

@@ -1,0 +1,8 @@
+<div class="card mb-4 iv-card-animals">
+    {% include 'inventory/includes/section_header.html' with title='Животные и оформление' %}
+    <nav class="card-body iv-nav" aria-label="Животные и оформление">
+        <a class="btn btn-outline-secondary" href="{% url 'inventory:live' %}">Живые к продаже</a>
+        <a class="btn btn-outline-secondary" href="{% url 'inventory:pending' %}">К оформлению</a>
+        <a class="btn {% if section == 'slaughter' %}btn-secondary{% else %}btn-outline-secondary{% endif %}" href="{% url 'inventory:slaughter' %}"{% if section == 'slaughter' %} aria-current="page"{% endif %}>Убой и выход продукции (СП-55)</a>
+    </nav>
+</div>

@@ -3,7 +3,7 @@
 
 {% block content %}
 <div class="container-fluid">
-    <h1 class="mb-4">Управление статусами</h1>
+    <h1 class="mb-4">Управление статусами{% include "partials/help_tip.html" with label="Статус и особые отметки" text="У животного один статус. «К продаже», «Брак» и «Лечение» относятся к особым отметкам и не заменяют его" only %}</h1>
     <div id="status-list" class="row g-3">
         {% for group, options in statuses|grouped_statuses %}
         <section class="col-12 col-lg-4">

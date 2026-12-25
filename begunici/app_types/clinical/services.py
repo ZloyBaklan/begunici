@@ -233,15 +233,13 @@ def post_clinical_expense(user, episode):
 
 
 @transaction.atomic
-def close_episode(user, pk, revision, outcome, closed_on, rows, reason, status_id, confirm_status, archive=None):
+def close_episode(user, pk, revision, outcome, closed_on, rows, reason, status_id, *, archive=None):
     require_manage(user)
     episode = lock_episode(pk, allow_closed=True)
     if episode.closed_on:
         return episode  # Repeat discharge cannot charge stock a second time.
     if str(episode.revision) != str(revision):
         raise ValidationError("Запись изменилась. Обновите страницу перед завершением.")
-    if not confirm_status:
-        raise ValidationError("Подтвердите текущий или выбранный статус животного.")
     animal = animal_for(episode.tag_id, locked=True)
     date = checked_date(closed_on, episode)
     if episode.events.filter(kind="care", date__gt=date).exists():

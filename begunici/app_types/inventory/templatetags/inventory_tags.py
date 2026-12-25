@@ -24,19 +24,8 @@ def inventory_write_access(context):
 
 
 @register.simple_tag(takes_context=True)
-def inventory_product_access(context):
-    user = context_user(context)
-    return can_view_inventory(user) or can_prepare_slaughter(user)
-
-
-@register.inclusion_tag("inventory/includes/warehouse_navigation.html", takes_context=True)
-def warehouse_navigation(context, section=""):
-    from begunici.app_types.vet_inventory.permissions import can_view
-    user = context_user(context)
-    return {"finance": can_view_inventory(user), "veterinary": can_view(user),
-            "products": can_view_inventory(user) or can_prepare_slaughter(user),
-            "slaughter": can_access_slaughter(user),
-            "area": section if section in {"feeds", "vet", "slaughter"} else "products"}
+def inventory_home_access(context):
+    return can_access_slaughter(context_user(context))
 
 
 @register.inclusion_tag("inventory/includes/archive_hint.html", takes_context=True)

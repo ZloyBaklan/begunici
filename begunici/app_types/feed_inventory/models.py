@@ -11,6 +11,7 @@ from begunici.app_types.inventory.version_files import AttachedVersion
 
 
 class FeedSettings(models.Model):
+    seasonal_from = models.DateField(null=True, editable=False)
     # One lock serializes accounting commands, including simultaneous confirmations.
     revision = models.PositiveIntegerField(default=1)
 

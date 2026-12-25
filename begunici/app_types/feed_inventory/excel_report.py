@@ -17,7 +17,6 @@ from .models import FeedCalendarDay, FeedCalendarMonth
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DATE_FORMAT = "dd.mm.yyyy"
 QUANTITY_FORMAT = "#,##0.000"
-SOURCE_LABELS = {"estimated": "Расчёт", "reconciled": "Среднее по сверке", "unknown": "Нет данных"}
 
 
 def configure_a4(sheet, area, *, repeat=None):
@@ -82,22 +81,22 @@ def add_month_report(workbook, month, *, include_norms=False):
     caption = f"{MONTH_NAMES[month.month].capitalize()} {month.year}"
     coverage = (f"Данные по {snapshot.through:%d.%m.%Y}. Дней с учтённым расходом: {snapshot.recorded_days}."
                 if snapshot else "Нет сохранённых итогов.")
-    monthly_rows = ((row["name"], row["unit"], *(_amount(row[key]) for key in ("plan", "actual", "plan_daily", "actual_daily")))
+    monthly_rows = ((row["name"], row["unit"], *(_amount(row.get(key)) for key in ("plan", "actual", "shortage", "unassigned")))
                     for row in (snapshot.rows if snapshot else ()))
     _make_sheet(workbook, "Сводка расхода", f"Расход кормов за месяц: {caption}", coverage,
-                ("Корм", "Ед.", "План за месяц", "Факт за месяц", "Средний план / день", "Средний факт / день"),
-                (33, 8, 18, 18, 22, 22), monthly_rows, numerical=(3, 4, 5, 6), wide_text=(1,))
+                ("Корм", "Ед.", "План за месяц", "Расход за месяц", "Не хватило", "Без овчарни"),
+                (33, 8, 18, 18, 18, 18), monthly_rows, numerical=(3, 4, 5, 6), wide_text=(1,))
 
     def daily_rows():
         for item in FeedCalendarDay.objects.filter(day__range=(month, barns.month_end(month))).order_by("day"):
             for barn in item.barns:
                 for row in barn["rows"]:
                     yield (item.day, barn["number"], row["name"], row["unit"],
-                           _amount(row["plan"]), _amount(row["actual"]), _amount(row["shortage"]), SOURCE_LABELS[barn["source"]])
+                           *(_amount(row.get(key)) for key in ("opening", "plan", "remaining", "shortage")))
 
     _make_sheet(workbook, "Расход по дням", f"Расход по овчарням: {caption}", coverage,
-                ("Дата", "Овчарня", "Корм", "Ед.", "План", "Факт", "Не хватило", "Источник факта"),
-                (14, 11, 30, 8, 13, 13, 13, 22), daily_rows(), numerical=(5, 6, 7), dates=(1,), wide_text=(3,))
+                ("Дата", "Овчарня", "Корм", "Ед.", "До расхода", "Норма", "После расхода", "Не хватило"),
+                (14, 11, 30, 8, 15, 13, 17, 15), daily_rows(), numerical=(5, 6, 7, 8), dates=(1,), wide_text=(3,))
     if include_norms:
         rates = historical_norms(month)
         norm_rows = ((period["start"], period["end"], row["label"], cell["name"], cell["unit"], period["value"])

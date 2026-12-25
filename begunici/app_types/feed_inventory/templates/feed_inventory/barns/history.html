@@ -1,20 +1,27 @@
 {% extends 'feed_inventory/barns/base.html' %}{% load feed_tags %}
 {% load service_paging %}
 {% block barn_content %}
-<h1>История поставок, сверок и исправлений</h1>
-<form method="get" action="{% url 'feed_inventory:barn-history' %}" class="iv-nav align-items-end mb-4">
-    <label class="form-label mb-0">Овчарня
-        <select class="form-select" name="barn">
-            <option value="">Все овчарни</option>
-            {% for barn in barn_numbers %}<option value="{{ barn }}"{% if selected_barn == barn %} selected{% endif %}>Овчарня {{ barn }}</option>{% endfor %}
-        </select>
-    </label>
-    <button class="btn btn-outline-secondary" type="submit">Применить</button>
-</form>
+<h1>История операций</h1>
+{% url 'feed_inventory:barn-history' as history_url %}
+<nav class="nav nav-tabs mb-4" aria-label="История по месту операции">
+    <a class="nav-link{% if not selected_barn %} active{% endif %}" href="{{ history_url }}"{% if not selected_barn %} aria-current="page"{% endif %}>{% if inventory_allowed %}Все операции{% else %}Все овчарни{% endif %}</a>
+    {% if inventory_allowed %}
+    <a class="nav-link{% if selected_barn == 'central' %} active{% endif %}" href="{{ history_url }}?barn=central"{% if selected_barn == 'central' %} aria-current="page"{% endif %}>Центральный склад</a>
+    {% endif %}
+    {% for barn in barn_numbers %}
+    <a class="nav-link{% if selected_barn == barn %} active{% endif %}" href="{{ history_url }}?barn={{ barn }}"{% if selected_barn == barn %} aria-current="page"{% endif %}>Овчарня {{ barn }}</a>
+    {% endfor %}
+</nav>
 
 {% for doc in documents %}
+{% if not doc.barn %}
+<div id="feed-doc-{{ doc.pk }}" class="bf-document mb-3">
+    {% if not selected_barn %}Центральный склад · {% endif %}<a href="{% url 'feed_inventory:document' doc.pk %}">{{ doc }}</a> от {{ doc.date|date:'d.m.Y' }}
+    {% if doc.reversal_of_id %}({{ doc.reversal_of }}){% else %}· {{ doc.get_state_display }}{% endif %}
+</div>
+{% else %}
 <details id="barn-doc-{{ doc.pk }}" class="bf-document mb-3"{% if doc.kind == 'reversal' and forloop.first %} open{% endif %}>
-    <summary>{{ doc.date|date:'d.m.Y' }} · Овчарня {{ doc.barn }} · {{ doc.get_kind_display }} № {{ doc.pk }} · {{ doc.created_by }}</summary>
+    <summary>{% if not selected_barn %}Овчарня {{ doc.barn }} · {% endif %}{{ doc.get_kind_display }} № {{ doc.pk }} от {{ doc.date|date:'d.m.Y' }}</summary>
     <p class="mt-2">{{ doc.payload.note }}</p>
     {% if doc.kind == 'week' %}<p>Период {{ doc.payload.start }} — {{ doc.date|date:'Y-m-d' }}</p>{% endif %}
     {% if doc.reversal_of_id %}<p>Сторно операции № {{ doc.reversal_of_id }}</p>{% endif %}
@@ -28,13 +35,14 @@
     {% if doc.reversal %}
     <p class="text-muted">Сторнирован документом № {{ doc.reversal.pk }}</p>
     {% elif can_finance and doc.kind != 'reversal' %}
-    <form method="post" action="{% url 'feed_inventory:barn-history' %}{% if selected_barn %}?barn={{ selected_barn }}{% endif %}" data-feed-ask="Сторнировать движение и сохранить причину в истории?">
+    <form method="post" action="{{ history_url }}{% if selected_barn %}?barn={{ selected_barn }}{% endif %}" data-feed-ask="Сторнировать движение и сохранить причину в истории?">
         {% csrf_token %}<input type="hidden" name="document" value="{{ doc.pk }}">
         <label class="form-label">Причина сторно<input class="form-control" name="reason" required></label>
         <button class="btn btn-outline-danger" type="submit">Сторнировать с сохранением истории</button>
     </form>
     {% endif %}
 </details>
+{% endif %}
 {% empty %}
 <p class="text-muted">Операций пока нет.</p>
 {% endfor %}

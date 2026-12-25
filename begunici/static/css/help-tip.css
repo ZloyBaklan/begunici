@@ -1,0 +1,120 @@
+.help-heading {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.help-tip {
+    --control-fg: var(--secondary);
+    --control-hover-fg: var(--accent);
+    --control-bg: transparent;
+    --control-hover-bg: transparent;
+    --control-down-bg: transparent;
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+    letter-spacing: normal;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-block: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+}
+
+.help-tip span {
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    border: 1px solid var(--button-line);
+    border-radius: 50%;
+    font: 600 12px/1 'Segoe UI', sans-serif;
+}
+
+.help-tip[aria-describedby] {
+    --control-fg: var(--accent);
+}
+
+.help-tip[aria-describedby] span {
+    background: var(--tint);
+    border-color: var(--accent);
+}
+
+/* The link and its help button are separate tab stops sharing one outline. */
+.help-action {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.help-action > .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding-inline-end: 33px !important;
+}
+
+.help-action > .help-tip {
+    position: absolute;
+    inset-inline-end: 2px;
+    top: 50%;
+    margin: 0;
+    transform: translateY(-50%);
+}
+
+.help-action > .btn-export + .help-tip {
+    --control-fg: var(--export-ink);
+    --button-line: var(--export-line);
+}
+
+/* Keep the short menu labels centered independently of the help icon. */
+#animal-management-links .help-action > .btn {
+    padding-inline: 27px !important;
+}
+
+#animal-management-links .help-tip {
+    width: 28px;
+    inset-inline-end: 0;
+}
+
+.help-popup.tooltip {
+    --tip-surface: var(--primary-fill);
+    opacity: 1;
+    pointer-events: auto;
+    filter: drop-shadow(0 3px 6px #101c2830);
+    font: 400 14px/1.45 'Segoe UI', sans-serif;
+}
+
+[data-mode="dark"] .help-popup {
+    --tip-surface: color-mix(in srgb, var(--quiet) 87%, var(--primary-fill));
+}
+
+dialog .help-popup {
+    max-width: calc(100% - 2rem);
+}
+
+.help-popup .tooltip-inner {
+    max-width: min(310px, calc(100vw - 32px));
+    padding: 11px 14px;
+    border-radius: 8px;
+    text-align: left;
+    background: var(--tip-surface);
+    color: #fff;
+}
+
+.help-popup.bs-tooltip-top .tooltip-arrow::before { border-top-color: var(--tip-surface); }
+.help-popup.bs-tooltip-bottom .tooltip-arrow::before { border-bottom-color: var(--tip-surface); }
+.help-popup[data-popper-reference-hidden] { visibility: hidden; }
+
+@media (pointer: coarse) {
+    .help-tip { width: 38px; height: 38px; margin-block: -8px; }
+    .help-tip span { width: 20px; height: 20px; font-size: 14px; }
+    .help-action > .btn { padding-inline-end: 42px !important; }
+}
+
+@media print {
+    .help-tip, .help-popup { display: none; }
+}

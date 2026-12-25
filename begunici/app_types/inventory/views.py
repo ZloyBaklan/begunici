@@ -11,15 +11,16 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
-from . import bridges, invoices, orders, receipts, stock
-from .animal_types import ANIMAL_TYPE_CHOICES
+from . import bridges, invoices, receipts, stock
 from .documents import add_version, assert_editable, assert_revision
-from .models import AnimalCase, AuditEvent, Document, DocumentVersion, Order, Product, StockLot, StockMovement
+from .models import AnimalCase, AuditEvent, Document, DocumentVersion, Product, StockLot, StockMovement
+from .pagination import inventory_page
 from .permissions import (
     access_required, can_access_slaughter, can_manage_inventory, can_prepare_slaughter,
     can_view_inventory, is_inventory_read_only, require_inventory,
 )
 from .presentation import animal_display
+from .pricing import PRICE_LABELS, invoice_price_defaults
 from .selectors import archive_rows, pending_animals, stock_summary
 
 
@@ -76,9 +77,12 @@ def dashboard(request, section="home"):
         context["animals"] = pending_animals()
     elif section == "stock":
         lots = list(stock.available_lots())
-        context.update(lots=lots, summary=stock_summary(lots), invoices=Document.objects.filter(kind="invoice")[:100])
+        context.update(
+            lots=inventory_page(request, lots), summary=stock_summary(lots),
+            invoices=inventory_page(request, Document.objects.filter(kind="invoice"), "invoice_page"),
+        )
     elif section == "archive":
-        context["archive"] = archive_rows()
+        context["archive"] = inventory_page(request, archive_rows())
     context["prepare_slaughter"] = can_prepare_slaughter(request.user)
     return render(request, "inventory/dashboard.html", context)
 
@@ -112,11 +116,13 @@ def animal(request, tag_id):
                   "for_sale": True, "is_archived": True, "unavailable": True}
     lots = list(stock.available_lots().filter(animal=case)) if case else []
     return render(request, "inventory/animal.html", {
+        "section": "pending" if source["is_archived"] else "live",
         "animal": source, "case": case,
         "snapshot_display": animal_display(case.snapshot if case else source["snapshot"], case),
         "current_display": animal_display(source["snapshot"], case),
-        "lots": lots, "invoice_lots": ",".join(str(lot.pk) for lot in lots),
-        "invoices": Document.objects.filter(kind="invoice", movements__lot__animal=case).distinct() if case else [],
+        "lots": inventory_page(request, lots), "invoice_lots": ",".join(str(lot.pk) for lot in lots),
+        "invoices": inventory_page(request, Document.objects.filter(
+            kind="invoice", movements__lot__animal=case).distinct(), "invoice_page") if case else [],
         "prepare_slaughter": can_prepare_slaughter(request.user),
         "eligible": not source.get("unavailable") and bridges.eligible(source) and source["archive_date"] and source["archive_date"] >= bridges.start_date(),
     })
@@ -133,23 +139,30 @@ def document(request, pk):
     can_edit = can_prepare_slaughter(request.user) if doc.kind == "sp55" else can_manage_inventory(request.user)
     context = {
         "document": doc, "animals": animals,
-        "section": "slaughter" if doc.kind == "sp55" else "",
+        "section": {"sp55": "slaughter", "sp54": "pending"}.get(doc.kind, "stock"),
         "products": list(Product.objects.values("code", "name", "category", "counted", "parts_per_animal")),
         "payload": receipts.with_default_offal(doc, animals=animals) if can_edit and doc.state == "draft" else doc.payload,
-        "versions": doc.versions.defer("content").select_related("created_by"),
-        "events": doc.events.select_related("actor"),
+        "can_print_with_prices": doc.kind in {"sp55", "invoice"} and doc.versions.filter(
+            number=doc.revision, origin="uploaded",
+        ).exists(),
         "can_confirm": can_manage_inventory(request.user),
         "can_edit": can_edit,
     }
     if doc.kind == "invoice":
-        if can_edit:
-            context.update(invoice_context(order_id=doc.order_id))
+        saved = {int(line["lot_id"]): line for line in doc.payload.get("lines", [])}
+        if doc.state in {"confirmed", "reversed"}:
+            sales = doc.movements.filter(kind="sale").select_related("lot__animal", "lot__product")
+            context["invoice_lines"] = [
+                {**saved.get(sale.lot_id, {}), "lot": sale.lot, "weight": -sale.weight, "quantity": -sale.quantity}
+                for sale in sales
+            ]
+        elif can_edit:
+            context["available_lots"] = _invoice_lots(saved)
         else:
-            saved_lines = doc.payload.get("lines", [])
-            lots = {str(lot.pk): lot for lot in StockLot.objects.select_related("animal", "product").filter(
-                pk__in=[line["lot_id"] for line in saved_lines],
-            )}
-            context["invoice_lines"] = [{**line, "lot": lots.get(str(line["lot_id"]))} for line in saved_lines]
+            lots = StockLot.objects.select_related("animal", "product").in_bulk(saved)
+            context["invoice_lines"] = [{**line, "lot": lots.get(pk)} for pk, line in saved.items()]
+        for line in context.get("invoice_lines", []):
+            line["price_unit_label"] = PRICE_LABELS.get(line.get("price_unit"), "")
     if can_view_inventory(request.user):
         context["invoice_lots"] = ",".join(str(lot.pk) for lot in stock.available_lots().filter(animal__receipt=doc))
         context["deliveries"] = Document.objects.filter(kind="invoice", movements__lot__animal__receipt=doc).distinct()
@@ -204,55 +217,20 @@ def version_download(request, pk, number, *, printable=False):
     return response
 
 
-def invoice_context(order_id=None):
-    active_orders = Order.objects.exclude(state="closed").prefetch_related("lines__product")
-    reports = {order.pk: {line["id"]: line for line in orders.fulfillment(order)["lines"]}
-               for order in active_orders}
-    return {
-        "available_lots": list(stock.available_lots()), "selected_order": order_id,
-        "orders_data": [{"id": order.pk, "customer": order.customer, "kind": order.kind,
-                         "lines": [{"id": line.pk, "product": line.product.code, "name": line.product.name,
-                                    "quantity": line.quantity, "weight": str(line.weight),
-                                    "animal_type": line.animal_type, "sex": line.sex,
-                                    "type_requirement": line.type_requirement,
-                                    "weight_actual": reports[order.pk][line.pk]["weight_actual"],
-                                    "quantity_actual": reports[order.pk][line.pk]["quantity_actual"],
-                                    "age_min": line.age_min, "age_max": line.age_max,
-                                    "purity_min": str(line.purity_min) if line.purity_min is not None else "",
-                                    "purity_max": str(line.purity_max) if line.purity_max is not None else ""}
-                                   for line in order.lines.all()]} for order in active_orders],
-    }
+def _invoice_lots(saved):
+    lots = list(stock.available_lots())
+    for lot in lots:
+        lot.invoice_price, lot.invoice_unit = invoice_price_defaults(lot.product, saved.get(lot.pk, {}))
+    return lots
 
 
 @require_GET
 @access_required(write=True)
 def invoice_new(request):
-    context = invoice_context(request.GET.get("order"))
-    context["selected_lots"] = request.GET.get("lots", "").split(",")
-    return render(request, "inventory/invoice_new.html", context)
-
-
-@require_GET
-@access_required()
-def order_list(request):
-    result = [{"order": order, "report": orders.fulfillment(order)} for order in Order.objects.all().prefetch_related("lines__product")]
-    return render(request, "inventory/orders.html", {"orders": result})
-
-
-@require_GET
-@access_required(write=True)
-def order_new(request):
-    return render(request, "inventory/order_new.html", {
-        "products": list(Product.objects.values("code", "name", "category", "counted")),
-        "animal_types": [("", "Любой тип"), *ANIMAL_TYPE_CHOICES],
+    return render(request, "inventory/invoice_new.html", {
+        "available_lots": _invoice_lots({}),
+        "selected_lots": request.GET.get("lots", "").split(","),
     })
-
-
-@require_GET
-@access_required()
-def order_detail(request, pk):
-    order = get_object_or_404(Order, pk=pk)
-    return render(request, "inventory/order_detail.html", {"order": order, "report": orders.fulfillment(order)})
 
 
 @require_GET
@@ -281,8 +259,6 @@ def receipt_save_api(request, data, pk):
 @api
 def confirm_api(request, data, pk):
     require_inventory(request.user)
-    if data.get("numbers_verified") is not True:
-        raise ValidationError("Подтвердите, что вы проверили файл и все количественные данные.")
     doc = Document.objects.get(pk=pk)
     if doc.kind == "invoice":
         return document_result(invoices.confirm_invoice(request.user, pk, expected_revision=data.get("revision"),
@@ -292,7 +268,7 @@ def confirm_api(request, data, pk):
 
 @api
 def invoice_save_api(request, data):
-    return document_result(invoices.save_invoice(request.user, payload=data.get("payload"), order_id=data.get("order_id"),
+    return document_result(invoices.save_invoice(request.user, payload=data.get("payload"),
         document_id=data.get("document_id"), expected_revision=data.get("revision"), number=data.get("number", ""),
         upload=request.FILES.get("file"), reason=data.get("reason", ""), replace_confirmed=data.get("replace_confirmed") is True))
 
@@ -300,18 +276,6 @@ def invoice_save_api(request, data):
 @api
 def reverse_api(request, data, pk):
     return document_result(invoices.reverse_invoice(request.user, pk, reason=data.get("reason", ""), expected_revision=data.get("revision")))
-
-
-@api
-def order_create_api(request, data):
-    order = orders.create_order(request.user, data)
-    return {"id": order.pk, "url": reverse("inventory:order", args=[order.pk])}
-
-
-@api
-def order_close_api(request, data, pk):
-    order = orders.close_order(request.user, pk)
-    return {"url": reverse("inventory:order", args=[order.pk])}
 
 
 @api

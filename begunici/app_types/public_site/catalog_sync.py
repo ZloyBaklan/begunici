@@ -257,12 +257,13 @@ def sender_config():
 
 
 def capture_catalogue():
+    from begunici.app_types.inventory.catalog import DISCOUNTED_MEAT_CODE
     from begunici.app_types.inventory.models import Product, ProductPhoto
 
     with transaction.atomic():
         state, _ = CatalogSyncState.objects.select_for_update().get_or_create(name='sender')
         products = list(Product.objects.select_for_update().filter(category__in=('meat', 'offal'))
-                        .order_by('pk')[:MAX_PRODUCTS + 1])
+                        .exclude(code=DISCOUNTED_MEAT_CODE).order_by('pk')[:MAX_PRODUCTS + 1])
         if not 1 <= len(products) <= MAX_PRODUCTS:
             raise SyncError('An empty or oversized catalogue cannot be published')
         rows, photos = [], {}

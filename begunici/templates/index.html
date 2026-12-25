@@ -25,11 +25,6 @@
             </div>
             {# Inventory entry follows the user's financial or veterinary role. #}
             {% inventory_home_button %}
-            {% if user.username == "admin" or user.username == "finans" %}
-            <div class="col-md-6 home-one-c">
-                <a href="{% url 'one_c:index' %}" class="btn btn-outline-primary w-100 py-3">1С</a>
-            </div>
-            {% endif %}
         </div>
     </div>
     
@@ -88,10 +83,7 @@
         {% if user_permissions.can_view_plans %}
         <div class="plan-parameters-card" id="plan-parameters-card" data-plan-year="{% now 'Y' %}">
             <div class="plan-parameters-header">
-                <div>
-                    <h4>Плановые параметры</h4>
-                    <small id="plan-parameters-year">Фактически за {% now "Y" %} год</small>
-                </div>
+                <h4>Плановые параметры{% include "partials/help_tip.html" with label="Плановые параметры" text="Фактические показатели считаются с начала года по конец выбранного месяца. Для текущего месяца берутся данные по сегодня. Стрелка показывает изменение относительно предыдущего месяца" only %}</h4>
                 <div class="plan-parameters-actions">
                     <select id="plan-month-select" class="form-select form-select-sm" aria-label="Месяц плановых параметров" onchange="changePlanMonth()" style="display: none; width: auto;">
                         <option value="">За год</option>
@@ -352,8 +344,6 @@ function exportPlanParameters() {
 function applyPlanResponse(data) {
     planParameters = data.parameters || [];
     planParametersYear = data.year;
-    const yearLabel = document.getElementById('plan-parameters-year');
-    if (yearLabel) yearLabel.textContent = data.period_label;
     const previousLabel = document.getElementById('plan-previous-month');
     if (previousLabel) previousLabel.textContent = data.previous_period_label;
     const actualLabel = document.getElementById('plan-actual-period');

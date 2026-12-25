@@ -115,7 +115,7 @@
         <div class="col-lg-9 mobile-list-column">
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <h5 class="card-title mb-0">{% if is_gain %}Среднесуточный привес{% else %}Взвешивания{% endif %}</h5>
+                    <h5 class="card-title mb-0">{% if is_gain %}Среднесуточный привес{% else %}Взвешивания{% endif %}{% if is_gain %}{% include "partials/help_tip.html" with label="Среднесуточный привес" text="Разницу между двумя последними взвешиваниями в разные дни делим на число дней между ними. Фильтры по датам отбирают животных, а не другую пару взвешиваний" only %}{% endif %}</h5>
                     <div class="d-flex align-items-center flex-wrap gap-2">
                         <button type="button" class="btn btn-success btn-sm btn-export" id="weight-export">Экспорт</button>
                         <div class="text-muted">{% if is_gain %}Всего животных{% else %}Всего записей{% endif %}: <span id="total-count">0</span></div>

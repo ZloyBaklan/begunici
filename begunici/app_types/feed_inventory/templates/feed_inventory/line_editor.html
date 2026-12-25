@@ -5,5 +5,7 @@
 <td>{% if row.product.package %}<input type="number" class="form-control" name="packages_{{ row.product.pk }}" value="{{ row.packages|unlocalize }}" step="0.001" min="0" max="999999999.999" data-package-count aria-label="{{ row.product.name }}: упаковки" placeholder="0">{% else %}—{% endif %}</td>
 <td><div class="input-group feed-quantity-input"><span class="input-group-text">{{ row.product.get_unit_display }}</span><input type="number" class="form-control" name="amount_{{ row.product.pk }}" value="{{ row.amount|unlocalize }}" step="0.001" min="0" max="999999999.999" data-package-total aria-label="{{ row.product.name }}: количество" placeholder="0"></div></td></tr>{% endfor %}
 </tbody></table></div>
+{% if kind == 'delivery' or kind == 'return' %}
 <p class="text-muted small">При указании веса упаковки и числа упаковок итог рассчитывается автоматически. Для корма россыпью укажите только итоговую массу.</p>
+{% endif %}
 <script src="{% static 'feed_inventory/packages.js' %}?v=1" defer></script>

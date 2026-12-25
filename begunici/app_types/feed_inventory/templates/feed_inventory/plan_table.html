@@ -2,12 +2,12 @@
 <div class="feed-table-wrap feed-plan-scroll" tabindex="0" role="region" aria-label="Таблица кормового плана">
 <table class="table feed-plan-table">
     <thead><tr><th class="feed-group-col" scope="col">Тип / группа животных</th><th class="feed-heads-col" scope="col">Голов</th>{% for product in plan.products %}<th scope="col"{% if not product.has_norm %} data-feed-unused{% if not editing %} hidden{% endif %}{% endif %}>{{ product.name }}<span class="feed-unit-label">{{ product.unit }}</span></th>{% endfor %}</tr></thead>
-    <tbody>{% for row in plan.rows %}<tr class="{% if row.count %}feed-populated{% else %}feed-empty-group{% endif %}">
-        <th class="feed-group-col" scope="row">{{ row.label }}</th><td class="feed-heads-col"><span class="feed-head-count">{{ row.count }}</span></td>
+    <tbody>{% for row in plan.all_rows %}<tr data-season-row="{{ row.season }}" data-season-days="{{ row.days }}"{% if row.season != plan.season %} hidden{% endif %} class="{% if row.count %}feed-populated{% else %}feed-empty-group{% endif %}">
+        <th class="feed-group-col" scope="row">{% if row.season %}<small data-year-label hidden>{{ row.season_label }} · </small>{% endif %}{{ row.label }}</th><td class="feed-heads-col"><span class="feed-head-count">{{ row.count }}</span></td>
         {% for cell in row.cells %}<td class="feed-plan-value"{% if not cell.column_has_norm %} data-feed-unused{% if not editing %} hidden{% endif %}{% endif %}{% if not cell.has_norm %} data-feed-empty-norm{% endif %}>
             <span data-feed-metric="norm" class="feed-metric {% if cell.norm == '' %}feed-unset{% endif %}" {% if editing %}hidden{% endif %}>{{ cell.norm|feed_quantity }}</span>
-            {% if can_edit %}<input class="form-control form-control-sm feed-norm" name="norm_{{ cell.product_id }}_{{ row.group }}" value="{{ cell.norm }}" type="number" min="0" max="999999999.999" step="0.001" aria-label="Норма: {{ row.label }}, {{ cell.product_name }}" placeholder="Не задана" {% if not editing %}disabled hidden{% endif %}>{% endif %}
-            <span data-feed-metric="daily" class="feed-metric" hidden>{{ cell.daily|feed_quantity }}</span>
+            {% if can_edit %}<input class="form-control form-control-sm feed-norm" name="norm_{{ cell.product_id }}_{{ row.group }}" value="{{ cell.norm }}" type="number" min="0" max="999999999.999" step="0.001" aria-label="Норма: {{ row.season_label }} {{ row.label }}, {{ cell.product_name }}" placeholder="Не задана" {% if not editing %}disabled hidden{% endif %}>{% endif %}
+            <span data-feed-metric="daily" data-daily="{{ cell.daily }}" class="feed-metric" hidden>{{ cell.daily|feed_quantity }}</span>
             <span data-feed-metric="monthly" class="feed-metric" hidden>{{ cell.monthly|feed_quantity }}</span>
             <span data-feed-metric="yearly" class="feed-metric" hidden>{{ cell.yearly|feed_quantity }}</span>
         </td>{% endfor %}

@@ -15,7 +15,11 @@ from django.db.migrations.executor import MigrationExecutor
 # A reviewed extension of the original 128, never an app-wide exemption.
 INCOMING = ("one_c", "0007_incoming_exchange")
 LITTER_SIZE = ("veterinary", "0025_tag_imported_litter_size")
+SEASONAL_FEED = ("feed_inventory", "0008_seasonal_rations")
+DISCOUNTED_MEAT = ("inventory", "0007_discounted_meat")
 REVIEWED = {
+    DISCOUNTED_MEAT: ("0006_product_storefront", "32d16771b8dc797e5ce91b042f68e062d0f8a985fa4d789756ae4330650ae9da"),
+    SEASONAL_FEED: ("0007_attachment_source", "8e9711eb9ccfc1155b2dc41f4f5c301166b17b23a705a8ca1313f632f5a814c1"),
     INCOMING: ("0006_exportdocument_bshp_xml", "cd1667731ac7525ac9be4085350cf0e772b1417fb7d762c08a6568cd4a0e93ba"),
     LITTER_SIZE: ("0024_placemovement_separate_act_key", "76b06a78e31053195c525dddc60972bc701712a6d90cfed73669ca9c135a0ff1"),
 }
@@ -48,12 +52,22 @@ def protected_rows(cursor, plan):
                    "one_c_reference", "one_c_sourcebinding"]
     if LITTER_SIZE in plan:
         tables.append("veterinary_tag")
+    if DISCOUNTED_MEAT in plan:
+        tables.append("inventory_product")
+    if SEASONAL_FEED in plan:
+        tables += ["feed_inventory_" + name for name in (
+            "feedproduct", "feednorm", "feedorder", "feeddocument", "feedversion", "feedmovement",
+            "feedaudit", "barnfeeddocument", "barnfeedmovement", "barnfeedperiod",
+        )]
     result = {}
     for table in tables:
         row = "to_jsonb(t) - 'imported_litter_size'" if table == "veterinary_tag" else "to_jsonb(t)"
+        where = """WHERE t."group" !~ '^(summer|winter)_'""" if table == "feed_inventory_feednorm" else ""
+        if table == "inventory_product":
+            where = "WHERE t.code <> 'discounted-meat'"
         cursor.execute(f"""
             SELECT count(*), encode(sha256(string_agg(h, ''::bytea ORDER BY h)), 'hex')
-            FROM (SELECT sha256(convert_to(({row})::text,'UTF8')) h FROM public.{table} t) rows
+            FROM (SELECT sha256(convert_to(({row})::text,'UTF8')) h FROM public.{table} t {where}) rows
         """)
         result[table] = cursor.fetchone()
     return result
@@ -157,7 +171,9 @@ def execute(job):
                     checked_tag = (key == LITTER_SIZE and type(op) is migrations.AddConstraint
                                    and op.model_name_lower == "tag" and type(op.constraint) is models.CheckConstraint
                                    and op.constraint.name == "tag_imported_litter_size_positive")
-                    if not checked_tag and not safe_operation(op, state, app, created_models):
+                    checked_seed = (key in {SEASONAL_FEED, DISCOUNTED_MEAT} and key in reviewed
+                                    and type(op) is migrations.RunPython and op.code.__name__ == "seed")
+                    if not checked_tag and not checked_seed and not safe_operation(op, state, app, created_models):
                         return {"blocked": name + " " + type(op).__name__}
                     op.state_forwards(app, state)
                     if type(op) is migrations.CreateModel:
@@ -166,6 +182,10 @@ def execute(job):
             require(plan and plan == job["plan"])
             if reviewed:
                 before = protected_rows(cursor, reviewed)
+            if SEASONAL_FEED in reviewed:
+                cursor.execute("""SELECT count(*) FROM public.feed_inventory_feednorm
+                                  WHERE "group" ~ '^(summer|winter)_'""")
+                require(cursor.fetchone() == (0,))
             call_command("migrate", interactive=False, verbosity=0)
             check_history(cursor, job["after"])
             cursor.execute(job["new_sql"])
@@ -174,6 +194,17 @@ def execute(job):
             cursor.execute(job["verify"])
             if reviewed:
                 require(before == protected_rows(cursor, reviewed))
+            if DISCOUNTED_MEAT in reviewed:
+                cursor.execute("""SELECT count(*) FROM public.inventory_product
+                                  WHERE code='discounted-meat' AND name='Мясо (уценка)' AND category='meat'
+                                    AND NOT counted AND price_unit='kg' AND parts_per_animal IS NULL""")
+                require(cursor.fetchone() == (1,))
+            if SEASONAL_FEED in reviewed:
+                cursor.execute("""SELECT count(*) FROM public.feed_inventory_feedproduct p
+                                  WHERE p.plan_product_id IS NULL AND
+                                    (SELECT count(*) FROM public.feed_inventory_feednorm n
+                                     WHERE n.product_id=p.id AND n."group" ~ '^(summer|winter)_') <> 12""")
+                require(cursor.fetchone() == (0,))
     return {"plan": plan}
 
 

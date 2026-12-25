@@ -1,5 +1,5 @@
 {% extends 'vet_inventory/base.html' %}
-{% load vet_inventory_tags %}
+{% load vet_inventory_tags static %}
 {% block title %}Расход {{ entry.snapshot.tag }} · Бегуницы{% endblock %}
 {% block vet_container_classes %}container-fluid vet-stock vet-treatment-pages{% endblock %}
 {% block vet_navigation %}
@@ -25,7 +25,7 @@
 {% if requires_stock %}
 {% if not products %}<div class="alert alert-info"><p{% if not can_receive %} class="mb-0"{% endif %}>{% if can_receive %}Сначала добавьте номенклатуру{% else %}Номенклатура пуста. Добавить её могут vet, finans и admin{% endif %}</p>{% if can_receive %}<a class="btn btn-outline-primary" href="{% url 'inventory_catalog:vet-products' %}">Добавить номенклатуру</a>{% endif %}</div>{% else %}
 <div class="card mb-4">
-    <div class="card-header"><h5 class="card-title mb-0">Уточнить фактический расход</h5></div>
+    <div class="card-header"><h5 class="card-title mb-0">Уточнить фактический расход{% include "partials/help_tip.html" with label="Фактический расход" text="Укажите, сколько препарата использовали на самом деле. Если для расчёта вводите вес животного, он применяется только здесь и не добавляется в журнал взвешиваний" only %}</h5></div>
     <form method="post" class="card-body">{% csrf_token %}<input type="hidden" name="action" value="adjust"><input type="hidden" name="revision" value="{{ form.revision }}"><input type="hidden" name="physical_expense" value="yes">
         {% include 'vet_inventory/physical_editor.html' %}
         <div class="mb-3 mt-3"><label class="form-label" for="vet-expense-reason">Причина уточнения</label><textarea id="vet-expense-reason" class="form-control" name="reason" rows="3" maxlength="2000" required>{{ form.reason }}</textarea></div>
@@ -40,5 +40,9 @@
     </form>
 </details>
 {% endif %}{% endif %}
-<div class="card mb-4"><div class="card-header"><h5 class="card-title mb-0">Документы и корректировки</h5></div><div class="card-body">{% include 'vet_inventory/document_list.html' with standard_style=True %}</div></div>
+<div class="card mb-4"><div class="card-header"><h5 class="card-title mb-0">Документы и корректировки</h5></div><div class="card-body" id="treatment-documents">
+    {% include 'vet_inventory/document_list.html' with standard_style=True %}
+    <div data-inventory-pager="treatment-documents"></div>
+</div></div>
+<script src="{% static 'inventory/table-pager.js' %}" defer></script>
 {% endblock %}

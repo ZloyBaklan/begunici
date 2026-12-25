@@ -61,16 +61,36 @@
         const editButton = card.querySelector('[data-feed-edit]');
         const modeLabels = {norm: 'Норма на одну голову в сутки', daily: 'Расход на поголовье за сутки', monthly: 'Расход на поголовье за месяц', yearly: 'Расход на поголовье до конца года'};
         const exportLink = card.querySelector('[data-feed-export]');
-        const periodLabel = card.querySelector('[data-feed-period-label]');
+        let season = form.dataset.season;
+        const picker = form.querySelector('[data-season-picker]');
         const setMode = mode => {
+            if (mode !== 'norm') season = form.dataset.season;
+            if (picker) picker.hidden = mode !== 'norm';
+            form.querySelectorAll('[data-season-pick]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.seasonPick === season));
+            });
+            form.querySelectorAll('[data-season-row]').forEach(row => {
+                row.hidden = mode === 'yearly' ? Number(row.dataset.seasonDays) === 0 : row.dataset.seasonRow !== season;
+            });
+            form.querySelectorAll('[data-year-label]').forEach(label => { label.hidden = mode !== 'yearly'; });
             form.querySelectorAll('[data-feed-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.feedMode === mode)));
-            form.querySelectorAll('[data-feed-metric]').forEach(value => { value.hidden = value.dataset.feedMetric !== mode || form.dataset.editing === 'true' || Boolean(value.closest('[data-feed-empty-norm]')); });
+            form.querySelectorAll('[data-feed-metric]').forEach(value => {
+                const empty = mode === 'daily' ? value.dataset.daily === '0' : value.closest('[data-feed-empty-norm]');
+                value.hidden = value.dataset.feedMetric !== mode || form.dataset.editing === 'true' || Boolean(empty);
+            });
             form.querySelector('[data-feed-view-heading]').textContent = modeLabels[mode];
             exportLink.href = mode === 'yearly' ? exportLink.dataset.yearUrl : exportLink.dataset.monthUrl;
             exportLink.textContent = mode === 'yearly' ? 'Скачать Excel до конца года' : 'Скачать Excel за месяц';
-            periodLabel.textContent = mode === 'yearly' ? periodLabel.dataset.yearCaption : periodLabel.dataset.monthCaption;
         };
         form.querySelectorAll('[data-feed-mode]').forEach(button => button.addEventListener('click', () => setMode(button.dataset.feedMode)));
+        form.querySelectorAll('[data-season-pick]').forEach(button => button.addEventListener('click', () => {
+            season = button.dataset.seasonPick;
+            setMode('norm');
+        }));
+        form.addEventListener('invalid', event => {
+            const row = event.target.closest('[data-season-row]');
+            if (row) { season = row.dataset.seasonRow; setMode('norm'); }
+        }, true);
         const editing = enabled => {
             form.dataset.editing = String(enabled);
             form.querySelectorAll('.feed-norm').forEach(input => { input.disabled = !enabled; input.hidden = !enabled; });
@@ -81,7 +101,6 @@
                 form.querySelector('[data-feed-save]').hidden = !enabled;
                 form.querySelector('[data-feed-cancel]').hidden = !enabled;
             }
-            form.querySelector('[data-feed-norm-hint]').hidden = !enabled;
             setMode('norm');
         };
         editing(form.dataset.editing === 'true');

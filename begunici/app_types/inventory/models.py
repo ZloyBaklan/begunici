@@ -228,6 +228,11 @@ class Document(models.Model):
         return f"{self.get_kind_display()} № {self.act_number}"
 
     @property
+    def order_number(self):
+        # Older invoices used the linked order's primary key as its number.
+        return self.payload.get("order_number", str(self.order_id or ""))
+
+    @property
     def act_number(self):
         from begunici.app_types.animals.act_numbering import inventory_number
         return inventory_number(self) if self.kind in {"sp54", "sp55"} and self.pk else self.number or str(self.pk)

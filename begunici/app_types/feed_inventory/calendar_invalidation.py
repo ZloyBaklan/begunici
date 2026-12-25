@@ -7,7 +7,8 @@ from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from begunici.app_types.animals.livestock_movement_acts import normalize_date
-from begunici.app_types.veterinary.vet_models import PlaceMovement, StatusHistory
+from begunici.app_types.animals.models import AnimalGroupTransfer
+from begunici.app_types.veterinary.vet_models import PlaceMovement, StatusHistory, WeightRecord
 
 from .models import BarnFeedDocument, FeedAudit, FeedCalendarState
 
@@ -40,20 +41,28 @@ def norms_changed(sender, instance, using, raw=False, **kwargs):
         mark_dirty(normalize_date(instance.created_at) + timedelta(days=1), using)
 
 
+HERD_DATES = {PlaceMovement: "created_at", WeightRecord: "weight_date",
+              StatusHistory: "change_date", AnimalGroupTransfer: "transfer_date"}
+
+
+@receiver(pre_save, sender=AnimalGroupTransfer)
+@receiver(pre_save, sender=WeightRecord)
 @receiver(pre_save, sender=PlaceMovement)
 @receiver(pre_save, sender=StatusHistory)
 def remember_herd_date(sender, instance, using, raw=False, **kwargs):
     if not raw and instance.pk:
-        field = "created_at" if sender is PlaceMovement else "change_date"
+        field = HERD_DATES[sender]
         instance._feed_old_date = sender.objects.using(using).filter(pk=instance.pk).values_list(field, flat=True).first()
 
 
+@receiver([post_save, post_delete], sender=AnimalGroupTransfer)
+@receiver([post_save, post_delete], sender=WeightRecord)
 @receiver([post_save, post_delete], sender=PlaceMovement)
 @receiver([post_save, post_delete], sender=StatusHistory)
 def herd_changed(sender, instance, using, raw=False, **kwargs):
     if raw:
         return
-    new_date = instance.created_at if sender is PlaceMovement else instance.change_date
+    new_date = getattr(instance, HERD_DATES[sender])
     dates = [normalize_date(item) for item in (new_date, getattr(instance, "_feed_old_date", None)) if item]
     if dates:
         mark_dirty(min(dates) + timedelta(days=1 if sender is PlaceMovement else 0), using)

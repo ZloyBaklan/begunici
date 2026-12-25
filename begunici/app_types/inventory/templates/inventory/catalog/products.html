@@ -1,11 +1,11 @@
-{% extends 'inventory/catalog/base.html' %}{% load i18n %}
+{% extends 'inventory/catalog/base.html' %}{% load i18n service_paging %}
 {% block inventory_content %}
 <h1>Номенклатура мясной продукции</h1>
-<p class="text-muted">Общий справочник для склада, СП-55, заявок и товарных накладных. Масса учитывается в килограммах; для штучных позиций дополнительно ведётся количество.</p>
 {% if not product %}
-<div class="iv-table-wrap"><table class="table table-striped"><thead><tr><th>Название</th><th>Категория</th><th>Единицы</th><th>Штук с животного</th><th>Цена</th><th>Название на сайте</th><th>Файл фотографии</th><th>Действия</th></tr></thead><tbody>
+<div class="iv-table-wrap"><table class="table table-striped"><thead><tr><th>Название</th><th>Категория</th><th>Единицы</th><th>Штук с животного{% include "partials/help_tip.html" with label="Штук с животного" text="Это максимальное число таких частей от одного животного. Например, для сердца указывают 1, для почек 2" only %}</th><th>Цена</th><th>Название на сайте</th><th>Файл фотографии</th><th>Действия</th></tr></thead><tbody>
 {% for item in products %}<tr><td>{{ item.name }}</td><td>{{ item.get_category_display }}</td><td>{% if item.counted %}кг и шт.{% else %}кг{% endif %}</td><td>{{ item.parts_per_animal|default_if_none:'—' }}</td><td>{% if item.unit_price is not None %}{% language 'ru' %}{{ item.unit_price|floatformat:2 }}{% endlanguage %} ₽ / {{ item.get_price_unit_display }}{% else %}—{% endif %}</td><td>{{ item.storefront_name|default:'—' }}</td><td>{{ item.storefront_photo.filename|default:'—' }}</td><td>{% if can_edit %}<a class="btn btn-outline-primary btn-sm" href="{% url 'inventory_catalog:meat-product-edit' item.pk %}">Изменить</a>{% else %}-{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% endif %}
+</tbody></table></div>
+{% service_pager products %}{% endif %}
 {% if can_edit or product %}<h2>{% if product %}{% if can_edit %}Изменить: {% endif %}{{ product.name }}{% else %}Добавить продукцию{% endif %}</h2>
 {% if unit_locked %}<p class="alert alert-info">Позиция уже используется. Название и предел количества можно уточнить. Для другой единицы или категории создайте отдельную позицию; история документов сохранится.</p>{% endif %}
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.non_field_errors }}{{ form.revision }}<fieldset{% if not can_edit %} disabled{% endif %}>

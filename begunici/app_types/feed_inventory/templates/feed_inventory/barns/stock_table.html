@@ -1,6 +1,6 @@
 {% load feed_tags %}
-<div class="feed-table-wrap"><table class="table table-sm"><thead><tr><th>Тип корма</th><th>Учётный остаток</th><th>Норма / сутки</th><th>Расчётный остаток</th></tr></thead><tbody>
-{% for row in summary.rows %}<tr><td>{{ row.name }}</td><td><strong>{{ row.balance|feed_quantity }}</strong> {{ row.unit }}</td><td>{{ row.daily|feed_quantity }} {{ row.unit }}</td><td>{{ row.estimate|feed_quantity }} {{ row.unit }}</td></tr>{% endfor %}
+<div class="feed-table-wrap"><table id="bf-stock" class="table table-sm"><thead><tr><th>Тип корма</th><th>До расхода</th><th>Норма / сутки</th><th>После расхода</th></tr></thead><tbody>
+{% for row in summary.rows %}<tr><td>{{ row.name }}</td><td><strong>{{ row.opening|feed_quantity }}</strong> {{ row.unit }}</td><td>{{ row.daily|feed_quantity }} {{ row.unit }}</td><td{% if row.low_balance %} class="text-danger fw-bold"{% endif %}>{{ row.estimate|feed_quantity }} {{ row.unit }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="small text-muted">Оценка с {{ summary.estimate_from }} по поголовью и нормам за каждый завершённый день.</p>
+{% if not inline %}<div data-inventory-pager="bf-stock"></div>{% endif %}
 {% if summary.unclassified or summary.missing %}<p class="small text-warning">Без кормовой группы: {{ summary.unclassified }}. Незаполненных норм: {{ summary.missing }}.</p>{% endif %}

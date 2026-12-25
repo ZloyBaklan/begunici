@@ -2,7 +2,7 @@
 {% block vet_heading %}{% if can_receive %}Редактировать препарат{% else %}Карточка препарата{% endif %}{% endblock %}
 {% block vet_content %}
 <div class="row"><div class="col-12"><div class="card">
-<div class="card-header"><h5 class="card-title mb-0">Данные препарата</h5></div>
+<div class="card-header"><h5 class="card-title mb-0">Данные препарата{% include "partials/help_tip.html" with label="Смена единицы измерения" text="При смене единицы остатки и расход пересчитываются по указанному соотношению. Например, если в одном флаконе 100 мл, то 3 флакона станут 300 мл" only %}</h5></div>
 <div class="card-body">
 <form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ form.revision }}"><fieldset{% if not can_receive %} disabled{% endif %}>
 {% include 'vet_inventory/product_fields.html' %}

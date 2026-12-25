@@ -1,6 +1,6 @@
 .exchange { overflow-wrap: anywhere; }
 .exchange form, .exchange table { margin: 0; }
-.exchange .ex-between, .exchange .ex-summary, .exchange .ex-pagination {
+.exchange .ex-between, .exchange .ex-summary {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -30,7 +30,6 @@
 .exchange .table th { white-space: nowrap; position: sticky; top: 0; }
 .exchange .table td small { display: block; margin-top: .2rem; color: var(--secondary); }
 .exchange .table td.ex-no-results { text-align: center; padding: 1.5rem 0; }
-.exchange .ex-pagination { justify-content: center; margin-top: 1rem; }
 .exchange dialog {
     width: min(94vw, 32rem);
     max-height: calc(100dvh - 24px);
@@ -84,7 +83,7 @@ html[data-mode=dark] .exchange .btn-close { filter: invert(1); }
 }
 @media (max-width: 767.98px) {
     .exchange .ex-reports { grid-template-columns: minmax(0, 1fr); }
-    .exchange .ex-nav .btn, .exchange .ex-upload .btn { min-height: 44px; }
+    .exchange .ex-upload .btn { min-height: 44px; }
     .exchange .ex-filter { grid-template-columns: minmax(0, 1fr) auto; }
     .exchange .ex-filter label:has(select) { grid-column: 1 / -1; }
     .exchange .ex-filter :is(input,select,.btn) { min-height: 44px; }
@@ -97,12 +96,4 @@ html[data-mode=dark] .exchange .btn-close { filter: invert(1); }
     .exchange .ex-cards td[data-field] { display: grid; grid-template-columns: 6rem 1fr; }
     .exchange .ex-cards td[data-field]::before { content: attr(data-field); color: var(--secondary); font-size: .875rem; grid-row: 1 / span 4; }
     .exchange .ex-cards .btn { width: 100%; margin-top: .4rem; min-height: 44px; }
-}
-@media (max-width: 575.98px) {
-    .exchange .ex-nav { width: 100%; gap: .3rem !important; }
-    .exchange .ex-nav .btn { flex: 1 1 auto; padding-inline: .35rem; font-size: .83rem; }
-}
-@media (max-width: 359.98px) {
-    .exchange .ex-nav { flex-wrap: wrap; }
-    .exchange .ex-nav .btn { flex-basis: 100%; }
 }

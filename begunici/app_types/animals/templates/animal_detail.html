@@ -161,7 +161,7 @@
                                 <tr><th>Порода</th><td>{{ animal.get_breed_display }}</td></tr>
                                 <tr><th>Кровность по улучшающей породе (Дорпер)</th><td id="dorper-display">-</td></tr>
                                 <tr><th>Кровность по улучшаемой породе</th><td id="improving-breed-display">-</td></tr>
-                                <tr><th>Коэффициент инбридинга</th><td id="inbreeding-display">{{ inbreeding_display }}</td></tr>
+                                <tr><th>Коэффициент инбридинга{% include "partials/help_tip.html" with label="Коэффициент инбридинга" text="Показывает, насколько близки по родословной родители этого животного. Прочерк означает, что данных для расчёта не хватает, а не что родства нет" only %}</th><td id="inbreeding-display">{{ inbreeding_display }}</td></tr>
                                 <tr><th>Особые отметки</th><td id="reject-display">{{ animal.get_assignment_display }}</td></tr>
                                 <tr>
                                     <th>Мать</th>
@@ -187,7 +187,7 @@
                                     <td>{% if weaning_date_missing %}<strong>Отбивка не заполнена</strong>{% else %}{{ animal.date_otbivka|date:"d.m.Y"|default:"-" }}{% endif %}</td>
                                 </tr>
                                 <tr id="birth-type-row">
-                                    <th>Тип рождения</th>
+                                    <th>Тип рождения{% include "partials/help_tip.html" with label="Тип рождения" text="Это число ягнят в окоте, в котором родилось животное. Указать его вручную можно только при отсутствии связи с окотом" only %}</th>
                                     <td id="birth-type-display">{{ birth_type_display }}</td>
                                 </tr>
                                 <tr><th>Живой вес</th><td id="last-weight-display">-</td></tr>
@@ -309,8 +309,9 @@
                 </div>
 
                 <div class="card mb-4">
-                    <div class="card-header">
+                    <div class="card-header help-heading">
                         <h5 class="card-title mb-0">Кровность по улучшаемой породе</h5>
+                        {% include "partials/help_tip.html" with label="Кровность по улучшаемой породе" text="Здесь указывают долю исходной породы, например романовской. Значение вводится вручную и не пересчитывается при изменении доли дорпера" only %}
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
@@ -624,20 +625,6 @@
                 <div class="mb-3">
                     <label for="ewe-ram-target-status" class="form-label">Статус после преобразования:</label>
                     <select id="ewe-ram-target-status" class="form-select"></select>
-                </div>
-
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="checkbox" id="ewe-ram-confirm-convert">
-                    <label class="form-check-label" for="ewe-ram-confirm-convert">
-                        Подтверждаю преобразование животного
-                    </label>
-                </div>
-
-                <div class="form-check mb-2" id="ewe-ram-confirm-conflicts-row" style="display: none;">
-                    <input class="form-check-input" type="checkbox" id="ewe-ram-confirm-conflicts">
-                    <label class="form-check-label" for="ewe-ram-confirm-conflicts">
-                        Подтверждаю удаление несовместимых окотов/групп
-                    </label>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1013,6 +1000,6 @@
 {% include 'includes/archive_modal.html' %}
 
 <script src="{% static 'js/archive_act_modal.js' %}?v=status-groups1"></script>
-<script src="{% static 'js/animal_detail.js' %}?v=status-groups1"></script>
+<script src="{% static 'js/animal_detail.js' %}?v=conversion2"></script>
 <script src="{% static 'clinical/card.js' %}?v=status-groups1"></script>
 {% endblock %}

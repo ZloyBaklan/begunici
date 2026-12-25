@@ -2,7 +2,7 @@
 {% block exchange %}
 <section class="card">
     <div class="card-header">
-        <h5 class="card-title mb-0">Отчёты за месяц</h5>
+        <h5 class="card-title mb-0">Отчёты за месяц{% include "partials/help_tip.html" with label="Отчёты за месяц" text="Выберите вид отчёта, а затем месяц. Сервис соберёт данные складского учёта в файл Excel, не меняя остатки" only %}</h5>
     </div>
     <div class="card-body">
         <div class="choice-grid ex-reports">

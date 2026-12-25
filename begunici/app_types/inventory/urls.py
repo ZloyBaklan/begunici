@@ -15,9 +15,6 @@ urlpatterns = [
     path("documents/<int:pk>/versions/<int:number>/", views.version_download, name="download"),
     path("documents/<int:pk>/versions/<int:number>/print/", views.version_download, {"printable": True}, name="print-version"),
     path("invoices/new/", views.invoice_new, name="invoice-new"),
-    path("orders/", views.order_list, name="orders"),
-    path("orders/new/", views.order_new, name="order-new"),
-    path("orders/<int:pk>/", views.order_detail, name="order"),
     path("lots/<int:pk>/cut/", views.cut_page, name="cut"),
     path("api/receipts/prepare/", views.receipt_prepare_api, name="receipt-prepare"),
     path("api/receipts/<int:pk>/save/", views.receipt_save_api, name="receipt-save"),
@@ -26,7 +23,5 @@ urlpatterns = [
     path("api/documents/<int:pk>/return/", views.return_to_vet_api, name="return"),
     path("api/invoices/save/", views.invoice_save_api, name="invoice-save"),
     path("api/invoices/<int:pk>/reverse/", views.reverse_api, name="reverse"),
-    path("api/orders/create/", views.order_create_api, name="order-create"),
-    path("api/orders/<int:pk>/close/", views.order_close_api, name="order-close"),
     path("api/lots/<int:pk>/cut/", views.cut_api, name="cut-api"),
 ]

@@ -1,0 +1,6 @@
+{% if document.order_id or document.number and document.kind != 'writeoff' %}
+    {% if document.number and document.kind != 'writeoff' %}Номер поставщика: {{ document.number }}{% if document.order_id %} · {% endif %}{% endif %}
+    {% if document.order_id %}<a href="{% url order_route document.order_id %}">Заявка № {{ document.order_id }}</a>{% endif %} от {{ document.date|date:'d.m.Y' }}
+{% else %}
+    Дата: {{ document.date|date:'d.m.Y' }}
+{% endif %}

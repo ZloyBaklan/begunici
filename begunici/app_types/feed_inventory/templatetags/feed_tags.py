@@ -52,17 +52,6 @@ def feed_quantity(value):
         return str(value)
 
 
-def _feed_actual_status(actual, plan):
-    if actual is None:
-        return None
-    target = Decimal(plan)
-    if actual >= target:
-        return "met", "План выполнен"
-    if actual >= target * Decimal("0.85"):
-        return "near", "Ниже плана не более чем на 15%"
-    return "below", "Ниже плана более чем на 15%"
-
-
 @register.inclusion_tag("feed_inventory/plan_totals.html")
 def feed_plan_totals(plan, selected_month=None, calendar_day=None):
     from datetime import date
@@ -71,17 +60,24 @@ def feed_plan_totals(plan, selected_month=None, calendar_day=None):
     today = date.fromisoformat(plan["date"])
     calendar = calendar_panel(selected_month or today.replace(day=1), calendar_day, today)
     summary = calendar["summary"]
-    rows = []
-    for row in summary.rows if summary else ():
-        actual = Decimal(row["actual"]) if row["actual"] is not None else None
-        daily = Decimal(row["actual_daily"]) if row["actual_daily"] is not None else None
-        rows.append({**row, "actual_status": _feed_actual_status(actual, row["plan"]),
-                     "daily_status": _feed_actual_status(daily, row["plan_daily"])})
-    return {"calendar": calendar, "rows": rows}
+    return {"calendar": calendar, "rows": summary.rows if summary else []}
 
 
 def month_caption(month):
     return f"{MONTH_NAMES[month.month].capitalize()} {month.year}" if month else ""
+
+
+@register.inclusion_tag("feed_inventory/barns/month_picker.html")
+def barn_month_picker(month, inline=False):
+    from django.utils import timezone
+    from ..barns import month_date
+    from ..feed_calendar import MIN_MONTH
+
+    selected = month_date(month)
+    years = set(range(MIN_MONTH.year, timezone.localdate().year + 1))
+    years.add(selected.year)
+    return {"selected": selected, "years": sorted(years, reverse=True),
+            "months": MONTH_NAMES, "inline": inline}
 
 
 @register.inclusion_tag("feed_inventory/plan_history_norms.html")

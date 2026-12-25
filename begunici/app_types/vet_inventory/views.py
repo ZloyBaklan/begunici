@@ -15,8 +15,10 @@ from io import BytesIO
 from begunici.app_types.inventory.permissions import can_manage_inventory, require_inventory
 from begunici.app_types.veterinary.vet_models import VeterinaryCare, Veterinary
 from .permissions import (
-    access_required, can_edit_document, can_receive, can_treat, require_document_editor, require_receiving,
+    access_required, can_edit_document, can_receive, can_treat, require_document_editor,
 )
+from begunici.app_types.inventory.pagination import inventory_page
+from begunici.app_types.inventory.receipt_list import receipt_page
 from begunici.app_types.inventory.version_files import checked_content
 from . import services
 from .models import VetDocument, VetMovement, VetOrder, VetProduct, VetVersion, VetNorm, VetTreatment
@@ -34,8 +36,7 @@ def page(request, template, **context):
 
 
 def paginate_settings(request, queryset):
-    from django.core.paginator import Paginator
-    page_obj = Paginator(queryset, 10).get_page(request.GET.get("page"))
+    page_obj = inventory_page(request, queryset)
     query = request.GET.copy()
     query.pop("page", None)
     return {"page_obj": page_obj, "pagination_query": query.urlencode()}
@@ -172,27 +173,16 @@ def home(request):
     for row in stock:
         row["actual"] = actual.get(row["id"], Decimal(0))
         row["written_off"] = written_off.get(row["id"], Decimal(0))
-    return page(request, "home", stock=stock, stock_groups=services.group_stock_rows(stock), pending=VetTreatment.objects.filter(state="pending").count(),
-                documents=VetDocument.objects.select_related("created_by", "order")[:30])
+    return page(request, "home", stock=stock, stock_groups=inventory_page(request, services.group_stock_rows(stock)),
+                pending=VetTreatment.objects.filter(state="pending").count(),
+                documents=inventory_page(request, VetDocument.objects.select_related("order"), "documents_page"))
 
 
-@require_http_methods(["GET", "POST"])
 @access_required()
+@require_GET
 def orders(request):
-    products = list(VetProduct.objects.active())
-    if request.method == "POST":
-        require_receiving(request.user)
-        try:
-            order = services.create_order(request.user, request.POST.get("supplier"), request.POST.get("note"),
-                                          posted_lines(request, products), request.POST.get("token"))
-            return redirect("vet_inventory:order", pk=order.pk)
-        except (ValidationError, IntegrityError) as exc:
-            error(request, exc)
-    conversions = load_conversions()
-    entries = [{"order": order, "progress": services.order_progress(order, conversions=conversions)}
-               for order in VetOrder.objects.order_by("-pk")]
-    return page(request, "orders", orders=entries, rows=editor_rows(request, products),
-                form=request.POST, token=request.POST.get("token") or uuid.uuid4())
+    receipts = receipt_page(request, VetDocument.objects, "vet")
+    return page(request, "orders", receipts=receipts)
 
 
 @require_GET
@@ -200,40 +190,36 @@ def orders(request):
 def order_detail(request, pk):
     order = get_object_or_404(VetOrder, pk=pk)
     progress = services.order_progress(order, show_current=True)
-    receipt_rows = progress.get("original_rows", progress["rows"]) if progress["complete"] else progress["rows"]
-    can_add_receipt = VetProduct.objects.active().filter(pk__in=[line["product"] for line in receipt_rows]).exists()
     return page(request, "order", order=order, progress=progress,
-                documents=order.vetdocument_set.all(), can_add_receipt=can_add_receipt)
+                documents=inventory_page(request, order.vetdocument_set.all()))
+
+
+@access_required(write=True)
+@require_GET
+def legacy_receive(request, order_id):
+    return redirect("vet_inventory:order", pk=order_id)
 
 
 @require_http_methods(["GET", "POST"])
 @access_required(write=True)
-def document_new(request, kind, order_id=None):
-    if kind not in {"receipt", "consume", "writeoff"}:
+def document_new(request, kind):
+    if kind not in {"consume", "writeoff"}:
         raise Http404
     if request.method == "POST":
         require_document_editor(request.user, kind)
-    order = get_object_or_404(VetOrder, pk=order_id) if kind == "receipt" else None
-    order_rows = services.order_progress(order)["rows"] if order else []
-    products = VetProduct.objects.active()
-    if order:
-        products = products.filter(pk__in=[row["product"] for row in order_rows])
-    products = list(products)
-    initial = [{"product": row["product"], "amount": services.number(row["missing"]),
-                "packages": services.number(row["missing_packages"]), "package_size": row.get("package_size", ""),
-                "package_size_exact": row.get("package_size_exact", "")}
-               for row in order_rows if not row["covered"]]
+    products = list(VetProduct.objects.active())
+    initial = []
     if request.method == "POST":
         try:
             document = services.create_document(request.user, kind, request.POST.get("date"), request.POST.get("number"),
                 posted_lines(request, products), request.POST.get("note"), request.POST.get("token"),
-                order_id=order_id, upload=request.FILES.get("file"), reason=request.POST.get("reason"))
+                upload=request.FILES.get("file"), reason=request.POST.get("reason"))
             return redirect("vet_inventory:document", pk=document.pk)
         except (ValidationError, IntegrityError) as exc:
             error(request, exc)
-    return page(request, "document_form", kind=kind, order=order, form=request.POST,
+    return page(request, "document_form", kind=kind, form=request.POST,
                 can_edit_document=can_edit_document(request.user, kind),
-                **(physical_editor(request, products) if kind != "receipt" else {}),
+                **physical_editor(request, products),
                 reasons=services.WRITEOFF_REASONS, show_available=kind == "writeoff",
                 date=request.POST.get("date", timezone.localdate().isoformat()),
                 token=request.POST.get("token") or uuid.uuid4(), rows=editor_rows(request, products, initial, kind == "writeoff"))
@@ -242,7 +228,7 @@ def document_new(request, kind, order_id=None):
 @require_http_methods(["GET", "POST"])
 @access_required()
 def document_detail(request, pk):
-    document = get_object_or_404(VetDocument.objects.select_related("order", "created_by", "posted_by", "reversal_of"), pk=pk)
+    document = get_object_or_404(VetDocument.objects.select_related("order", "reversal_of"), pk=pk)
     version = document.versions.first()
     products = VetProduct.objects.active()
     if document.order_id:
@@ -255,13 +241,14 @@ def document_detail(request, pk):
         else:
             require_document_editor(request.user, document.kind)
         try:
+            if document.kind == "receipt" and action in {"edit", "confirm"}:
+                raise Http404
             if action == "confirm":
-                if request.POST.get("verified") != "yes":
-                    raise ValidationError("Подтвердите проверку номенклатуры и количеств.")
                 services.confirm_document(request.user, pk, request.POST.get("revision"))
             elif action == "edit":
+                upload = request.FILES.get("file")
                 services.edit_draft(request.user, pk, request.POST.get("revision"), posted_lines(request, products),
-                    request.POST.get("note"), request.FILES.get("file"), request.POST.get("replace") == "yes", request.POST.get("reason"))
+                    request.POST.get("note"), upload, replace_confirmed=bool(upload), reason=request.POST.get("reason"))
             elif action == "cancel":
                 services.cancel_draft(request.user, pk, request.POST.get("revision"))
             elif action == "reverse":
@@ -289,9 +276,8 @@ def document_detail(request, pk):
 @require_GET
 @access_required()
 def writeoffs(request):
-    from django.core.paginator import Paginator
     documents = VetDocument.objects.filter(kind="writeoff").select_related("created_by")
-    entries = Paginator(documents, 30).get_page(request.GET.get("page"))
+    entries = inventory_page(request, documents)
     return page(request, "writeoffs", documents=entries)
 
 

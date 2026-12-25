@@ -21,6 +21,7 @@ from openpyxl.utils import get_column_letter
 from begunici.app_types.animals.excel_act_layout import fit_code_captions, write_text_block
 
 from .models import Product
+from .pricing import PRICE_LABELS
 
 
 def text_cell(sheet, row, column, value):
@@ -70,7 +71,7 @@ def priced_total(amounts):
 
 
 def price_columns(item):
-    unit = Product.PriceUnit(item["price_unit"]).label if item.get("price_unit") else ""
+    unit = PRICE_LABELS.get(item.get("price_unit"), "")
     return unit, numeric(item.get("unit_price")), numeric(item.get("line_total"))
 
 
@@ -588,26 +589,31 @@ def invoice_workbook(document):
     for item in items:
         lot = lots[item["lot_id"]]
         rows.append([lot.animal.tag_number, item.get("name") or lot.product.name, item["quantity"],
-                     numeric(item["weight"]), item.get("order_line_id") or "", *price_columns(item)])
+                     numeric(item["weight"]), *price_columns(item)])
     sheet = table_sheet(workbook, "Товарная накладная", [
-        "Бирка", "Номенклатура", "Количество, шт.", "Масса, кг", "Строка заявки",
+        "Бирка", "Номенклатура", "Количество, шт.", "Масса, кг",
         "Ед. цены", "Цена, руб.", "Сумма, руб.",
     ], rows, header_row=5)
-    text_cell(sheet, 1, 1, f"Товарная накладная № {document.number or document.pk} от {document.date:%d.%m.%Y}")
-    text_cell(sheet, 2, 1, f"Получатель: {document.payload.get('customer', '')}")
-    text_cell(sheet, 3, 1, f"Заявка: {document.order_id or 'не связана'}")
-    text_cell(sheet, 4, 1, "Итого, руб.")
-    sheet.cell(4, 8, priced_total([row[7] for row in rows])).number_format = MONEY_FORMAT
-    for row in range(1, 5):
-        sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=7 if row == 4 else 8)
-        sheet.cell(row, 1).alignment = Alignment(wrap_text=True, vertical="center")
-        sheet.cell(row, 1).font = Font(bold=row in (1, 4), size=13 if row == 1 else 11)
-        sheet.row_dimensions[row].height = 36 if row == 2 else 22
-    for column, width in enumerate([16, 39, 14, 15, 15, 13, 18, 20], 1):
+    for column, width in enumerate([16, 44, 16, 15, 15, 21, 23], 1):
         sheet.column_dimensions[get_column_letter(column)].width = width
+    header = [
+        [(1, 7, f"Товарная накладная № {document.number or document.pk} от {document.date:%d.%m.%Y}")],
+        [(1, 7, f"ФИО получателя: {document.payload.get('customer', '')}")],
+        [(1, 4, f"Номер заявки: {document.order_number or '—'}"),
+         (5, 7, f"Телефон: {document.payload.get('customer_phone') or '—'}")],
+        [(1, 6, "Итого, руб.")],
+    ]
+    for row, fields in enumerate(header, 1):
+        for start, end, value in fields:
+            sheet.merge_cells(start_row=row, start_column=start, end_row=row, end_column=end)
+            cell = text_cell(sheet, row, start, value)
+            cell.alignment = Alignment(wrap_text=True, vertical="center")
+            cell.font = Font(bold=row in (1, 4), size=13 if row == 1 else 11)
+        _wrapped_row_height(sheet, row, fields)
+    sheet.cell(4, 7, priced_total([row[-1] for row in rows])).number_format = MONEY_FORMAT
     for row_index, row in enumerate(rows, 6):
         _wrapped_row_height(sheet, row_index, [(2, 2, row[1])])
-        for column in (7, 8):
+        for column in (6, 7):
             sheet.cell(row_index, column).number_format = MONEY_FORMAT
     _print_settings(sheet, sheet.dimensions)
     return workbook

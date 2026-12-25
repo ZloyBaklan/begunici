@@ -1,17 +1,11 @@
-{% extends 'base.html' %}{% load static inventory_tags %}
+{% extends 'base.html' %}{% load static vet_inventory_tags %}
 {% block title %}Ветпрепараты · Бегуницы{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'inventory/inventory.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'inventory/inventory.css' %}?v=13">
 <link rel="stylesheet" href="{% static 'vet_inventory/vet.css' %}?v=20261123-product-picker">
 <div class="{% block vet_container_classes %}inventory container mt-4 vet-stock{% endblock %}">
     {% block vet_navigation %}
-    {% warehouse_navigation 'vet' %}
-    <div class="card mb-4 iv-card-vet"><div class="card-header">Складской учёт · Ветпрепараты</div><nav class="card-body vet-actions" aria-label="Разделы склада">
-        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:home' %}">Остатки</a>
-        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:treatments' %}">Расход по обработкам</a>
-        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:orders' %}">Заявки и поступления</a>
-        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:writeoffs' %}">Списания по актам</a>
-    </nav></div>
+    {% vet_stock_card %}
     {% endblock %}
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>{% endfor %}
     {% block vet_content_wrapper %}<div class="card iv-content-card">{% block vet_content %}{% endblock %}</div>{% endblock %}

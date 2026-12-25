@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from . import barn_forecast, barns
+from . import barns
 from .barn_reconciled import reconciled_quantities
 from .packaging import group_map
 from .plan import number
@@ -23,28 +23,29 @@ ANIMAL_TYPE_LABELS = {
 
 def _week_figures(barn, monday, sunday, today, mapping, capture_plan):
     as_of = min(sunday, today)
-    estimated = {}
-    result = barns.summary(barn, as_of, capture_plan=capture_plan and as_of == today, include_day=True, used_by_day=estimated)
-    animal_types, planned, daily = barn_forecast.period_rations(
-        barn, monday, as_of, [row["id"] for row in result["rows"]],
-    )
+    result = barns.summary(barn, as_of, capture_plan=capture_plan and as_of == today,
+                           include_day=True, week_start=monday)
+    coverage = result.pop("coverage")
+    animal_types = result.pop("types")
     used, confirmed_days = reconciled_quantities(barn, monday, as_of, mapping)
     remaining = defaultdict(Decimal)
-    for day, amounts in estimated.items():
-        if monday <= day <= as_of and day not in confirmed_days:
-            for pk, amount in amounts.items():
-                used[pk] += amount
-    has_actual = barn_forecast._first_delivery(barn, as_of) is not None
+    has_actual = coverage[as_of]["tracked"]
     confirmed = barns.last_reconciliation(barn, as_of)
     if confirmed:
         for line in confirmed.payload["lines"]:
             remaining[mapping[line["product"]]] += Decimal(line["closing"])
     for row in result["rows"]:
         pk = row["id"]
-        row.update(weekly_norm=number(planned[pk]),
+        planned = shortage = Decimal(0)
+        for day, data in coverage.items():
+            line = data["rows"][pk]
+            planned += line["plan"]
+            shortage += line["shortage"] or 0
+            if day not in confirmed_days:
+                used[pk] += line["used"] or 0
+        row.update(weekly_norm=number(planned), weekly_shortage=number(shortage) if has_actual else None,
                    weekly_actual_use=number(used[pk]) if has_actual or confirmed_days else None,
-                   daily_norm=number(daily[pk]),
-                   low_balance=Decimal(row["estimate"]) < daily[pk],
+                   daily_norm=row["daily"],
                    actual_balance=number(remaining[pk]) if pk in remaining else None)
     composition = [{"name": name, "short_name": short_name, "count": animal_types[kind]}
                    for kind, (name, short_name) in ANIMAL_TYPE_LABELS.items() if animal_types[kind]]

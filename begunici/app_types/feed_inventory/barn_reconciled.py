@@ -40,11 +40,16 @@ def reconciled_quantities(barn, start, end, mapping, *, recorded_through=None, a
     return totals, confirmed_days
 
 
-def reconciled_daily(barn, start, end, mapping, *, active_from=None):
-    daily = {}
-    for days, length, lines in _reconciliations(barn, start, end, recorded_through=end, active_from=active_from):
-        quantities = defaultdict(Decimal)
-        for line in lines:
-            quantities[mapping[line["product"]]] += Decimal(line["amount"]) / length
-        daily.update({day: quantities for day in days})
-    return daily
+def booked_consumption(barn, start, end, mapping):
+    """For complete calendar months, book each measured amount once at close."""
+    confirmed = {}
+    documents = BarnFeedDocument.objects.filter(
+        barn=barn, kind__in=("week", "close"), reversal__isnull=True, date__range=(start, end),
+    )
+    for doc in documents:
+        first = date.fromisoformat(doc.payload["start"]) if doc.kind == "week" else doc.date.replace(day=1)
+        for day in dates(max(first, start), doc.date):
+            confirmed.setdefault(day, defaultdict(Decimal))
+        for line in doc.payload["lines"]:
+            confirmed[doc.date][mapping[line["product"]]] += Decimal(line["amount"])
+    return confirmed

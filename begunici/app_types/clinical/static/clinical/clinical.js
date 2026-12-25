@@ -257,9 +257,6 @@
       const data = Object.fromEntries(new FormData(form));
       if (kind === 'care') data.episodes = [...form.querySelectorAll('[data-episode-id]')].map(element => ({id: element.dataset.episodeId, revision: element.dataset.revision}));
       if (kind === 'care' || kind === 'close') data.lines = getLines(form);
-      data.confirm_status = !!form.elements.confirm_status?.checked;
-      data.confirm_expense = !!form.elements.confirm_expense?.checked;
-      data.confirm_group_move = !!form.elements.confirm_group_move?.checked;
       if (kind === 'close') {
         data.archive = Object.fromEntries(Object.entries(data).filter(([key]) => key.startsWith('archive_') || key === 'carcass_weight'));
         const forSale = form.elements.is_for_sale;
@@ -268,11 +265,22 @@
       const button = form.querySelector('button[type=submit]');
       form.dataset.saving = '1'; if (button) button.disabled = true; error.hidden = true; if (finishError) finishError.hidden = true;
       try {
-        const response = await fetch(form.dataset.url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}, body: JSON.stringify(data)});
-        let result;
-        try {result = await response.json();}
-        catch (_) {throw new Error('Не удалось получить ответ сервера. Обновите страницу и повторите попытку.');}
-        if (!response.ok) throw new Error(errorText(result.error || result));
+        const send = async () => {
+          const response = await fetch(form.dataset.url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}, body: JSON.stringify(data)});
+          let result;
+          try {result = await response.json();}
+          catch (_) {throw new Error('Не удалось получить ответ сервера. Обновите страницу и повторите попытку.');}
+          if (kind === 'intake' && !data.confirm_group_move && result.error?.requires_confirmation && result.error.place_id) {
+            if (window.confirm(`${result.error.place_id}\nПереместить животное?`)) {
+              data.confirm_group_move = true;
+              return send();
+            }
+            throw new Error('Перемещение отменено.');
+          }
+          if (!response.ok) throw new Error(errorText(result.error || result));
+          return result;
+        };
+        const result = await send();
         dirtyForms.delete(form);
         if (kind === 'care') {
           data.episodes.forEach(episode => selectedIds.delete(String(episode.id)));

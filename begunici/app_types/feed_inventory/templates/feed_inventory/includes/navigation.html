@@ -1,0 +1,12 @@
+<div class="card mb-4 iv-card-feeds">
+    {% include 'inventory/includes/section_header.html' with title='Корма и сено' %}
+    <nav class="card-body iv-nav" aria-label="Корма и сено">
+        {% if inventory_allowed %}
+        <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:home' %}">Остатки и расход</a>
+        {% endif %}
+        {% if inventory_allowed or barn_history_available %}
+        <a class="btn {% if movement_tab %}btn-secondary{% else %}btn-outline-secondary{% endif %}" href="{% if inventory_allowed %}{% url 'feed_inventory:orders' %}{% else %}{% url 'feed_inventory:barn-history' %}{% endif %}"{% if movement_tab %} aria-current="true"{% endif %}>Приход/Списание</a>
+        {% endif %}
+        <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:barns' %}">Корма по овчарням</a>
+    </nav>
+</div>

@@ -242,9 +242,7 @@ def command(request, action, pk=None):
             services.update_intake(request.user, pk, data.get("revision"), data.get("diagnosis"), data.get("admitted_on"), data.get("place"), data.get("confirm_group_move") is True)
             url = episode_url(pk, data.get("return_url"))
         elif action == "close":
-            if data.get("confirm_expense") is not True:
-                raise ValidationError("Подтвердите проверку фактического расхода препаратов.")
-            services.close_episode(request.user, pk, data.get("revision"), data.get("outcome"), data.get("closed_on"), data.get("lines", []), data.get("reason"), data.get("status_id"), data.get("confirm_status") is True, data.get("archive"))
+            services.close_episode(request.user, pk, data.get("revision"), data.get("outcome"), data.get("closed_on"), data.get("lines", []), data.get("reason"), data.get("status_id"), archive=data.get("archive"))
             url = episode_url(pk, data.get("return_url"))
         elif action == "reconcile":
             services.reconcile(request.user, pk)

@@ -22,7 +22,7 @@
             table.append(columns);
         }
         const groups = element('tr');
-        for (const [title, colSpan, rowSpan] of [['Корм', 1, 2], ['Расход', 2, 1], ['Остаток на овчарне', 1, 2]]) {
+        for (const [title, colSpan, rowSpan] of [['Корм', 1, 2], ['За неделю', 2, 1], ['Остаток на овчарне', 1, 2]]) {
             const header = element('th', title);
             header.scope = colSpan === 2 ? 'colgroup' : 'col';
             header.colSpan = colSpan;
@@ -30,7 +30,7 @@
             groups.append(header);
         }
         const details = element('tr');
-        for (const title of ['Норма', 'Факт']) {
+        for (const title of ['Норма', 'Не хватило']) {
             const header = element('th', title);
             header.scope = 'col';
             details.append(header);
@@ -65,41 +65,20 @@
             const flow=element('div', undefined, 'bf-map-flow');
             flow.append(element('span',`Прибыло ${item.weekly.arrived}`),element('span',`Переведено ${item.weekly.transferred}`),element('span',`Убыло ${item.weekly.left}`));
             area.append(flow);
-            area.append(element('small', `Расход с понедельника, ${shortDate(data.week.start)}, по ${shortDate(data.week.as_of)} включительно. Остаток общий.`, 'bf-fact-date'));
             const {table, body} = makeFeedTable();
             for (const row of item.rows) {
-                if (![row.weekly_norm, row.weekly_actual_use, row.balance, row.actual_balance].some(value => Number(value) > 0)) continue;
+                if (![row.weekly_norm, row.weekly_shortage, row.balance, row.actual_balance].some(value => Number(value) > 0)) continue;
                 const tr = element('tr');
-                const actual = element('td', valueWithUnit(row.weekly_actual_use, row.unit));
-                if (row.weekly_actual_use !== null) {
-                    const value = Number(row.weekly_actual_use);
-                    const norm = Number(row.weekly_norm);
-                    const difference = value - norm;
-                    actual.classList.add(value >= norm ? 'bf-use-good' : value >= norm * 0.85 ? 'bf-use-warning' : 'bf-use-danger');
-                    actual.title = `Норма за тот же период: ${valueWithUnit(row.weekly_norm, row.unit)}`;
-                    const arrow = element('span', difference > 0 ? '↑' : difference < 0 ? '↓' : '→', 'bf-use-arrow');
-                    arrow.setAttribute('aria-label', difference > 0 ? 'выше нормы' : difference < 0 ? 'ниже нормы' : 'по норме');
-                    actual.append(arrow);
+                const shortage = element('td', valueWithUnit(row.weekly_shortage, row.unit));
+                if (row.weekly_shortage !== null && Number(row.weekly_norm) > 0) {
+                    shortage.classList.add(Number(row.weekly_shortage) > 0 ? 'bf-use-danger' : 'bf-use-good');
                 }
-                const stock = element('td');
-                if (item.actual_balance_date === data.week.end && row.actual_balance !== null) {
-                    stock.textContent = valueWithUnit(row.actual_balance, row.unit);
-                } else {
-                    stock.textContent = `≈ ${valueWithUnit(row.estimate, row.unit)}`;
-                }
-                if (row.low_balance) {
-                    const warning = element('strong', '!', 'bf-stock-alert');
-                    warning.title = `Остаток ниже нормы на день: ${valueWithUnit(row.daily_norm, row.unit)}`;
-                    warning.setAttribute('aria-label', warning.title);
-                    stock.append(warning);
-                }
+                const stock = element('td', valueWithUnit(row.estimate, row.unit));
+                if (row.low_balance) stock.classList.add('bf-use-danger', 'fw-bold');
                 if (row.actual_balance !== null) {
-                    const measured = item.actual_balance_date === data.week.end ?
-                        `Факт ${shortDate(item.actual_balance_date)}` :
-                        `Факт ${shortDate(item.actual_balance_date)}: ${valueWithUnit(row.actual_balance, row.unit)}`;
-                    stock.append(element('small', measured));
+                    stock.append(element('small', `Сверка ${shortDate(item.actual_balance_date)}: ${valueWithUnit(row.actual_balance, row.unit)}`));
                 }
-                tr.append(element('td', row.name), element('td', valueWithUnit(row.weekly_norm, row.unit)), actual, stock);
+                tr.append(element('td', row.name), element('td', valueWithUnit(row.weekly_norm, row.unit)), shortage, stock);
                 body.append(tr);
             }
             area.append(table);card.append(area);
@@ -113,6 +92,7 @@
             const latest = await response.json();
             if (version !== refreshVersion) return;
             data = latest;
+            document.dispatchEvent(new CustomEvent('barn-deliveries-loaded', {detail: latest.last_deliveries}));
             range.textContent = `с ${fullDate(latest.week.start)} по ${fullDate(latest.week.end)}`;
             period.hidden = false;
             config.replaceChildren();

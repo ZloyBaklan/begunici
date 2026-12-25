@@ -1,0 +1,14 @@
+<label class="mb-0">Год
+    <select class="form-select" name="{% if inline %}feed_year{% else %}year{% endif %}">
+        {% for year in years %}
+        <option value="{{ year|stringformat:'04d' }}"{% if year == selected.year %} selected{% endif %}>{{ year|stringformat:'04d' }}</option>
+        {% endfor %}
+    </select>
+</label>
+<label class="mb-0">Месяц
+    <select class="form-select" name="{% if inline %}feed_month{% else %}month{% endif %}">
+        {% for number, name in months.items %}
+        <option value="{{ number|stringformat:'02d' }}"{% if number == selected.month %} selected{% endif %}>{{ name|capfirst }}</option>
+        {% endfor %}
+    </select>
+</label>

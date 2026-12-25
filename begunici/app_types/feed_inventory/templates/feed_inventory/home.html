@@ -1,27 +1,30 @@
 {% extends 'feed_inventory/base.html' %}
-{% load feed_tags %}
+{% load feed_tags service_paging %}
 {% block feed_content %}
 <div class="iv-title-row">
     <h1>Корма и сено</h1>
     {% if can_finance %}
     <div class="feed-actions">
-        <a class="btn btn-primary" href="{% url 'feed_inventory:orders' %}#new-order">Оформить приход</a>
+        <a class="btn btn-outline-secondary" href="{% url 'feed_inventory:consume' %}">Оформить расход кормов</a>
         <a class="btn btn-outline-danger" href="{% url 'feed_inventory:writeoff-new' %}">Списать по акту</a>
     </div>
     {% endif %}
 </div>
-<p class="text-muted">Центральный склад. Приходная накладная пополняет запас, поставка переносит корм на овчарню.</p>
 {% if deficits %}
 <div class="alert alert-danger">
     <p class="mb-1">На центральном складе есть отрицательные остатки.</p>
-    <ul class="mb-0">
+    <ul class="list-unstyled mb-0">
         {% for row in deficits %}
-        <li>{{ row.product.name }}{% if row.available < 0 %} · {{ row.available|feed_quantity }} {{ row.product.get_unit_display }}{% endif %}{% if row.available_packages < 0 %} · {{ row.available_packages|feed_quantity }} уп.{% endif %}</li>
+        <li>
+            {{ row.product.name }}
+            {% if row.available < 0 %}<span class="ms-2 text-nowrap">{{ row.available|feed_quantity }} {{ row.product.get_unit_display }}</span>{% endif %}
+            {% if row.available_packages < 0 %}<span class="ms-2 text-nowrap">{{ row.available_packages|feed_quantity }} уп.</span>{% endif %}
+        </li>
         {% endfor %}
     </ul>
 </div>
 {% endif %}
-<div class="feed-table-wrap"><table class="table table-striped table-hover feed-stock-table"><thead><tr><th>Тип корма</th><th>Кг / упаковку</th><th>Остаток</th><th>Упаковки, шт.</th><th>Норма / сутки</th><th>Поставлено сегодня</th><th>По актам сегодня</th><th>Запас, дней</th></tr></thead><tbody>
+<div class="feed-table-wrap"><table class="table table-striped table-hover feed-stock-table"><thead><tr><th>Тип корма</th><th>Кг / упаковку</th><th>Остаток</th><th>Упаковки, шт.</th><th>Норма / сутки</th><th>Поставлено сегодня</th><th>По актам сегодня</th><th>Запас, дней{% include "partials/help_tip.html" with label="Запас корма" text="Это оценка, на сколько дней хватит остатка при текущем поголовье. Расчёт зависит от суточной нормы для каждого вида корма" only %}</th></tr></thead><tbody>
 {% for row in stock %}
 <tr{% if row.deficit %} class="table-danger"{% elif row.shortage %} class="table-warning"{% endif %}>
     <td><strong>{{ row.name }}</strong><small>{{ row.package|default:'Без упаковок' }}</small></td>
@@ -35,9 +38,5 @@
 </tr>
 {% endfor %}
 </tbody></table></div>
-<p class="text-muted small">Оценка запаса учитывает текущее поголовье и заполненные нормы. {% if plan.unclassified %}Без кормовой категории: {{ plan.unclassified }} животных.{% endif %} {% if plan.missing %}Есть незаполненные нормы — проверьте кормовой план.{% endif %} Килограммы и упаковки учитываются отдельно по фактическим количествам.</p>
-<details class="mt-4">
-    <summary class="fw-semibold">Последние документы</summary>
-    <div class="mt-2">{% include 'feed_inventory/document_list.html' %}</div>
-</details>
+{% service_pager stock %}
 {% endblock %}

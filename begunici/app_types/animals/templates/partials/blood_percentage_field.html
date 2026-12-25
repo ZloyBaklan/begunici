@@ -1,5 +1,5 @@
 {% with field_id=field|default:"dorper_percentage" %}
-<label for="{{ field_id }}" class="form-label">{{ label|default:"Кровность по улучшающей породе (Дорпер)" }}:</label>
+<label for="{{ field_id }}" class="form-label">{{ label|default:"Кровность по улучшающей породе (Дорпер)" }}:</label>{% if not field %}{% include "partials/help_tip.html" with label="Доля дорпера" text="Если оставить поле пустым, доля дорпера рассчитается по родителям. Введённое вручную значение заменит расчёт для этого животного" only %}{% endif %}
 <div class="blood-percentage-input">
     <input type="number" id="{{ field_id }}"{% if not omit_name %} name="{{ field_id }}"{% endif %}
            class="form-control" min="0" max="100" step="{{ step|default:'0.01' }}"

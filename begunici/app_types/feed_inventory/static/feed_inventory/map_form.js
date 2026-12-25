@@ -8,6 +8,8 @@
     const find = selector => dialog.querySelector(selector);
     const form = find('[data-barn-feed-form]');
     const deliveries = find('[data-delivery-groups]');
+    const deliveryHistory = find('[data-last-deliveries]');
+    let lastDeliveries;
     const manual = find('[data-feed-manual]');
     const closing = find('[data-barn-feed-closing]');
     const closeRows = find('[data-barn-close-rows]');
@@ -87,6 +89,52 @@
         addFeedRow(rows, false);
     }
 
+    function renderLastDeliveries() {
+        if (!lastDeliveries) return;
+        const body = deliveryHistory.querySelector('tbody');
+        body.replaceChildren();
+        const selected = [...deliveries.querySelectorAll('[data-delivery-barn]')].map(field => field.value).filter(Boolean);
+        for (const barn of selected.length ? selected : Object.keys(lastDeliveries)) {
+            const delivery = lastDeliveries[barn];
+            if (!delivery) {
+                const row = body.insertRow();
+                row.insertCell().textContent = barn;
+                const empty = row.insertCell();
+                empty.colSpan = 3;
+                empty.textContent = 'Нет поставок';
+                continue;
+            }
+            delivery.lines.forEach((line, index) => {
+                const row = body.insertRow();
+                if (!index) {
+                    const number = row.insertCell();
+                    number.rowSpan = delivery.lines.length;
+                    number.textContent = barn;
+                    const date = document.createElement('small');
+                    date.className = 'd-block d-sm-none';
+                    date.textContent = localDate(delivery.date);
+                    number.append(date);
+                    const day = row.insertCell();
+                    day.className = 'd-none d-sm-table-cell';
+                    day.rowSpan = delivery.lines.length;
+                    day.textContent = date.textContent;
+                }
+                const feed = row.insertCell();
+                feed.className = 'bf-last-feed';
+                feed.textContent = line.name;
+                const amount = row.insertCell();
+                amount.className = 'text-end text-nowrap';
+                amount.textContent = `${qty(line.amount)} ${line.unit}`;
+            });
+        }
+        deliveryHistory.hidden = operation() !== 'delivery' || !body.rows.length;
+    }
+
+    document.addEventListener('barn-deliveries-loaded', event => {
+        lastDeliveries = event.detail || {};
+        renderLastDeliveries();
+    });
+
     function updateDestinations() {
         const selects = [...deliveries.querySelectorAll('[data-delivery-barn]')];
         const selected = selects.map(select => select.value).filter(Boolean);
@@ -99,6 +147,7 @@
             button.disabled = selects.length === 1;
         });
         find('[data-add-delivery]').disabled = selects.length === 4;
+        renderLastDeliveries();
     }
 
     function addDelivery(focus = true) {
@@ -185,7 +234,6 @@
         const periodField = form.elements[weekly ? 'week' : 'month'];
         closingReady = false;
         submit.disabled = true;
-        form.elements.verified.checked = false;
         closeRows.replaceChildren();
         closeHerd.hidden = true;
         monthlyComparison.hidden = true;
@@ -228,12 +276,14 @@
             week: 'Расход кормов за неделю', close: 'Фактический расход за месяц'};
         const buttons = {delivery: 'Провести поставку', writeoff: 'Провести списание',
             week: 'Подтвердить расход за неделю', close: 'Подтвердить расход за месяц'};
-        const hints = {delivery: 'Укажите корма и количество отдельно для каждой овчарни.',
+        const hints = {
             writeoff: 'Укажите дополнительное списание и приложите акт.',
             week: 'Расчёт по кормовым нормам за завершённую неделю. На границе месяцев неделя делится по датам месяца.',
             close: 'Расход рассчитывается по поголовью на каждый день. Поставка участвует в расчёте со дня поступления.'};
         find('#barn-feed-title').textContent = titles[kind];
-        find('[data-barn-feed-hint]').textContent = hints[kind];
+        find('[data-barn-feed-hint]').textContent = hints[kind] || '';
+        find('[data-barn-feed-hint]').hidden = delivery;
+        renderLastDeliveries();
         showFieldset(find('[data-writeoff-options]'), writeoff || weekly);
         showField('[data-barn-feed-date]', form.elements.date, !reconcile);
         showField('[data-barn-feed-month]', form.elements.month, kind === 'close');
@@ -242,7 +292,6 @@
         showFieldset(find('[data-feed-deliveries]'), delivery);
         showFieldset(manual, writeoff);
         showFieldset(closing, reconcile);
-        find('[data-feed-packaging-hint]').hidden = reconcile;
         showField('[data-barn-feed-file]', form.elements.file, writeoff);
         form.elements.file.required = writeoff;
         find('[data-barn-feed-note-label]').textContent = writeoff ? 'Причина списания' : 'Комментарий (необязательно)';
@@ -250,11 +299,8 @@
         find('[data-barn-close-help]').textContent = weekly ?
             'Проверьте остаток по каждой позиции, включая число упаковок. Акт не требуется.' :
             'Подтверждённые недели уже учтены в расходе месяца. Фактический остаток вводится по пересчёту. Акт не требуется.';
-        find('[data-barn-feed-verified]').textContent = reconcile ?
-            'Фактические остатки проверены, подтверждаю расход' : 'Количества проверены, подтверждаю операцию';
         submit.textContent = buttons[kind];
         submit.disabled = reconcile;
-        form.elements.verified.checked = false;
         error.hidden = true;
         loadClosing();
     }
@@ -280,7 +326,6 @@
             remaining.value = row.dataset.estimate;
             remaining.dispatchEvent(new Event('input'));
         }
-        form.elements.verified.checked = false;
     });
 
     form.addEventListener('submit', async event => {

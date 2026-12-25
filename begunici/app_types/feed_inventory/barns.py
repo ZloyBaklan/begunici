@@ -15,7 +15,7 @@ from begunici.app_types.inventory.documents import read_upload
 from begunici.app_types.inventory.permissions import require_inventory
 from begunici.app_types.inventory.validation import amount
 from begunici.app_types.veterinary.vet_models import Place
-from .models import BarnFeedDocument, BarnFeedMovement, BarnFeedPeriod, FeedDocument, FeedProduct, FeedSettings
+from .models import BarnFeedDocument, BarnFeedMovement, BarnFeedPeriod, FeedCalendarMonth, FeedDocument, FeedProduct, FeedSettings
 from . import services
 from .plan import build_plan, number
 from .packaging import group_map
@@ -385,8 +385,8 @@ def weekly_movements(barn, today=None):
     return calculate(barn, today)
 
 
-def summary(barn, today=None, *, capture_plan=False, include_day=False, used_by_day=None):
-    from .barn_forecast import live_balance_estimate
+def summary(barn, today=None, *, capture_plan=False, include_day=False, week_start=None):
+    from .barn_forecast import daily_stock, live_balance_estimate
 
     today = today or timezone.localdate()
     if capture_plan:
@@ -394,19 +394,34 @@ def summary(barn, today=None, *, capture_plan=False, include_day=False, used_by_
     plan = build_plan(today, place_ids=places_by_barn()[barn])
     mapping = group_map()
     stock = barn_balances(barn, through=today)
-    estimate_start, remaining = live_balance_estimate(barn, today, stock, include_day=include_day, used_by_day=used_by_day)
+    if include_day:
+        estimate_start = week_start or today
+        coverage, animal_types = daily_stock(barn, estimate_start, today, [p["id"] for p in plan["products"]], mapping)
+    else:
+        estimate_start, remaining = live_balance_estimate(barn, today, stock)
     balances, estimates = {}, {}
     for pk, (quantity, _) in stock.items():
         root = mapping[pk]
         balances[root] = balances.get(root, ZERO) + quantity
-        estimates[root] = estimates.get(root, ZERO) + remaining[pk]
+        if not include_day:
+            estimates[root] = estimates.get(root, ZERO) + remaining[pk]
     rows = []
     for item in plan["products"]:
         current = balances.get(item["id"], ZERO)
-        estimate = estimates.get(item["id"], ZERO)
+        if include_day:
+            line = coverage[today]["rows"][item["id"]]
+            item.update(daily=number(line["plan"]), opening=number(line["opening"]) if line["opening"] is not None else None,
+                        low_balance=bool(line["shortage"]))
+            if line["remaining"] is None:
+                rows.append({**item, "balance": number(current), "estimate": None, "estimated_use": None})
+                continue
+            estimate = line["remaining"]
+        else:
+            estimate = estimates.get(item["id"], ZERO)
         rows.append({**item, "balance": number(current), "estimate": number(estimate),
-                     "estimated_use": number(current - estimate)})
-    return {"barn": barn, "name": f"Овчарня {barn}", "heads": plan["heads"] + plan["unclassified"], "unclassified": plan["unclassified"],
+                     "estimated_use": number(current - max(ZERO, estimate))})
+    return {**({"coverage": coverage, "types": animal_types} if week_start else {}),
+        "barn": barn, "name": f"Овчарня {barn}", "heads": plan["heads"] + plan["unclassified"], "unclassified": plan["unclassified"],
         "rows": rows, "groups": [r for r in plan["rows"] if r["count"]], "missing": plan["missing"],
         "weekly": weekly_movements(barn, today), "estimate_from": estimate_start.strftime("%d.%m.%Y")}
 
@@ -430,11 +445,21 @@ def comparison(month=None):
     for week in weeks:
         for line in week["lines"]:
             totals[mapping[line["product"]]]["actual"] += Decimal(line["amount"])
+    snapshot = FeedCalendarMonth.objects.filter(month=month).first()
+    if snapshot and all("product" in row for row in snapshot.rows):
+        for row in totals.values():
+            row.update(plan=ZERO, actual=ZERO, shortage=None)
+        for item in snapshot.rows:
+            if item["product"] in totals:
+                totals[item["product"]].update(plan=Decimal(item["plan"]), actual=Decimal(item["actual"] or 0),
+                                               shortage=item.get("shortage"), unassigned=item.get("unassigned", "0"))
     for row in totals.values():
         row["difference"] = number(row["actual"] - row["plan"])
         row["over"] = row["actual"] > row["plan"]
         row["percent"] = min(100, round(row["actual"] / row["plan"] * 100)) if row["plan"] else (100 if row["actual"] else 0)
     return {"month": month.strftime("%Y-%m"), "rows": [r for r in totals.values() if r["plan"] > 0 or r["actual"] > 0], "closed": sum(p.closing_id is not None for p in periods),
-        "has_actual": bool(weeks) or any(p.closing_id for p in periods),
+        "has_actual": bool(snapshot and snapshot.recorded_days) or bool(weeks) or any(p.closing_id for p in periods),
+        "through": snapshot.through if snapshot else None,
+        "unassigned": any(row.get("unassigned", "0") != "0" for row in totals.values()),
         "total": 4, "complete": len(periods) == 4 and all(p.closing_id for p in periods),
         "periods": periods}

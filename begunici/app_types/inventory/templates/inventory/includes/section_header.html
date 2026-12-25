@@ -1,0 +1,6 @@
+<div class="card-header d-flex flex-nowrap align-items-center justify-content-between gap-2">
+    <span>{{ title }}</span>
+    {% if show_inventory_home %}
+        {% include 'inventory/includes/back_to_inventory.html' %}
+    {% endif %}
+</div>

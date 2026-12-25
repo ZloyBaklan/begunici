@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.decorators.http import require_safe
 
+from begunici.app_types.inventory.catalog import DISCOUNTED_MEAT_CODE
 from begunici.app_types.inventory.models import Product, ProductPhoto
 from .models import CatalogPhoto, CatalogProduct
 
@@ -108,7 +109,7 @@ def products(request, category="meat"):
         catalog = Product.objects.filter(category=category).annotate(
             has_photo=Exists(ProductPhoto.objects.filter(product_id=OuterRef("pk"))),
         )
-    for product in catalog:
+    for product in catalog.exclude(code=DISCOUNTED_MEAT_CODE):
         image, item_description = _cut_details(product)
         photo_url = None
         if product.has_photo:
@@ -136,12 +137,13 @@ def products(request, category="meat"):
 @require_safe
 def product_photo(request, pk, revision):
     if settings.APP_MODE == 'public':
-        product = get_object_or_404(CatalogProduct.objects.select_related('photo'),
+        product = get_object_or_404(CatalogProduct.objects.exclude(code=DISCOUNTED_MEAT_CODE).select_related('photo'),
                                    pk=pk, revision=revision, photo__isnull=False,
                                    category__in=CATALOG_SECTIONS)
         photo = product.photo
     else:
-        photo = get_object_or_404(ProductPhoto, product_id=pk, product__revision=revision,
+        photo = get_object_or_404(ProductPhoto.objects.exclude(product__code=DISCOUNTED_MEAT_CODE),
+                                  product_id=pk, product__revision=revision,
                                   product__category__in=CATALOG_SECTIONS)
     from PIL import Image
     from .photographs import public_image

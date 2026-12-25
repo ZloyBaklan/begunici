@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Sum, Q
 from django.utils import timezone
 
-from begunici.app_types.animals.feed_plan import FEED_GROUP_LABELS
+from .seasonal import ALL_LABELS, GROUPS, groups_for, season_on
 from begunici.app_types.inventory.version_files import attachment_fields, checked_content
 from begunici.app_types.inventory.permissions import require_inventory
 from begunici.app_types.inventory.validation import amount
@@ -229,7 +229,7 @@ def create_product(user, name, category, unit, package, *, package_weight=None, 
     product = FeedProduct.objects.create(name=name, category=category, unit=unit, package=text(package, "Упаковка", 40, False))
     from .packaging import configure
     configure(product, package_weight=package_weight, plan_product=plan_product)
-    FeedNorm.objects.bulk_create([FeedNorm(product=product, group=g) for g in FEED_GROUP_LABELS])
+    FeedNorm.objects.bulk_create([FeedNorm(product=product, group=g) for g in ALL_LABELS])
     config = FeedSettings.objects.get(pk=1)
     config.revision += 1
     config.save(update_fields=["revision"])
@@ -244,7 +244,12 @@ def save_norms(user, revision, values):
     if str(revision) != str(config.revision):
         raise ValidationError("Нормы уже изменены другим пользователем. Обновите страницу.")
     changes = []
-    for norm in FeedNorm.objects.select_related("product").filter(product__plan_product__isnull=True):
+    norms = FeedNorm.objects.select_related("product").filter(product__plan_product__isnull=True)
+    if season_on(timezone.localdate(), config.seasonal_from):
+        norms = norms.filter(group__in=[group for groups in GROUPS.values() for group in groups])
+    else:
+        norms = norms.filter(group__in=groups_for(None))
+    for norm in norms:
         key = f"norm_{norm.product_id}_{norm.group}"
         if key not in values:
             raise ValidationError("Получены не все нормы. Обновите страницу.")
@@ -252,7 +257,7 @@ def save_norms(user, revision, values):
         value = None if raw == "" else amount(raw, "Норма", allow_zero=True)
         if value != norm.per_head:
             changes.append({"product": norm.product_id, "name": norm.product.name,
-                            "group": norm.group, "label": FEED_GROUP_LABELS[norm.group],
+                            "group": norm.group, "label": ALL_LABELS[norm.group],
                             "before": None if norm.per_head is None else str(norm.per_head),
                             "after": None if value is None else str(value)})
             norm.per_head = value

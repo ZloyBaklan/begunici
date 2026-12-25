@@ -112,4 +112,4 @@ def vet_stock_entry(context, animal=None):
 
 @register.inclusion_tag("vet_inventory/dashboard_card.html", takes_context=True)
 def vet_stock_card(context):
-    return {"allowed": can_view(context_user(context))}
+    return {"allowed": can_view(context_user(context)), "show_inventory_home": context.get("section") != "home"}

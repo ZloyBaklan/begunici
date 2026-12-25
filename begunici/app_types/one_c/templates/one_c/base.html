@@ -2,11 +2,13 @@
 {% load static %}
 {% block title %}{% if tab == 'catalog' %}Номенклатура{% elif tab == 'receipts' %}Поступления{% else %}Отчёты{% endif %} · 1С · Бегуницы{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'one_c/exchange.css' %}?v=3">
-<div class="container exchange">
-    <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-4">
-        <h1 class="mb-0">1С</h1>
-        <nav class="ex-nav d-flex gap-2" aria-label="Разделы 1С">
+<link rel="stylesheet" href="{% static 'inventory/inventory.css' %}?v=15">
+<link rel="stylesheet" href="{% static 'one_c/exchange.css' %}?v=5">
+<div class="container inventory exchange">
+    <h1 class="visually-hidden">1С</h1>
+    <div class="card mb-4 iv-card-exchange">
+        {% include 'inventory/includes/section_header.html' with title='1С' show_inventory_home=True %}
+        <nav class="card-body iv-nav" aria-label="Разделы 1С">
             <a class="btn {% if tab == 'catalog' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:index' %}"{% if tab == 'catalog' %} aria-current="page"{% endif %}>Номенклатура</a>
             <a class="btn {% if tab == 'receipts' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:receipts' %}"{% if tab == 'receipts' %} aria-current="page"{% endif %}>Поступления</a>
             <a class="btn {% if tab == 'reports' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'one_c:reports' %}"{% if tab == 'reports' %} aria-current="page"{% endif %}>Отчёты</a>

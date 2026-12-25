@@ -14,7 +14,7 @@
                 {% for episode in episodes %}<input type="hidden" data-episode-id="{{ episode.pk }}" data-revision="{{ episode.revision }}">{% endfor %}
                 <div class="row g-3 mb-3">
                     <div class="col-md-4"><label class="form-label" for="care-date">Дата мероприятия:</label><input class="form-control" id="care-date" type="date" name="date" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></div>
-                    <div class="col-md-8"><label class="form-label" for="care-mode">Количество препаратов:</label><select class="form-select" id="care-mode" name="mode"><option value="head">На каждую голову</option><option value="group">На всю выбранную группу</option></select></div>
+                    <div class="col-md-8"><label class="form-label" for="care-mode">Количество препаратов:</label>{% include "partials/help_tip.html" with label="Количество препаратов" text="Если выбраны 3 животных и введено 6 мл, то «На каждую голову» даст 18 мл на группу, а «На всю выбранную группу» всего 6 мл" only %}<select class="form-select" id="care-mode" name="mode"><option value="head">На каждую голову</option><option value="group">На всю выбранную группу</option></select></div>
                 </div>
                 <div class="mb-3"><label class="form-label" for="care-note">Клинические признаки, действия и рекомендации:</label><textarea class="form-control" id="care-note" name="note" rows="4" maxlength="12000" required></textarea></div>
                 <div class="alert alert-light border" data-group-help hidden>Укажите общий расход на выбранных животных. Он будет распределён между ними.</div>

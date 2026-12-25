@@ -1,7 +1,11 @@
-{% if allowed %}<div class="card iv-card-vet"><div class="card-header"><h5 class="mb-0">Ветпрепараты</h5></div><div class="card-body">
-<div class="row g-2 mb-3">
-<div class="col-md-4"><a class="btn btn-secondary w-100 iv-menu-button" href="{% url 'vet_inventory:home' %}">Остатки препаратов</a></div>
-<div class="col-md-4"><a class="btn btn-secondary w-100 iv-menu-button" href="{% url 'vet_inventory:treatments' %}">Расход по ветобработкам</a></div>
-<div class="col-md-4"><a class="btn btn-outline-secondary w-100 iv-menu-button" href="{% url 'vet_inventory:orders' %}">Входящие заявки и поступления</a></div>
-</div><p class="text-muted small mb-0">Учёт препаратов и материалов, нормы расхода и списания по актам.</p>
-</div></div>{% endif %}
+{% if allowed %}
+<div class="card mb-4 iv-card-vet">
+    {% include 'inventory/includes/section_header.html' with title='Ветпрепараты' %}
+    <nav class="card-body iv-nav" aria-label="Ветпрепараты">
+        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:home' %}">Остатки</a>
+        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:treatments' %}">Расход по обработкам</a>
+        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:orders' %}">Поступления</a>
+        <a class="btn btn-outline-secondary" href="{% url 'vet_inventory:writeoffs' %}">Списания по актам</a>
+    </nav>
+</div>
+{% endif %}

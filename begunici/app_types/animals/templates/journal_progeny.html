@@ -86,7 +86,7 @@
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="last_lambing_only" name="last_lambing_only" value="1" {% if selected_last_lambing_only %}checked{% endif %}>
-                            <label class="form-check-label" for="last_lambing_only">Только последние окоты</label>
+                            <label class="form-check-label" for="last_lambing_only">Только последние окоты</label>{% include "partials/help_tip.html" with label="Только последние окоты" text="Для каждой матери останется только последний окот. Если в нём было несколько ягнят, в журнале останутся все они" only %}
                         </div>
                     </div>
                 </div>
