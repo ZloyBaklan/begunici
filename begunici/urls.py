@@ -33,6 +33,7 @@ from begunici.app_types.animals.views_scanner import (
 from begunici.app_types.animals.scanner_workstations import (
     scanner_agent_finish,
     scanner_agent_install,
+    scanner_agent_instance,
     scanner_agent_poll,
     scanner_agent_register,
     scanner_read_api,
@@ -79,6 +80,7 @@ urlpatterns = [
     path("scanner/read/api/", scanner_read_api, name="scanner_read_api"),  # Чтение данных сканера
     path("scanner/read/<uuid:request_id>/", scanner_read_status, name="scanner_read_status"),
     path("scanner/setup/download/", scanner_agent_install, name="scanner_agent_install"),
+    path("api/scanner/v1/instance/", scanner_agent_instance, name="scanner_agent_instance"),
     path("api/scanner/v1/register/", scanner_agent_register, name="scanner_agent_register"),
     path("api/scanner/v1/poll/", scanner_agent_poll, name="scanner_agent_poll"),
     path("api/scanner/v1/results/<uuid:request_id>/", scanner_agent_finish, name="scanner_agent_finish"),

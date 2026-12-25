@@ -1,8 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -16,6 +19,22 @@ internal static class Installer
     private const string Title = "Ферма Бегуницы: подключение устройств";
     private static readonly string[] Names = { "BeguniciScanner", "BeguniciProgrammer" };
     private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    private sealed class SetupError : Exception
+    {
+        public SetupError(string message) : base(message) { }
+    }
+
+    private static string Describe(Exception error)
+    {
+        var windows = error as Win32Exception;
+        if (error is SetupError) return error.Message;
+        if (error is UnauthorizedAccessException || (windows != null && (windows.NativeErrorCode == 5 || windows.NativeErrorCode == 1223)))
+            return "Нужны права администратора. Подтвердите запуск.";
+        if (error is InvalidDataException || error is ArgumentException || error is FormatException)
+            return "Установщик повреждён. Скачайте его заново.";
+        if (error is IOException) return "Не удалось записать файлы. Проверьте место на диске и права.";
+        return "Не удалось запустить службы. Проверьте права администратора.";
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -35,13 +54,13 @@ internal static class Installer
                 return 0;
             }
             if (!Install(setup)) return 0;
-            MessageBox.Show("Сканер и программатор установлены. Службы будут запускаться вместе с Windows. Установщик можно удалить.", Title);
+            MessageBox.Show("Сканер и программатор установлены.", Title);
             return 0;
         }
         catch (Exception error)
         {
             if (args.Length > 0) { Console.Error.WriteLine(error.Message); return 1; }
-            MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(Describe(error), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -52,16 +71,16 @@ internal static class Installer
         using (var reader = new BinaryReader(stream))
         {
             long end = stream.Length;
-            if (end < 12) throw new InvalidDataException("Скачайте установщик со страницы сканера в учёте.");
+            if (end < 12) throw new InvalidDataException();
             stream.Seek(-12, SeekOrigin.End);
             int size = reader.ReadInt32();
             string marker = Encoding.ASCII.GetString(reader.ReadBytes(8));
             if (marker != "BGNSET01" || size < 1 || size > 4096 || end < size + 12)
-                throw new InvalidDataException("Скачайте установщик со страницы сканера в учёте.");
+                throw new SetupError("Скачайте установщик со страницы сканера.");
             stream.Position = end - 12 - size;
             var config = Json.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(reader.ReadBytes(size)));
-            if (!config.ContainsKey("server") || !config.ContainsKey("install"))
-                throw new InvalidDataException("В установщике отсутствуют данные сервера.");
+            if (config == null || !config.ContainsKey("server") || !config.ContainsKey("install"))
+                throw new InvalidDataException();
             return config;
         }
     }
@@ -106,11 +125,28 @@ internal static class Installer
         Directory.CreateDirectory(directory).SetAccessControl(permissions);
     }
 
+    private static bool NeedsConfirmation(object value)
+    {
+        Uri address;
+        if (!Uri.TryCreate(value as string, UriKind.Absolute, out address) ||
+            address.Scheme != "http" || address.IsLoopback || address.Port == 0 ||
+            address.UserInfo != "" || address.PathAndQuery != "/" || address.Fragment != "")
+            return false;
+        IPAddress ip;
+        if (!IPAddress.TryParse(address.Host, out ip)) return true;
+        byte[] bytes = ip.GetAddressBytes();
+        return bytes.Length == 4 && (bytes[0] == 10 ||
+            (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+            (bytes[0] == 192 && bytes[1] == 168));
+    }
+
     private static bool Install(Dictionary<string, object> setup)
     {
-        var server = new Uri((string)setup["server"]);
-        setup["private_http"] = server.Scheme == "http" && !server.IsLoopback;
-        if ((bool)setup["private_http"] && MessageBox.Show("Учёт открыт по HTTP без шифрования. Продолжайте только в доверенной локальной сети. Установить службы?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        bool local = NeedsConfirmation(setup["server"]);
+        if (setup.ContainsKey("alternates"))
+            foreach (object value in (IEnumerable)setup["alternates"]) local |= NeedsConfirmation(value);
+        setup["private_http"] = local;
+        if (local && MessageBox.Show("В локальной сети данные передаются без шифрования. Доверяете этой сети?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return false;
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "BeguniciHardware");
         string privateDir = Path.Combine(root, "private");
@@ -123,9 +159,11 @@ internal static class Installer
             foreach (string name in Names) StopIfInstalled(name);
             ExtractPayload(root);
             string python = Path.Combine(root, "runtime", "python.exe");
-            Execute(python, "-B -c " + Quote("import hid, serial, scanner_agent, programmer_service"), root);
+            Execute(python, "-B -c " + Quote("import hid, serial, scanner_agent, programmer_service"), root,
+                "Не удалось загрузить компоненты. Скачайте установщик заново.");
             File.WriteAllText(setupFile, Json.Serialize(setup), new UTF8Encoding(false));
-            Execute(python, "-X utf8 -B scanner_agent.py --provision " + Quote(setupFile) + " " + Quote(pending), root);
+            Execute(python, "-X utf8 -B scanner_agent.py --provision " + Quote(setupFile) + " " + Quote(pending), root,
+                "Не удалось подключиться к учёту. Проверьте сеть.", true);
             if (File.Exists(config)) File.Replace(pending, config, null);
             else File.Move(pending, config);
 
@@ -181,7 +219,8 @@ internal static class Installer
         using (var service = Lookup(name)) mode = service == null ? "create" : "config";
         string args = mode + " " + name + " binPath= " + Quote(Quote(host) + " " + kind) +
             " start= auto obj= " + Quote("NT AUTHORITY\\LocalService") + " DisplayName= " + Quote(label);
-        Execute(Path.Combine(Environment.SystemDirectory, "sc.exe"), args, Environment.SystemDirectory);
+        Execute(Path.Combine(Environment.SystemDirectory, "sc.exe"), args, Environment.SystemDirectory,
+            "Windows не создала службу. Проверьте права администратора.");
     }
 
     private static string Quote(string text)
@@ -189,7 +228,7 @@ internal static class Installer
         return "\"" + text.Replace("\"", "\\\"") + "\"";
     }
 
-    private static string Execute(string file, string args, string workingDirectory)
+    private static string Execute(string file, string args, string workingDirectory, string failure = null, bool showReason = false)
     {
         var info = new ProcessStartInfo(file, args) {
             WorkingDirectory = workingDirectory, CreateNoWindow = true, UseShellExecute = false,
@@ -201,8 +240,14 @@ internal static class Installer
         {
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(25000)) { process.Kill(); throw new IOException("Не дождались ответа при установке служб."); }
-            if (process.ExitCode != 0) throw new IOException((output.Result + error.Result).Trim());
+            if (!process.WaitForExit(30000)) { process.Kill(); throw new SetupError("Время ожидания истекло. Повторите установку."); }
+            if (process.ExitCode != 0)
+            {
+                string reason = output.Result.Trim();
+                if (showReason && reason.Length > 0 && reason.Length <= 150 && !reason.Contains("\n"))
+                    throw new SetupError(reason);
+                throw new SetupError(failure ?? (output.Result + error.Result).Trim());
+            }
             return output.Result;
         }
     }

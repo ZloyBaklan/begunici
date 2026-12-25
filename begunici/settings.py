@@ -72,6 +72,7 @@ if HTTPS_ONLY and (
 ):
     raise ImproperlyConfigured("HTTPS requires explicit hosts and trusted HTTPS origins")
 
+SCANNER_SERVER_URLS = _split_csv(config("SCANNER_SERVER_URLS", default=""))
 SCANNER_AGENT_URL = config(
     "SCANNER_AGENT_URL",
     default="http://host.docker.internal:8765/read",

@@ -99,6 +99,7 @@ services:
       BACKUP_AGE_RECIPIENT: "${BACKUP_AGE_RECIPIENT:-}"
       CATALOG_SYNC_KEY: "${CATALOG_SYNC_KEY:-}"
       SCANNER_AGENT_URL: "${SCANNER_AGENT_URL:-http://host.docker.internal:8765/read}"
+      SCANNER_SERVER_URLS: "${SCANNER_SERVER_URLS:-}"
     depends_on:
       db:
         condition: service_healthy

@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 from datetime import timedelta
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -25,7 +26,7 @@ from .utils_permissions import can_access_admin_panel
 SCANNER_SESSION_KEY = "scanner_last_rows"
 JOB_SESSION_KEY = "scanner_read_job"
 INSTALL_SALT = "scanner-agent-install-v1"
-INSTALL_SECONDS = 600
+INSTALL_SECONDS = 24 * 60 * 60
 READY_FOR = timedelta(seconds=12)
 READ_FOR = timedelta(seconds=90)
 RESULT_FOR = timedelta(minutes=3)
@@ -63,6 +64,47 @@ def _agent(request):
     return agent if agent and _can_use_scanner(agent.owner) else None
 
 
+def _origin(value):
+    try:
+        url = urlsplit(value)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.port == 0
+                or not re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?", url.netloc)
+                or url.path not in ("", "/") or url.query or url.fragment):
+            return None
+    except ValueError:
+        return None
+    return f"{url.scheme}://{url.netloc.lower()}"
+
+
+def _installer_servers(request):
+    primary = request.build_absolute_uri("/").rstrip("/")
+    configured = list(filter(None, map(_origin, settings.SCANNER_SERVER_URLS)))
+    # A TLS proxy may forward plain HTTP. Use the browser's origin only for
+    # the current host or an explicitly trusted address, never an arbitrary URL.
+    browser = _origin(request.headers.get("Referer", ""))
+    if browser and browser.startswith("https://"):
+        outside, inside = urlsplit(browser), urlsplit(primary)
+        same_host = outside.hostname == inside.hostname and (
+            outside.port == inside.port or request.headers.get("Sec-Fetch-Site") == "same-origin"
+        )
+        if same_host or browser in configured or browser in settings.CSRF_TRUSTED_ORIGINS:
+            primary = browser
+    return list(dict.fromkeys([primary, *configured]))[:3]
+
+
+def _instance_id():
+    # Public installation identifier, not an access token. A private IP can
+    # point at a different machine when a laptop moves to another network.
+    return signing.Signer(salt="scanner-instance-v1").signature("instance")
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+def scanner_agent_instance(request):
+    return JsonResponse({"instance": _instance_id()})
+
+
 @login_required
 @require_GET
 @never_cache
@@ -73,7 +115,9 @@ def scanner_agent_install(request):
     if not template.is_file():
         return _error("Установщик ещё не опубликован на сервере.", 503)
     install = signing.dumps({"agent": uuid4().hex, "owner": request.user.pk}, salt=INSTALL_SALT)
-    config = json.dumps({"server": request.build_absolute_uri("/").rstrip("/"), "install": install}).encode("utf-8")
+    servers = _installer_servers(request)
+    config = json.dumps({"server": servers[0], "alternates": servers[1:],
+                         "instance": _instance_id(), "install": install}).encode("utf-8")
     tail = config + len(config).to_bytes(4, "little") + b"BGNSET01"
 
     def installer_bytes():
@@ -94,13 +138,15 @@ def scanner_agent_install(request):
 def scanner_agent_register(request):
     install = _body(request).get("install")
     if not isinstance(install, str) or len(install) > 750:
-        return _error("Требуется установочный файл сканера.", 400)
+        return _error("Скачайте установщик заново.", 400)
     try:
         payload = signing.loads(install, salt=INSTALL_SALT, max_age=INSTALL_SECONDS)
         agent_id = UUID(payload["agent"])
         owner = get_user_model().objects.filter(pk=payload["owner"]).first()
+    except signing.SignatureExpired:
+        return _error("Срок установки истёк. Скачайте новый файл.", 403)
     except (signing.BadSignature, KeyError, TypeError, ValueError):
-        return _error("Установочный файл недействителен. Скачайте новый архив.", 403)
+        return _error("Установщик недействителен. Скачайте новый файл.", 403)
     if not owner or not _can_use_scanner(owner):
         return _error("Нет прав доступа к сканеру.", 403)
     token = secrets.token_urlsafe(32)
@@ -108,7 +154,7 @@ def scanner_agent_register(request):
         pk=agent_id, defaults={"owner": owner, "token_digest": _digest(token)},
     )
     if not created:
-        return _error("Этот архив уже использован. Скачайте новый для этого ноутбука.", 409)
+        return _error("Установщик уже использован. Скачайте новый файл.", 409)
     return JsonResponse({"token": token}, status=201)
 
 
